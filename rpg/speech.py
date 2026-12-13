@@ -124,6 +124,14 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('thief')}"
     if t == "accusation":
         return f"crime:{r.get('accused')}"
+    if t == "case_solved":
+        return f"crime:{r.get('thief')}"
+    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial"):
+        return f"claims:{r.get('accuser')}"
+    if t == "prying":
+        return f"prying:{r.get('pryer')}:{r.get('about')}"
+    if t in ("promise", "promise_kept", "promise_broken"):
+        return f"promise:{r.get('promiser')}:{r.get('promisee')}"
     if t == "arrest":
         return f"crime:{r.get('suspect')}"
     if t == "release":
@@ -240,6 +248,15 @@ SPOKEN = {
     "dog_bite": ["{who}{when}被野狗咬傷了腿"],
     "letter": ["{who}{when}收到一封外地寄來的信"],
     "clue": ["在{place}找到{what}，看起來跟{suspect}有關"],
+    "case_solved": ["偷{victim}錢的{thief}{when}被抓了，贓款也搜了出來", "{victim}丟的錢{when}找回來了，賊是{thief}"],
+    "accusation_upheld": ["{victim}的錢是{accuser}跟捕頭指認{accused}才追回來的", "{accuser}當初咬定{accused}偷了{victim}的錢，還真說中了"],
+    "false_accusation": ["{accuser}跟捕頭說偷{victim}錢的是{accused}，結果賊另有其人", "{accused}是冤枉的——{accuser}當初在捕頭面前指錯了人"],
+    "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
+    "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
+    "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
+    "promise": ["{promiser}答應了{promisee}，{what}"],
+    "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
+    "promise_broken": ["{promiser}答應{promisee}的事，到頭來沒做到", "{promiser}說好的{what}，跟{promisee}食言了"],
 }
 
 
@@ -296,6 +313,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     caught = [f for f in steals if f["type"] == "caught_stealing"]
     accs = [f for f in facts if f["type"] == "accusation"]
     arrests = [f for f in facts if f["type"] == "arrest"]
+    solved = [f for f in facts if f["type"] == "case_solved"]
     outs = [f for f in facts if f["type"] in ("release", "bribe")]
     parts = []
     if len(steals) == 1:
@@ -341,6 +359,11 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
     elif outs:
         parts.append(spoken(w, outs[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
+    if solved:
+        if arrests or parts:
+            parts.append(f"{n(solved[-1]['roles'].get('victim'))}的錢也從身上搜回來了")
+        else:
+            parts.append(spoken(w, solved[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
     return "；".join(p for p in parts if p)
 
 
@@ -512,7 +535,10 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
 
 # ---------------------------------------------------------------- NPC 提起你做過的事
 GOOD_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine"}
-MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue"}
+MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue",
+               # 以下由各自的模組在見面時提起（accuse.remark、promises.remark、prying.remark）
+               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying",
+               "promise", "promise_kept", "promise_broken"}
 
 DEED_LOOK = {
     "bad": ["打量你的眼神多了幾分提防", "的語氣冷了幾分", "往後退了半步", "上下打量了你一眼"],

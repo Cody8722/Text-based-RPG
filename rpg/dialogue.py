@@ -7,14 +7,14 @@
 
 from __future__ import annotations
 
-from . import behaviors, mind, rapport, sim, speech
+from . import accuse, behaviors, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
 
 TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend", "collect", "give_med",
               "work", "buy_med", "treat", "train", "borrow", "repay_own", "pay_for", "bribe_release", "bail",
-              "accuse", "fortune", "alms", "end_talk", "doctor_self"}
+              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self"}
 
 GENERIC_VOICE = {
     "warm": ["「是你啊，坐。」", "「你來得正好。」"],
@@ -147,6 +147,8 @@ def talk_actions(w, nid) -> list[dict]:
                 out.append(act(f"lend:{amt}", f"借{w.name(nid)}{amt}文（約定七天後還）", "money"))
         for ln in w.open_loans(borrower=nid, lender="player"):
             out.append(act(f"collect:{ln['id']}", f"提醒{w.name(nid)}欠你的{ln['due_amount']}文", "money"))
+        for aid, label in promises.offers(w, nid):
+            out.append(act(aid, label, "talk"))
         if p["inventory"].get("medicine", 0) > 0 and (n.get("bedridden") or n["condition"] != "healthy" or
                                                      any(w.npcs[f].get("bedridden") for f in w.family_of(nid))):
             out.append(act("give_med", f"把身上的藥給{w.name(nid)}", "money"))
@@ -191,8 +193,13 @@ def talk_actions(w, nid) -> list[dict]:
                 case = next((c for c in w.cases.values() if c["crime"] in (fid, f["data"].get("crime")) and c["status"] == "open"), None)
                 if case is None and f["roles"]["victim"] != "player":
                     continue
+                said = accuse.player_claims(w, accuse.crime_of(f))
                 for ref in people_of_interest(w, "zhao")[:6]:
-                    if ref != f["roles"]["victim"]:
+                    if ref == f["roles"]["victim"]:
+                        continue
+                    if ref in said:   # 同一樁案子同一個人，說過就不能再說一次
+                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{w.name(ref)}——你已經跟捕頭說過了", "accuse", hint="info"))
+                    else:
                         out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{w.name(ref)}", "accuse"))
     if nid == "banxian" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("fortune", "請半仙算一卦（5文）", "role"))
@@ -232,7 +239,13 @@ def start_talk(w, nid):
     else:
         say(w, nid, f"{w.name(nid)}：{voice(w, nid, t)}")
     greeted[nid] = w.day
-    comment_on_deeds(w, nid)
+    promises.on_talk(w, nid)
+    # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
+    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid)
+    if line:
+        say(w, nid, line)
+    else:
+        comment_on_deeds(w, nid)
 
 
 def comment_on_deeds(w, nid):
@@ -534,10 +547,14 @@ def h_ask_about(w, nid, ref):
     feel = speech.pick(w, nid, FEEL[band])
     sim.beat(w, "action", feel.format(t=w.name(ref), s=w.name(nid)) + "。")
     shared = 0
+    mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
+    if mood == "stonewall":
+        return
     if w.opinion(nid, "player") < -30:
         rebuff(w, nid)
         return
     bonus = 10 if w.player["background"] == "scholar" else 0
+    bonus -= (20 if mood == "question" else 0) + prying.share_penalty(w, nid)
     for _ in range(2):
         if w.roll(55 + n["traits"]["gossip"] * 4 + bonus + w.opinion(nid, "player") / 4) and share_one(w, nid, ref):
             shared += 1
@@ -816,19 +833,11 @@ def h_bail(w, nid, jid):
 
 def h_accuse(w, nid, arg):
     report_id, _, ref = arg.partition(":")
-    rep = w.facts.get(report_id)
-    if not rep or ref not in w.npcs:
-        return
-    victim = rep["roles"]["victim"]
-    crime = rep["data"].get("crime", report_id)
-    true_thief = w.facts[crime]["roles"].get("thief") if crime in w.facts else None
-    fid = w.add_fact("accusation", {"accuser": "player", "accused": ref, "victim": victim}, place="yamen",
-                     data={"crime": crime}, secrecy="private", importance=3, truth=(ref == true_thief), log=False)
-    from .player import deed
+    accuse.accuse(w, nid, report_id, ref)
 
-    deed(w, fid)
-    w.learn("zhao", fid, "player")
-    say(w, nid, f"{w.name(nid)}瞇起眼睛看了你一會兒：「{w.name(ref)}？……我會查。可你要是冤枉好人，可別怪我不客氣。」")
+
+def h_promise(w, nid, kind):
+    promises.make(w, nid, kind)
 
 
 def h_fortune(w, nid, _):
@@ -871,5 +880,5 @@ HANDLERS = {
     "give": h_give, "lend": h_lend, "collect": h_collect, "give_med": h_give_med, "work": h_work,
     "buy_med": h_buy_med, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow,
     "repay_own": h_repay_own, "pay_for": h_pay_for, "bribe_release": h_bribe_release, "bail": h_bail,
-    "accuse": h_accuse, "fortune": h_fortune, "alms": h_alms,
+    "accuse": h_accuse, "accused": h_accuse, "promise": h_promise, "fortune": h_fortune, "alms": h_alms,
 }

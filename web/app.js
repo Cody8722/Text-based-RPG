@@ -501,17 +501,26 @@
     kb.append(el("h3", null, "欠你的"));
     if (!pl.owed.length) kb.append(el("p", "empty", "沒有。"));
     for (const d of pl.owed) stat(d.by, `${d.amount} 文，第${d.due_day}日前`);
+    kb.append(el("h3", null, "你答應過的事"));
+    if (!(pl.promises || []).length) kb.append(el("p", "empty", "沒有。"));
+    for (const pr of pl.promises || []) {
+      const d = el("div", "obs", `答應${pr.to}：${pr.what}（第${pr.due_day}日為限）`);
+      if (pr.present) d.append(el("div", "sub", `當時在旁邊的：${pr.present}`));
+      kb.append(d);
+    }
   }
 
   // ---------------- 見聞錄 ----------------
   // 搜尋、篩選、釘選、玩家自己的記號（我信／我不信）。記號只是玩家的看法，存在玩家腦中；畫面上不會顯示真假。
   const MARKS = { believe: "我信", doubt: "我不信" };
-  const JCHIPS = [["all", "全部"], ["pin", "釘選"], ["believe", "我信"], ["doubt", "我不信"], ["versions", "不同說法"]];
+  const VERDICTS = { confirmed: "已證實", overturned: "已推翻" };
+  const JCHIPS = [["all", "全部"], ["pin", "釘選"], ["believe", "我信"], ["doubt", "我不信"], ["versions", "不同說法"], ["settled", "有下文"]];
   const dayLabel = (d) => (d >= 1 ? `第${d}日` : "你來之前");
 
   function journalMatches(j, q) {
     if (!q) return true;
-    const hay = [j.text, j.source, dayLabel(j.day), ...j.people, j.mark ? MARKS[j.mark] : "", j.pin ? "釘選" : "", j.doubt ? "遲疑" : ""].join(" ");
+    const hay = [j.text, j.source, dayLabel(j.day), ...j.people, j.mark ? MARKS[j.mark] : "", j.pin ? "釘選" : "", j.doubt ? "遲疑" : "",
+      j.verdict ? VERDICTS[j.verdict] : "", j.verdict_note || ""].join(" ");
     return q.split(/\s+/).every((t) => hay.includes(t));
   }
 
@@ -543,6 +552,8 @@
       d.dataset.key = j.key;
       const meta = el("div", "meta", `${dayLabel(j.day)} · ${j.source}${j.doubt ? " · 說的人語氣有些遲疑" : ""}`);
       if (j.mark) meta.append(el("span", `jmark m-${j.mark}`, `你：${MARKS[j.mark]}`));
+      // 已證實／已推翻：只在玩家自己得知下文之後才有（伺服器依玩家知道的事判定）
+      if (j.verdict) meta.append(el("span", `jverdict v-${j.verdict}`, VERDICTS[j.verdict]));
       const tools = el("span", "jtools");
       const pin = el("button", "jt jpin" + (j.pin ? " on" : ""), j.pin ? "取消釘選" : "釘選");
       pin.onclick = () => markJournal(j.key, { pin: !j.pin });
@@ -554,6 +565,8 @@
       }
       meta.append(tools);
       d.append(meta, el("div", "jtext", j.text));
+      if (j.verdict_note) d.append(el("div", "jnote", j.verdict_note));
+      if (j.source_record) d.append(el("div", "jnote jsrc", j.source_record));
       if (inGroup) d.classList.add("in-group");
       return d;
     }
@@ -579,6 +592,7 @@
       let items = all.filter((j) => journalMatches(j, q));
       if (S.jchip === "pin") items = items.filter((j) => j.pin);
       else if (S.jchip === "believe" || S.jchip === "doubt") items = items.filter((j) => j.mark === S.jchip);
+      else if (S.jchip === "settled") items = items.filter((j) => j.verdict);
       else if (S.jchip === "versions") items = items.filter((j) => j.group && all.filter((x) => x.group === j.group).length > 1);
       if (!items.length) {
         list.append(el("p", "empty", all.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));

@@ -202,6 +202,11 @@ button.slot:hover { border-color: var(--accent); }
 .jentry .jmark { padding: 0 6px; border-radius: 3px; background: var(--btn); color: var(--ink-soft); }
 .jentry .jmark.m-believe { background: var(--jade-soft); color: var(--jade); }
 .jentry .jmark.m-doubt { background: var(--accent-soft); color: var(--accent); }
+.jentry .jverdict { padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--ink-soft); }
+.jentry .jverdict.v-confirmed { border-color: var(--jade); color: var(--jade); }
+.jentry .jverdict.v-overturned { border-color: var(--accent); color: var(--accent); }
+.jentry .jnote { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); margin-top: 2px; }
+.beat.k-recall { color: var(--ink-soft); font-style: italic; }
 .jtools { display: flex; gap: 2px; margin-left: auto; font-family: var(--sans); }
 .jt { background: none; border: 1px solid transparent; border-radius: 3px; padding: 0 5px; font-size: 12px; line-height: 1.6; color: var(--ink-faint); opacity: .75; }
 .jentry:hover .jt, .jt:focus-visible, .jt.on { opacity: 1; }
