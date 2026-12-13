@@ -80,10 +80,57 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("青石鎮".encode(), body)
 
-    def test_seed_is_ignored_without_debug(self):
+    def test_player_can_choose_a_seed_and_bad_seeds_are_rejected(self):
         _, bg = self.req("/api/backgrounds")
-        self.req("/api/new", {"background": bg["choices"][0]["key"], "seed": 1})
-        self.assertNotEqual(self.game.world.seed, 1)
+        key = bg["choices"][0]["key"]
+        for bad in (0, -3, 2**31, "abc", "1.5", True, [1]):
+            code, r = self.req("/api/new", {"background": key, "seed": bad})
+            self.assertEqual(code, 400, f"seed {bad!r}: {r}")
+        self.assertFalse(self.game.has_save(), "a rejected new game writes nothing")
+        code, r = self.req("/api/new", {"background": key, "seed": "1234"})
+        self.assertEqual(code, 200)
+        self.assertEqual((self.game.world.seed, r["game"]["seed"], r["game"]["slot"]), (1234, 1234, 1))
+
+    def test_new_game_over_an_occupied_slot_needs_confirmation_and_backs_up(self):
+        _, bg = self.req("/api/backgrounds")
+        key = bg["choices"][0]["key"]
+        self.req("/api/new", {"background": key, "seed": 7, "slot": 2})
+        for _ in range(3):
+            self.req("/api/act", {"id": "wait"})
+        with open(self.game.store.path(2), encoding="utf-8") as f:
+            before = f.read()
+        code, r = self.req("/api/new", {"background": key, "seed": 8, "slot": 2})
+        self.assertEqual((code, r.get("need_confirm")), (409, True), r)
+        code, _ = self.req("/api/new", {"background": key, "seed": 8, "slot": 2, "overwrite": "yes"})
+        self.assertEqual(code, 409, "only a literal true confirms")
+        with open(self.game.store.path(2), encoding="utf-8") as f:
+            self.assertEqual(f.read(), before, "nothing was overwritten without confirmation")
+        self.assertEqual(self.game.world.seed, 7, "the running game is untouched")
+        code, r = self.req("/api/new", {"background": key, "seed": 8, "slot": 2, "overwrite": True})
+        self.assertEqual(code, 200)
+        backups = self.game.store.backups("slot2")
+        self.assertEqual(len(backups), 1)
+        with open(backups[0], encoding="utf-8") as f:
+            self.assertEqual(f.read(), before, "the overwritten journey is in the backup")
+        self.assertEqual(self.req("/api/new", {"background": key, "slot": 4})[0], 400)
+        self.assertEqual(self.req("/api/new", {"background": key, "slot": "1"})[0], 400)
+
+    def test_slots_listing_and_continue_a_chosen_slot(self):
+        _, bg = self.req("/api/backgrounds")
+        key = bg["choices"][0]["key"]
+        self.req("/api/new", {"background": key, "seed": 21})                  # → 槽位 1
+        self.req("/api/new", {"background": key, "seed": 22})                  # → 第一個空槽位 2
+        code, st = self.req("/api/status")
+        self.assertEqual([s["empty"] for s in st["slots"]], [False, False, True])
+        self.assertEqual([s.get("seed") for s in st["slots"][:2]], [21, 22])
+        self.assertTrue(st["slots"][1]["current"])
+        for s in st["slots"][:2]:
+            self.assertEqual(set(s) - {"slot", "empty", "current"},
+                             {"background", "day", "period", "place", "seed", "saved_at"}, "only a summary")
+        code, r = self.req("/api/continue", {"slot": 1})
+        self.assertEqual((code, r["game"]["slot"], self.game.world.seed), (200, 1, 21))
+        self.assertEqual(self.req("/api/continue", {"slot": 3})[0], 400, "empty slot")
+        self.assertEqual(self.req("/api/continue", {"slot": 9})[0], 400)
 
 
 if __name__ == "__main__":

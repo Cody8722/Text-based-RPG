@@ -81,7 +81,24 @@ def cmd_play(a):
     c = read_choice("選一個出身：", len(keys))
     if not c or c < 0:
         return
-    resp = game.new(keys[c - 1], a.seed)
+    slots = game.slots()
+    for it in slots:
+        desc = "（空）" if it["empty"] else it.get("broken") or f"{it['background']}，第{it['day']}日，{it['place']}，種子 {it['seed']}"
+        print(f"存檔槽 {it['slot']}：{desc}")
+    default = next((it["slot"] for it in slots if it["empty"]), None)
+    slot = default if default is not None else read_choice("三個槽位都有旅程了，選一個覆蓋：", len(slots))
+    if slot is None or slot < 0:
+        return
+    overwrite = False
+    if not slots[slot - 1]["empty"]:
+        try:
+            ok = input(f"存檔槽 {slot} 已經有旅程，覆蓋嗎？（舊檔會先備份）y/N：").strip().lower()
+        except EOFError:
+            return
+        if ok != "y":
+            return
+        overwrite = True
+    resp = game.new(keys[c - 1], a.seed, slot=slot, overwrite=overwrite)
     while True:
         show(resp)
         acts = resp["view"]["actions"]

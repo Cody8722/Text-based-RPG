@@ -7,13 +7,19 @@
     if (text != null) e.textContent = text;
     return e;
   };
-  const S = { view: null, busy: false, llm: false, knownJournal: new Set(), firstRender: true, tab: "here" };
+  const S = { view: null, busy: false, llm: false, knownJournal: new Set(), firstRender: true, tab: "here",
+    slots: [], latest: null, newSlot: null, overwrite: false, game: null };
 
   async function api(path, body) {
     const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
     const r = await fetch(path, opt);
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    if (!r.ok) {
+      const err = new Error(data.error || `HTTP ${r.status}`);
+      err.status = r.status;
+      err.data = data;
+      throw err;
+    }
     return data;
   }
   function toast(msg) {
@@ -25,18 +31,102 @@
   }
 
   // ---------------- start screen ----------------
+  const STAGES = ["#start-buttons", "#slot-pick", "#bg-pick", "#char-pick"];
+  function stage(sel) { for (const s of STAGES) $(s).hidden = s !== sel; }
+
+  function slotSummary(s) {
+    if (s.empty) return "空的槽位";
+    if (s.broken) return "這個存檔讀不出來";
+    return `${s.background} · 第${s.day}日 ${s.period} · ${s.place}`;
+  }
+  function slotSub(s) {
+    if (s.empty) return "";
+    if (s.broken) return s.broken;
+    const when = s.saved_at ? new Date(s.saved_at * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
+    return [when && `存於 ${when}`, `世界種子 ${s.seed}`].filter(Boolean).join("　");
+  }
+  function slotCard(s, tag, go) {
+    const b = el(tag, `slot${s.empty ? " empty" : ""}${s.broken ? " broken" : ""}`);
+    b.dataset.slot = s.slot;
+    const body = el("div", "body");
+    body.append(el("div", "sum", slotSummary(s)));
+    const sub = slotSub(s);
+    if (sub) body.append(el("div", "sub", sub));
+    b.append(el("span", "no", `存檔 ${s.slot}`), body);
+    if (go) b.append(el("span", "go", go));
+    return b;
+  }
+
   async function boot() {
+    stage("#start-buttons");
     try {
       const st = await api("/api/status");
       S.llm = st.llm;
-      $("#btn-continue").hidden = !st.has_save;
+      S.slots = st.slots || [];
+      S.latest = st.latest;
+      $("#btn-continue").hidden = !st.latest;
+      renderSlotList();
       $("#start-note").textContent = st.llm ? "說書人已就座。" : "說書人今天沒來，故事由鎮上的老規矩來講。";
     } catch (e) {
       $("#start-note").textContent = "連不上遊戲伺服器。";
     }
   }
-  $("#btn-new").onclick = async () => {
-    const d = await api("/api/backgrounds");
+
+  // 開始畫面：每個有旅程的槽位都能直接接著玩
+  function renderSlotList() {
+    const box = $("#slot-list");
+    box.replaceChildren();
+    const used = S.slots.filter((s) => !s.empty);
+    box.hidden = !used.length;
+    if (!used.length) return;
+    box.append(el("h3", null, "存檔"));
+    for (const s of used) {
+      if (s.broken) { box.append(slotCard(s, "div")); continue; }
+      const b = slotCard(s, "button", "繼續");
+      b.classList.add("slot-continue");
+      b.onclick = () => resume(s.slot);
+      box.append(b);
+    }
+  }
+  async function resume(slot) {
+    try { enter(await api("/api/continue", slot ? { slot } : {})); } catch (e) { toast(e.message); }
+  }
+  $("#btn-continue").onclick = () => resume(S.latest);
+
+  // 開新局：先選要記在哪個槽位；有旅程的槽位要明確確認才覆蓋（伺服器也會再擋一次）
+  $("#btn-new").onclick = () => {
+    S.overwrite = false;
+    if (S.slots.every((s) => s.empty)) { S.newSlot = (S.slots[0] || {}).slot || 1; return pickBackground(); }
+    const box = $("#slot-cards");
+    box.replaceChildren();
+    for (const s of S.slots) {
+      const b = slotCard(s, "button", s.empty ? "記在這裡" : "覆蓋");
+      b.onclick = () => (s.empty ? chooseSlot(s.slot, false) : askOverwrite(s));
+      box.append(b);
+    }
+    $("#overwrite-confirm").hidden = true;
+    stage("#slot-pick");
+  };
+  function askOverwrite(s) {
+    $("#overwrite-text").textContent = `存檔 ${s.slot} 已經有一段旅程（${slotSummary(s)}）。開始新的旅程會蓋掉它。`;
+    $("#overwrite-confirm").hidden = false;
+    $("#overwrite-yes").onclick = () => chooseSlot(s.slot, true);
+    $("#overwrite-yes").focus();
+  }
+  $("#overwrite-no").onclick = () => { $("#overwrite-confirm").hidden = true; };
+  $("#slot-back").onclick = () => stage("#start-buttons");
+  function chooseSlot(slot, overwrite) {
+    S.newSlot = slot;
+    S.overwrite = overwrite;
+    pickBackground();
+  }
+
+  async function pickBackground() {
+    // 每一段新旅程都從隨機世界開始，除非玩家這次自己填了種子（上一局的種子不會悄悄沿用）
+    $("#seed").value = "";
+    $(".seed-box").open = false;
+    let d;
+    try { d = await api("/api/backgrounds"); } catch (e) { return toast(e.message); }
     const box = $("#bg-cards");
     box.replaceChildren();
     for (const c of d.choices) {
@@ -45,12 +135,11 @@
       card.onclick = () => pickCharacter(c, d.skills);
       box.append(card);
     }
-    $("#start-buttons").hidden = true;
-    $("#bg-pick").hidden = false;
-  };
-  $("#bg-back").onclick = () => { $("#start-buttons").hidden = false; $("#bg-pick").hidden = true; };
+    stage("#bg-pick");
+  }
+  $("#bg-back").onclick = () => stage(S.slots.every((s) => s.empty) ? "#start-buttons" : "#slot-pick");
 
-  // 出身之後：固定技能（最多兩項）＋自由填寫的天賦
+  // 出身之後：固定技能（最多兩項）＋自由填寫的天賦＋（選填）世界種子
   function pickCharacter(bg, skills) {
     const chosen = new Set();
     const box = $("#skill-chips");
@@ -66,26 +155,55 @@
       };
       box.append(chip);
     }
-    $("#bg-pick").hidden = true;
-    $("#char-pick").hidden = false;
-    $("#char-back").onclick = () => { $("#char-pick").hidden = true; $("#bg-pick").hidden = false; };
+    stage("#char-pick");
+    $("#char-back").onclick = () => stage("#bg-pick");
     $("#char-go").onclick = async () => {
+      const seed = $("#seed").value.trim();
+      if (seed && !/^[0-9０-９]{1,10}$/.test(seed)) return toast("世界種子要是一個正整數");
       $("#char-go").disabled = true;
       try {
-        enter(await api("/api/new", { background: bg.key, skills: [...chosen], talent: $("#talent").value.trim() }));
-      } catch (e) { toast(e.message); }
+        enter(await api("/api/new", { background: bg.key, skills: [...chosen], talent: $("#talent").value.trim(),
+          seed: seed || null, slot: S.newSlot, overwrite: S.overwrite }));
+      } catch (e) {
+        if (e.status === 409) {   // 槽位在這段時間裡有了旅程：回去讓玩家確認
+          toast(e.message);
+          await boot();
+          $("#btn-new").onclick();
+        } else toast(e.message);
+      }
       $("#char-go").disabled = false;
     };
   }
-  $("#btn-continue").onclick = async () => {
-    try { enter(await api("/api/continue", {})); } catch (e) { toast(e.message); }
-  };
 
   function enter(resp) {
+    // 從開始畫面進來（可能換了一個槽位）：清掉上一段旅程的畫面
+    $("#story").replaceChildren();
+    S.knownJournal = new Set();
+    S.firstRender = true;
     $("#start").hidden = true;
     $("#game").hidden = false;
     render(resp);
   }
+
+  // ---------------- in-game menu ----------------
+  function renderMenu() {
+    const g = S.game || {};
+    $("#menu-slot").textContent = g.slot ? `存檔 ${g.slot}（自動存檔）` : "";
+    $("#menu-seed").textContent = g.seed != null ? String(g.seed) : "";
+  }
+  $("#menu-btn").onclick = () => { renderMenu(); $("#menu").hidden = !$("#menu").hidden; };
+  $("#menu-close").onclick = () => { $("#menu").hidden = true; };
+  $("#menu-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("#menu-seed").textContent); toast("已複製世界種子"); }
+    catch (e) { toast("沒辦法自動複製，請手動選取"); }
+  };
+  $("#menu-home").onclick = () => {
+    $("#menu").hidden = true;
+    $("#side").classList.remove("open");
+    $("#game").hidden = true;
+    $("#start").hidden = false;
+    boot();
+  };
 
   // ---------------- turn rendering ----------------
   const TAGS = { witness: "眼前", overheard: "耳聞", news: "街談", approach: "" };
@@ -267,6 +385,8 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ($("#game").hidden) return;
+    if (e.key === "Escape") { $("#menu").hidden = true; return; }
     if (/^[1-9]$/.test(e.key) && S.numbered && S.numbered[+e.key - 1]) {
       e.preventDefault();
       act(S.numbered[+e.key - 1]);
@@ -394,6 +514,7 @@
   function render(resp) {
     const v = resp.view;
     S.view = v;
+    if (resp.game) { S.game = resp.game; renderMenu(); }
     renderTop(v);
     renderTurn(v.beats, resp.narration, resp.rewrite_kinds);
     renderActions(v);
