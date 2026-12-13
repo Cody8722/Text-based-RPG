@@ -21,13 +21,22 @@ def impressions(p: dict) -> dict:
     return p.setdefault("impression", {})
 
 
+FOOTPRINT_TIERS = {"打過幾次交道": "跟{n}打過幾次交道了。", "算是熟人": "跟{n}算是熟人了。", "老相識了": "跟{n}成了老相識。"}
+
+
 def note_exchange(w, nid: str):
-    """跟某人說了一回話（開口打招呼、聊天、問事、交易……每一來一往算一回）。"""
+    """跟某人說了一回話（開口打招呼、聊天、問事、交易……每一來一往算一回）。熟到新的一層，記進足跡。"""
+    before = familiarity_word(w.player, nid)
     a = acquaint(w.player).setdefault(nid, {"talks": 0, "days": 0, "last_day": None})
     a["talks"] += 1
     if a["last_day"] != w.day:
         a["days"] += 1
         a["last_day"] = w.day
+    now = familiarity_word(w.player, nid)
+    if now != before and now in FOOTPRINT_TIERS and nid in w.npcs:
+        from .player import footprint
+
+        footprint(w, FOOTPRINT_TIERS[now].format(n=w.name(nid)), key=f"fam:{nid}:{now}")
 
 
 def familiarity_word(p: dict, nid: str) -> str:

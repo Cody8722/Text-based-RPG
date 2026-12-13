@@ -65,6 +65,21 @@ def pick(w, owner: str, pool: list[str], optional: bool = False, keep: int = LIN
     return line
 
 
+def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
+    """以「天」為單位的記性：pool 裡 days 天內出現過的句子不再挑；全都在冷卻就回傳 None（寧可不說）。"""
+    if not pool:
+        return None
+    mem = w.player.setdefault("said_day", {}).setdefault(owner, {})
+    for x in [x for x, d in mem.items() if w.day - d >= days]:
+        del mem[x]          # 冷卻過了就忘掉，存檔不會一直長
+    fresh = [x for x in pool if x not in mem]
+    if not fresh:
+        return None
+    line = text_rng(w, owner).choice(fresh)
+    mem[line] = w.day
+    return line
+
+
 def cn(k: int) -> str:
     return "一兩三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好多"
 

@@ -10,7 +10,7 @@ import math
 
 from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views, vocation
 from .content import text as T
-from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .content.locations import LOCATIONS, NIGHT_PERIODS, RAIN_TOUCH, SCENE_TOUCH
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 BACKGROUNDS = {
@@ -73,6 +73,18 @@ def prowess(w: World) -> float:
 
 def jailed(w: World) -> bool:
     return w.player.get("jailed_until", 0) >= w.day
+
+
+def footprint(w: World, text: str, key: str | None = None):
+    """足跡頁的一筆：玩家自己做過、值得記下的事（頭一回擺攤、跟誰熟了……）。
+    這只是玩家這一側的履歷，不是世界的事實，不會被任何人讀到、也不影響規則。key 有給的話只記第一次。"""
+    p = w.player
+    if key:
+        firsts = p.setdefault("firsts", [])
+        if key in firsts:
+            return
+        firsts.append(key)
+    p.setdefault("footprints", []).append({"day": w.day, "turn": p["turn"], "text": text})
 
 
 def deed(w: World, fid: str):
@@ -139,7 +151,7 @@ NIGHT_HOME_ACTIVITY = ["關了門，在裡頭收拾", "點著一盞小燈，準�
 def asleep(w: World, nid: str) -> bool:
     """深夜待在自己家（家就是店面、攤位的人也一樣）的人已經睡了：看得到，叫不起來聊天。"""
     n = w.npcs[nid]
-    return (w.period == DEEP_NIGHT and n["status"] == "normal" and n["location"] == n.get("home")
+    return (w.period == DEEP_NIGHT and n["status"] == "normal" and n["location"] == sim.bed(n)
             and n["location"] not in NIGHT_VENUES)
 
 
@@ -209,7 +221,7 @@ def available_actions(w: World) -> list[dict]:
         out.append(act_("sleep_temple", "在廟簷下將就睡一晚", "here"))
     if loc == "gate":
         out.append(act_("notices", "看看告示牌上貼了什麼", "here"))
-    if loc in ("market", "tavern", "inn", "pharmacy") and p["money"] < 40 and p.get("watched", {}).get(loc, -1) < w.clock:
+    if p["money"] < 40 and p.get("watched", {}).get(loc, -1) < w.clock and steal_victim(w, loc):
         out.append(act_("steal", "趁人不注意，摸點錢", "here", hint="risky"))
     if p["inventory"].get("medicine", 0) > 0:
         out.append(act_("inventory", f"身上帶著{p['inventory']['medicine']}帖藥", "self", hint="info"))
@@ -392,7 +404,7 @@ def check_collapse(w: World):
     p["talking_to"] = None
     w.pending = None
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
-    sim.advance_to_next_dawn(w)
+    sleep_through(w)
     p["location"] = "pharmacy"
     p["health"] = 35
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。白大夫說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
@@ -415,7 +427,8 @@ def do_move(w: World, dest: str):
     last = visits.get(dest)
     if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != night:
         desc = LOCATIONS[dest]["night" if night else "day"]
-        sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}", scene="establish")
+        touch = speech.pick(w, "_touch", RAIN_TOUCH if w.weather == "雨" else SCENE_TOUCH[w.period])
+        sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
     visits[dest] = [w.clock, night]
@@ -423,13 +436,18 @@ def do_move(w: World, dest: str):
 
 def do_look(w: World):
     """四處看看：每個人在做什麼（依身分、地點、時辰），外表看得出的異樣才特別提；
-    剛看過、人也沒變，就只說一句沒什麼變化。"""
+    剛看過、人也沒變，就只說一句沒什麼變化。
+    先讓時間走完再描寫：看這一圈的工夫裡有人照作息來去，寫出來的就是看完那一刻眼前的人，
+    跟畫面上的在場名單一致（跨過時辰交界時尤其重要）。"""
     p = w.player
     loc = p["location"]
+    sim.advance(w, COST["look"])
+    if w.pending or p["location"] != loc:
+        return
     here = w.present_npcs(loc)
     snap = [loc, w.period, sorted(here), [T.demeanor(w, w.npcs[i]) for i in sorted(here)]]
     if p.get("last_look") == snap:
-        sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME))
+        sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
         lines = [look_line(w, nid) for nid in here]
         if lines:
@@ -438,7 +456,6 @@ def do_look(w: World):
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_EMPTY))
     p["last_look"] = snap
     find_clue(w, loc)
-    sim.advance(w, COST["look"])
 
 
 def look_line(w: World, nid: str) -> str:
@@ -498,6 +515,7 @@ def do_work_dock(w: World):
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
     sim.beat(w, "action", f"你跟著苦力們扛了兩個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。")
+    footprint(w, f"頭一回在河埠頭扛貨，換來{pay}文。", key="work:dock")
     for nid in w.present_npcs("dock"):
         w.adjust_opinion(nid, "player", 2)
     sim.advance(w, COST["work"])
@@ -548,6 +566,15 @@ def do_gamble(w: World, bet: int):
     sim.advance(w, COST["gamble"])
 
 
+def sleep_through(w: World):
+    """睡到天亮。睡著的這段時間看不到路人小事（`sim.ambient` 讀 sleeping）；這個標記不會留進存檔。"""
+    w.player["sleeping"] = True
+    try:
+        sim.advance_to_next_dawn(w)
+    finally:
+        w.player.pop("sleeping", None)
+
+
 def do_sleep(w: World, inn: bool):
     p = w.player
     if inn:
@@ -567,7 +594,7 @@ def do_sleep(w: World, inn: bool):
                              secrecy="secret", importance=3, known_by=[t])
             w.flags.setdefault("_undiscovered", []).append(fid)
     p["talking_to"] = None
-    sim.advance_to_next_dawn(w)
+    sleep_through(w)
     if w.pending:
         return
     if p.get("hungry_days"):
@@ -615,11 +642,25 @@ HIRING_NOTICE = ("告示牌角落釘著一張被雨打皺的紅紙：「河埠�
                  "旁邊有人用炭筆補了一行歪歪扭扭的字：「有手藝的，市集上擺張桌子就能做買賣。」")
 
 
+STEAL_PLACES = ("market", "tavern", "inn", "pharmacy")
+
+
+def steal_victim(w: World, loc: str) -> str | None:
+    """這裡有沒有下手的對象：店家、攤販的錢匣。入夜以後，不做夜裡生意的地方東西都收走了——
+    除非主人就在眼前（睡著也算），否則沒得偷，也就不給這個選項。"""
+    if loc not in STEAL_PLACES:
+        return None
+    owners = [pr["owner"] for pr in w.properties.values() if pr["place"] == loc and pr["owner"] in w.npcs]
+    victim = next((o for o in owners if w.npcs[o]["status"] != "dead" and w.money(o) >= 10), None)
+    if victim and w.period in NIGHT_PERIODS and loc not in NIGHT_VENUES and victim not in w.present_npcs(loc):
+        return None
+    return victim
+
+
 def do_steal(w: World):
     p = w.player
     loc = p["location"]
-    owners = [pr["owner"] for pr in w.properties.values() if pr["place"] == loc and pr["owner"] in w.npcs]
-    victim = next((o for o in owners if w.npcs[o]["status"] != "dead" and w.money(o) >= 10), None)
+    victim = steal_victim(w, loc)
     if not victim:
         sim.beat(w, "action", "你看了一圈，沒找到下手的機會。")
         sim.advance(w, COST["steal"])
@@ -878,6 +919,7 @@ WAIT_TEXT = ["你找了個地方站著，看著來來往往的人。", "你倚�
 LEAVE_TEXT = ["{n}說還有事要忙，先走了。", "{n}看了看天色，匆匆走了。", "{n}朝你點點頭，轉身走開了。", "{n}被人叫走了。"]
 LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡的人。"]
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]
+LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
 OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
