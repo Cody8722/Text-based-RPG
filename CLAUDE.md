@@ -58,6 +58,8 @@ LLM 驅動的文字 RPG，核心賣點是「世界記得玩家做過的事」，
 - **說話層（`rpg/speech.py`）**：事實以「故事」為單位被說出口、播報、記進見聞錄；台詞帶說話者的立場與消息來源，句子有記性不重複。
   只影響措辭的隨機一律用文字專用亂數（`speech.pick`／`speech.chance`），不消耗 `world.rng`——措辭不改變世界走向。
 - **平衡用模擬統計調**：改權重 → 跑 30～40 個 seed 各 60 天看統計與編年史 → `tests/test_causality.py` 守住大致範圍。
+  玩家的錢另外用腳本玩家量（`python -m rpg.cli econ --seeds 40 --days 60`）：老實過日子要活得下去、但發不了大財，`tests/test_income.py` 守範圍。
+  正經的活一天最多兩趟（`vocation.WORK_PER_DAY`）是這個平衡的主閘。
 
 ## 硬體與部署環境
 

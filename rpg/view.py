@@ -42,6 +42,7 @@ def journal(w, limit: int = 80) -> list[dict]:
             "text": (speech.story_text(w, facts, timed=False, owner="_journal") + "。") if len(facts) > 1
             else T.fact_text(w, latest),
             "source": src_label(w, info["src"]),
+            **({"doubt": True} if any(w.player["knows"].get(f["id"], {}).get("doubt") for f in facts) else {}),
             "people": people,
             "_order": latest["id"],
         })

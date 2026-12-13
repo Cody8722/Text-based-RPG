@@ -428,7 +428,7 @@ def player_sees(w, fid, it, cap, tid, out) -> str:
     v = p["knows"][fid]["view"]
     host = v.get("host")
     hname = (w.name(host) if host in p["met"] else "對方") if host else "你自己"
-    how = "徒手" if cap.get("improvised") else (cap.get("phrase") or f"用你的{cap.get('label') or '本事'}")
+    how = "徒手" if cap.get("improvised") else (cap.get("phrase") or f"憑著{cap.get('label') or '自己'}的本事")
     lines = []
     b = mind.belief(p, tid) if tid else None
     before = b["label"] if b else None

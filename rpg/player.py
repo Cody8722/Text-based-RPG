@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views
+from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -92,7 +92,8 @@ def act_(aid, label, group, hint=None):
 # ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
-               "talk": COST["talk"], "do_opt": COST["act"]}
+               "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
+               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"]}
 TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
 
 
@@ -167,7 +168,7 @@ def available_actions(w: World) -> list[dict]:
         nid = p["talking_to"]
         if nid in w.npcs and (w.free(nid) and w.npcs[nid]["location"] == p["location"] or
                               w.npcs[nid]["status"] == "jailed" and p["location"] == "yamen"):
-            return clarify + dialogue.talk_actions(w, nid)
+            return clarify + dialogue.talk_actions(w, nid) + vocation.actions_for(w, [nid], talking=True)
         p["talking_to"] = None
     loc = p["location"]
     out = list(clarify)
@@ -177,6 +178,7 @@ def available_actions(w: World) -> list[dict]:
             out.append(act_(f"asleep:{nid}", f"{name}（睡著了）", "people", hint="info"))
         else:
             out.append(act_(f"talk:{nid}", name, "people"))
+    out += vocation.actions_for(w, w.present_npcs(loc))
     if loc == "yamen":
         for nid, n in w.npcs.items():
             if n["status"] == "jailed":
@@ -189,14 +191,18 @@ def available_actions(w: World) -> list[dict]:
             out.append(act_(f"move:{nb}", LOCATIONS[nb]["name"], "move"))
     out.append(act_("look", "四處看看", "here"))
     out.append(act_("wait", "待一會兒，看看會發生什麼", "here"))
-    if loc == "dock" and w.period not in NIGHT_PERIODS:
+    if loc == "dock" and w.period not in NIGHT_PERIODS and vocation.can_work(w):
         out.append(act_("work_dock", "到碼頭扛貨賺點錢", "here"))
+    out += vocation.work_actions(w)
     if loc == "tavern" and p["money"] >= DRINK_PRICE:
         out.append(act_("drink", f"要一壺酒，坐著聽人聊天（{DRINK_PRICE}文）", "here"))
     if loc == "den" and w.period in (3, 4, 5):
         for bet in (10, 30):
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
+    if p.get("hungry_days") and p["money"] >= DAILY_COST and loc in EAT_PLACES and (
+            loc != "market" or w.period not in NIGHT_PERIODS):
+        out.append(act_("eat", f"{EAT_PLACES[loc]}（{DAILY_COST}文）", "here"))
     if loc == "inn" and p["money"] >= INN_PRICE:
         out.append(act_("rest_inn", f"要一間房，睡到天亮（{INN_PRICE}文）", "here"))
     if loc == "temple":
@@ -277,6 +283,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_move(w, arg)
     elif kind == "talk":
         dialogue.start_talk(w, arg)
+    elif kind in ("diagnose", "cure", "shoptalk", "stall", "tired"):
+        vocation.do(w, kind, arg)
     elif kind in dialogue.TALK_KINDS or action_id == "say":
         dialogue.do_talk(w, action_id, text)
     elif kind == "look":
@@ -288,6 +296,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_work_dock(w)
     elif kind == "drink":
         do_drink(w)
+    elif kind == "eat":
+        do_eat(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
     elif kind == "rest_inn":
@@ -474,10 +484,15 @@ def find_clue(w: World, loc: str):
         return
 
 
+DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的運氣（下雨減半）
+
+
 def do_work_dock(w: World):
-    pay = int(6 + prowess(w) * 1.5 + w.rng.randint(0, 6))
+    base, per, luck = DOCK_PAY
+    pay = int(base + prowess(w) * per + w.rng.randint(0, luck))
     if w.weather == "雨":
         pay //= 2
+    vocation.spend_work(w)
     w.add_money("player", pay)
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
@@ -553,7 +568,14 @@ def do_sleep(w: World, inn: bool):
             w.flags.setdefault("_undiscovered", []).append(fid)
     p["talking_to"] = None
     sim.advance_to_next_dawn(w)
-    if not w.pending:
+    if w.pending:
+        return
+    if p.get("hungry_days"):
+        # 空著肚子睡一夜補不回力氣，醒來只會更餓——要先去吃飯
+        w.hurt("player", HUNGRY_NIGHT)
+        sim.beat(w, "system", "空著肚子睡了一夜，醒來餓得更厲害，渾身沒力。得先找地方吃點東西。")
+        check_collapse(w)
+    else:
         w.heal("player", heal)
 
 
@@ -580,9 +602,17 @@ def do_notices(w: World):
         sim.beat(w, "action", speech.pick(w, "_notice", ["告示牌上都是些舊告示，沒什麼新鮮事。",
                                                          "告示牌上的紙被風吹得卷了邊，沒有新貼的。",
                                                          "還是那幾張舊告示，字都褪色了。"]))
+    if not p.get("seen_hiring"):
+        # 告示牌角落的招工紙：讓剛到的人知道哪裡找得到正經活（只說一次；之後去碼頭、市集自己看）
+        p["seen_hiring"] = True
+        sim.beat(w, "board", HIRING_NOTICE)
     if p["background"] == "scholar":
         w.adjust_opinion("wu", "player", 2)
     sim.advance(w, COST["notices"])
+
+
+HIRING_NOTICE = ("告示牌角落釘著一張被雨打皺的紅紙：「河埠頭缺扛貨人手，白天去，工錢當日結。」"
+                 "旁邊有人用炭筆補了一行歪歪扭扭的字：「有手藝的，市集上擺張桌子就能做買賣。」")
 
 
 def do_steal(w: World):
@@ -647,6 +677,19 @@ def jail_day(w: World):
 
 
 DAILY_COST = 3   # 每天的吃飯雜用
+HUNGRY_NIGHT = 4  # 餓著肚子睡一夜，再掉這麼多健康（睡覺不會補回來）
+EAT_PLACES = {"tavern": "要一碗熱湯麵，先填飽肚子", "inn": "跟客棧要一碗飯菜", "market": "在市集攤子上買兩個饅頭"}
+EAT_HEAL = 6
+
+
+def do_eat(w: World):
+    """餓了就得吃飯：付一頓飯錢，不再算挨餓；吃飽了才慢慢緩過來。"""
+    p = w.player
+    w.add_money("player", -DAILY_COST)
+    p["hungry_days"] = 0
+    w.heal("player", EAT_HEAL)
+    sim.beat(w, "action", f"你花了{DAILY_COST}文，狼吞虎嚥地吃完，總算緩過一口氣。")
+    sim.advance(w, COST["eat"])
 
 
 def player_daily(w: World):

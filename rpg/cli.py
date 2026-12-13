@@ -2,6 +2,7 @@
 
   python -m rpg.cli sim --seed 7 --days 60 [--chains] [--all]   不需玩家，讓世界自己跑，印出編年史（會劇透）
   python -m rpg.cli play [--seed 7]                              終端機版遊玩（網頁介面的備用品）
+  python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle]   老實過日子的玩家錢夠不夠活（只印數字）
 """
 
 from __future__ import annotations
@@ -45,6 +46,17 @@ def cmd_sim(a):
         for ch in devtools.longest_chains(w, 5):
             print("  " + "\n   → ".join(devtools.T.fact_text(w, w.facts[f]) for f in ch))
             print()
+
+
+def cmd_econ(a):
+    from . import econ
+
+    bgs = a.bg.split(",") if a.bg else None
+    print(f"policy={a.policy} seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}")
+    print(f"{'出身':<8}{'中位數':>6}{'P10':>6}{'P90':>6}{'最多':>6}{'破產局':>6}{'日收入':>7}")
+    for bg, r in econ.report(a.seeds, a.days, a.policy, bgs, a.first_seed).items():
+        print(f"{BACKGROUNDS[bg]['name']:<6}{r['median']:>8}{r['p10']:>6}{r['p90']:>6}{r['max']:>6}"
+              f"{r['broke_worlds']:>6}/{r['n']:<3}{r['income_per_day']:>6}")
 
 
 def read_choice(prompt: str, n: int) -> int | None:
@@ -136,8 +148,14 @@ def main(argv=None):
     p = sub.add_parser("play")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--save-dir", default=None)
+    e = sub.add_parser("econ")
+    e.add_argument("--seeds", type=int, default=40)
+    e.add_argument("--first-seed", type=int, default=1)
+    e.add_argument("--days", type=int, default=60)
+    e.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    e.add_argument("--bg", default="", help="只跑這些出身（逗號分隔，例如 scholar,herbalist）")
     a = ap.parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play}[a.cmd](a)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ}[a.cmd](a)
 
 
 if __name__ == "__main__":

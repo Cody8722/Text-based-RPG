@@ -438,7 +438,7 @@
       if (!items.length) list.append(el("p", "empty", v.journal.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));
       for (const j of items) {
         const d = el("div", "jentry" + (!S.firstRender && !S.knownJournal.has(j.key) ? " new" : ""));
-        d.append(el("div", "meta", `${j.day >= 1 ? `第${j.day}日` : "你來之前"} · ${j.source}`), el("div", null, j.text));
+        d.append(el("div", "meta", `${j.day >= 1 ? `第${j.day}日` : "你來之前"} · ${j.source}${j.doubt ? " · 說的人語氣有些遲疑" : ""}`), el("div", null, j.text));
         list.append(d);
       }
     };
