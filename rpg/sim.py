@@ -13,15 +13,6 @@ from .content.npcs import DRIFTER_GIVEN, DRIFTER_ROLES, DRIFTER_SURNAMES
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World, make_npc
 
 MEDICINE_PRICE = 30
-HERBALIST_MED_PRICE = 22   # 同行來買：白大夫照本錢算
-
-
-def medicine_quote(w: World, buyer: str = "player") -> dict:
-    """玩家向藥鋪買一帖藥的價錢與原因。why 是原因代號（見 content/text.MED_PRICE_WHY），只用來讓玩家看得到
-    價錢為什麼是這樣；藥價背後的機制要加新的原因（斷貨、行商補貨、交情……），在這裡回傳新的代號、補上那邊的說法即可。"""
-    if buyer == "player" and w.player.get("background") == "herbalist":
-        return {"price": HERBALIST_MED_PRICE, "why": "peer"}
-    return {"price": MEDICINE_PRICE, "why": "base"}
 DOCTOR_FEE = 15
 MAX_MED_STOCK = 6
 MISCHIEF_CHANCE = 3   # %，每天
@@ -225,6 +216,9 @@ def day_start(w: World):
     promises.daily(w)
     investigate(w)
     trader(w)
+    from . import market
+
+    market.daily(w)
     mischief(w)
     drifters(w)
     for n in w.npcs.values():
@@ -864,6 +858,7 @@ def trader(w: World):
         hu["status"] = "normal"
         hu["leave_day"] = w.day + 2
         w.medicine_stock = min(MAX_MED_STOCK, w.medicine_stock + w.rng.randint(3, 5))
+        w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
         hu["money"] += 100
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])

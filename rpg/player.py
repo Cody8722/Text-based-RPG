@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views, vocation
+from . import act, behaviors, dialogue, market, rapport, reactions, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, RAIN_TOUCH, SCENE_TOUCH
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -23,7 +23,8 @@ BACKGROUNDS = {
     "herbalist": {"name": "遊方郎中", "money": 45, "prowess": 4.0,
                   "desc": "略懂醫術，背著一個藥箱四處行醫。看得出人的病，藥材在你手裡能多撐幾天。"},
     "heir": {"name": "離家的少爺", "money": 130, "prowess": 3.0,
-             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。"},
+             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。",
+             "upkeep": (3, 7)},   # 吃不慣粗茶淡飯：頭七天每天多花這麼多（market.daily_cost）；錢多也容易被盯上
     "drifter": {"name": "流浪漢", "money": 15, "prowess": 5.0,
                 "desc": "沒有家，也沒有要去的地方。在哪裡都睡得著，街頭巷尾的人反而跟你比較親。"},
 }
@@ -108,7 +109,8 @@ def act_(aid, label, group, hint=None):
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
-               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"]}
+               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
+               "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"]}
 TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 
 
@@ -215,11 +217,14 @@ def available_actions(w: World) -> list[dict]:
         for bet in (10, 30):
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
-    if p.get("hungry_days") and p["money"] >= DAILY_COST and loc in EAT_PLACES and (
+    meal = market.meal_price(w)
+    if p.get("hungry_days") and p["money"] >= meal and loc in EAT_PLACES and (
             loc != "market" or w.period not in NIGHT_PERIODS):
-        out.append(act_("eat", f"{EAT_PLACES[loc]}（{DAILY_COST}文）", "here"))
-    if loc == "inn" and p["money"] >= INN_PRICE:
-        out.append(act_("rest_inn", f"要一間房，睡到天亮（{INN_PRICE}文）", "here"))
+        out.append(act_("eat", f"{EAT_PLACES[loc]}（{meal}文）", "here"))
+    out += market.poverty_actions(w)
+    inn = market.inn_price(w)
+    if loc == "inn" and p["money"] >= inn:
+        out.append(act_("rest_inn", f"要一間房，睡到天亮（{inn}文）", "here"))
     if loc == "temple":
         out.append(act_("sleep_temple", "在廟簷下將就睡一晚", "here"))
     if loc == "gate":
@@ -313,6 +318,14 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_drink(w)
     elif kind == "eat":
         do_eat(w)
+    elif kind == "eat_credit":
+        market.eat_credit(w, arg)
+    elif kind == "pay_tab":
+        market.pay_tab(w, arg)
+    elif kind == "gruel":
+        market.gruel(w)
+    elif kind == "convoy":
+        market.convoy(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
     elif kind == "rest_inn":
@@ -355,6 +368,8 @@ def after_action(w: World):
             sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)))
     for nid in w.present_npcs(p["location"]):
         p["last_seen"][nid] = {"day": w.day, "place": p["location"]}
+    market.after_action(w)
+    market.maybe_alms(w)
     check_collapse(w)
 
 
@@ -514,6 +529,11 @@ DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的�
 def do_work_dock(w: World):
     base, per, luck = DOCK_PAY
     pay = int(base + prowess(w) * per + w.rng.randint(0, luck))
+    sh = market.active_shock(w)
+    if sh and sh["kind"] == "refugees":
+        pay -= 2      # 逃難來的人搶著扛，工錢壓低了
+    weak = market.weak(w)
+    pay = int(pay * market.vigor(w))
     if w.weather == "雨":
         pay //= 2
     vocation.spend_work(w)
@@ -521,7 +541,8 @@ def do_work_dock(w: World):
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
-    sim.beat(w, "action", f"你跟著苦力們扛了兩個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。")
+    sim.beat(w, "action", f"你跟著苦力們扛了兩個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。"
+             + ("你手腳發軟，扛得比別人慢，工頭少算了你一些。" if weak else ""))
     footprint(w, f"頭一回在河埠頭扛貨，換來{pay}文。", key="work:dock")
     for nid in w.present_npcs("dock"):
         w.adjust_opinion(nid, "player", 2)
@@ -585,13 +606,16 @@ def sleep_through(w: World):
 def do_sleep(w: World, inn: bool):
     p = w.player
     if inn:
-        w.transfer("player", w.properties["inn"]["owner"], INN_PRICE)
+        w.transfer("player", w.properties["inn"]["owner"], market.inn_price(w))
         p["lodging_until"] = w.day + 1
         sim.beat(w, "action", "孫記客棧的床板硬是硬了點，被子倒是曬過的。你一躺下就睡著了。")
         heal = 25
     else:
         sim.beat(w, "action", "你縮在土地廟的屋簷下，聽著風聲和別人的鼾聲，半睡半醒地熬到天亮。")
         heal = 15 if p["background"] == "drifter" else 8
+        if p["background"] != "drifter":
+            # 廟簷下睡不安穩：身子只養得回七八成，要真正緩過來得睡床；夜裡風涼，身子太好的也會被磨掉一點
+            heal = min(heal, market.TEMPLE_CAP - p["health"])
         # 睡在廟裡，錢袋可能被摸走
         thieves = [i for i in w.present_npcs("temple") if w.npcs[i]["traits"]["honesty"] <= 3]
         if thieves and p["money"] >= 10 and w.roll(35):
@@ -609,8 +633,19 @@ def do_sleep(w: World, inn: bool):
         w.hurt("player", HUNGRY_NIGHT)
         sim.beat(w, "system", "空著肚子睡了一夜，醒來餓得更厲害，渾身沒力。得先找地方吃點東西。")
         check_collapse(w)
+    elif heal < 0:
+        w.hurt("player", min(3, -heal))
+        n = p.get("rough_n", 0)
+        p["rough_n"] = n + 1
+        if n % 3 == 0:     # 說一次就懂了，不必每晚都講
+            sim.beat(w, "system", speech.pick(w, "_rough", ROUGH_NIGHT))
     else:
         w.heal("player", heal)
+
+
+ROUGH_NIGHT = ["廟簷下夜風透骨，醒來腰痠背痛，身子沒睡床那麼緩得過來。",
+               "石板地又冷又硬，你翻來覆去睡不沉，天亮時脖子都僵了。",
+               "半夜被凍醒了好幾回，起身時膝蓋一陣痠。"]
 
 
 def do_notices(w: World):
@@ -733,10 +768,11 @@ EAT_HEAL = 6
 def do_eat(w: World):
     """餓了就得吃飯：付一頓飯錢，不再算挨餓；吃飽了才慢慢緩過來。"""
     p = w.player
-    w.add_money("player", -DAILY_COST)
+    price = market.meal_price(w)
+    w.add_money("player", -price)
     p["hungry_days"] = 0
     w.heal("player", EAT_HEAL)
-    sim.beat(w, "action", f"你花了{DAILY_COST}文，狼吞虎嚥地吃完，總算緩過一口氣。")
+    sim.beat(w, "action", f"你花了{price}文，狼吞虎嚥地吃完，總算緩過一口氣。")
     sim.advance(w, COST["eat"])
 
 
@@ -744,20 +780,26 @@ def player_daily(w: World):
     p = w.player
     if jailed(w) or not p.get("arrived", True):
         return
-    if p["money"] >= DAILY_COST:
-        p["money"] -= DAILY_COST
+    cost = market.daily_cost(w)
+    if p["money"] < cost:
+        cost = market.meal_price(w)    # 講究不起了，就跟大家一樣吃
+    if p["money"] >= cost:
+        p["money"] -= cost
         p["hungry_days"] = 0
         # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
-        note = f"新的一天。吃飯、雜用花掉了{DAILY_COST}文，身上還剩{p['money']}文。"
-        if p["money"] < DAILY_COST * 3:
+        note = f"新的一天。吃飯、雜用花掉了{cost}文，身上還剩{p['money']}文。"
+        if cost > market.meal_price(w):
+            note += "粗茶淡飯實在咽不下去，你多花了些錢吃得像樣一點。"
+        if p["money"] < cost * 3:
             note += "照這樣下去，撐不了幾天了。"
         sim.beat(w, "system", note)
     else:
         p["hungry_days"] += 1
         w.hurt("player", 8)
         sim.beat(w, "system", HUNGER[min(p["hungry_days"], len(HUNGER)) - 1])
-    if w.player["health"] < 100 and not p.get("hungry_days"):
-        w.heal("player", 3)
+    cap = 100 if p["background"] == "drifter" or p.get("lodging_until", 0) >= w.day else market.TEMPLE_CAP
+    if p["health"] < cap and not p.get("hungry_days"):
+        w.heal("player", min(3, cap - p["health"]))
 
 
 # ---------------- 介入（玩家在場時的分岔點） ----------------

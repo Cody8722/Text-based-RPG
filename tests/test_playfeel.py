@@ -84,8 +84,9 @@ class MoneyIsExplainedTests(unittest.TestCase):
         w.feed = []
         sim.advance_to_next_dawn(w)
         texts = [b["text"] for b in w.feed if b["kind"] == "system"]
-        self.assertEqual(w.player["money"], before - player_mod.DAILY_COST)
-        self.assertTrue(any(f"{player_mod.DAILY_COST}文" in t and str(w.player["money"]) in t for t in texts), texts)
+        spent = before - w.player["money"]      # 基本是 DAILY_COST；鎮上米價漲了（market 的鎮外衝擊）就多一點
+        self.assertGreaterEqual(spent, player_mod.DAILY_COST)
+        self.assertTrue(any(f"{spent}文" in t and str(w.player["money"]) in t for t in texts), texts)
 
     def test_running_low_is_warned_and_the_opening_mentions_it(self):
         w = opening()

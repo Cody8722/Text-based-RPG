@@ -148,7 +148,7 @@ def talk_actions(w, nid) -> list[dict]:
         for ln in w.open_loans(borrower=nid, lender="player"):
             out.append(act(f"collect:{ln['id']}", f"提醒{w.name(nid)}欠你的{ln['due_amount']}文", "money"))
         for aid, label in promises.offers(w, nid):
-            out.append(act(aid, label, "talk"))
+            out.append(act(aid, label, "promise"))
         if p["inventory"].get("medicine", 0) > 0 and (n.get("bedridden") or n["condition"] != "healthy" or
                                                      any(w.npcs[f].get("bedridden") for f in w.family_of(nid))):
             out.append(act("give_med", f"把身上的藥給{w.name(nid)}", "money"))
@@ -159,11 +159,12 @@ def talk_actions(w, nid) -> list[dict]:
         if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3) and vocation.can_work(w):
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     if nid == "bai" and n["status"] == "normal":
-        q = sim.medicine_quote(w)
-        if p["money"] >= q["price"]:
-            note = T.MED_PRICE_WHY.get(q["why"], {}).get("label")
-            out.append(act("buy_med", f"買一帖藥（{q['price']}文{'，' + note if note else ''}）"
-                           + ("" if w.medicine_stock > 0 else "——好像斷貨了"), "role"))
+        from . import market
+
+        price, why = market.medicine_price(w)
+        if p["money"] >= price:
+            note = market.price_note(why) if w.medicine_stock > 0 else "好像斷貨了"
+            out.append(act("buy_med", f"買一帖藥（{price}文）" + (f"——{note}" if note else ""), "role"))
         if p["health"] < 80 and p["money"] >= sim.DOCTOR_FEE:
             out.append(act("doctor_self", f"請白大夫看看你的傷（{sim.DOCTOR_FEE}文）", "role"))
     if nid == "tie" and n["status"] == "normal" and p["money"] >= 10 and w.period in (0, 1, 2, 3):
@@ -210,7 +211,7 @@ def talk_actions(w, nid) -> list[dict]:
 
 
 # 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
-SUBMENU_GROUPS = ("ask", "tell", "accuse", "money")
+SUBMENU_GROUPS = ("ask", "tell", "accuse", "money", "promise")
 FIRST_LAYER_MAX = 10
 
 
@@ -720,8 +721,10 @@ def h_give_med(w, nid, _):
 def h_work(w, nid, _):
     from . import vocation
 
+    from . import market
+
     vocation.spend_work(w)
-    pay = w.rng.randint(6, 10)
+    pay = int(w.rng.randint(6, 10) * market.vigor(w))     # 餓著、身子虛，做得慢，拿得也少
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")
@@ -737,14 +740,13 @@ def h_buy_med(w, nid, _):
     if w.medicine_stock <= 0:
         say(w, nid, f"{w.name(nid)}搖搖頭：「藥材斷了，得等行商來。」")
         return
-    q = sim.medicine_quote(w)
-    price = q["price"]
+    from . import market
+
+    price, why = market.medicine_price(w)
     w.transfer("player", "bai", price)
     w.medicine_stock -= 1
     w.player["inventory"]["medicine"] = w.player["inventory"].get("medicine", 0) + 1
-    why = T.MED_PRICE_WHY.get(q["why"], {}).get("say")
-    why = why.format(n=price) if why else ""
-    say(w, nid, f"{w.name(nid)}把幾味藥包成一帖遞給你：{why}「三碗水煎成一碗，一天一次。」")
+    say(w, nid, f"{w.name(nid)}把幾味藥包成一帖遞給你：{market.price_say(price, why)}「三碗水煎成一碗，一天一次。」")
 
 
 def h_doctor_self(w, nid, _):

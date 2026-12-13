@@ -105,23 +105,33 @@ def work_actions(w) -> list[dict]:
 
 
 def do_stall(w, domain: str):
-    """擺一個時辰的攤：每個可能上門的人各擲一次骰（下雨人少），上門的照價付錢。全是白盒規則。"""
-    from . import sim
+    """擺一個時辰的攤。客流＝需求 × 口碑 × 競爭 × 力氣（`market.stall_odds`），每個可能上門的人各擲一次骰；全是白盒規則。
+    看病的攤子還可能有鎮上認得的病人找上門（`market.named_patient`）。"""
+    from . import market, sim
     from .world import COST
 
     label, done, price, pct = STALL[domain]
     loc = "market"
     present = [n for n in w.present_npcs(loc) if w.npcs[n]["status"] == "normal"]
-    if w.weather == "雨":
-        pct //= 2
-    customers = sum(1 for _ in range(STALL_PASSERS + min(3, len(present))) if w.roll(pct))
-    pay = customers * price
+    odds = market.stall_odds(w, domain, pct)
     spend_work(w)
+    market.note_stall(w)
+    patient = market.named_patient(w, domain)
+    if patient:
+        market.see_patient(w, patient, domain)
+    customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
+    each = price + (1 if odds["demand"] >= 1.5 else 0)     # 生意好的時候，價錢也硬氣些
+    pay = customers * each
+    color = market.stall_color(w, domain, odds)
     if pay:
         w.add_money("player", pay)
-        sim.beat(w, "action", f"你{label}。一個時辰下來，{done}，收了{pay}文。")
+        sim.beat(w, "action", f"你{label}。一個時辰下來，{done}，收了{pay}文。{color}")
+        line = market.add_rep(w, market.family(domain), 1)
+        if line:
+            sim.beat(w, "action", market.REP_LINES[line])
     else:
-        sim.beat(w, "action", "你在市集守了一個時辰，" + ("雨下個不停，" if w.weather == "雨" else "") + "沒有人上門。")
+        sim.beat(w, "action", "你在市集守了一個時辰，" + ("雨下個不停，" if w.weather == "雨" else "") + "沒有人上門。" + color)
+    market.note_competition(w, domain, pay)
     from .player import footprint
 
     footprint(w, f"頭一回{label}，" + (f"收了{pay}文。" if pay else "那天沒有人上門。"), key=f"stall:{domain}")

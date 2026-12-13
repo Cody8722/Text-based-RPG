@@ -289,10 +289,10 @@
   }
 
   // ---------------- actions ----------------
-  const ORDER = ["clarify", "pending", "talk", "role", "ask", "tell", "money", "accuse", "people", "here", "move", "self"];
-  const TITLES = { clarify: "你是想……？", pending: "此刻，你要怎麼做？", talk: "交談", ask: "打聽某人", tell: "說出你知道的事", money: "錢與東西",
+  const ORDER = ["clarify", "pending", "talk", "role", "ask", "tell", "money", "promise", "accuse", "people", "here", "move", "self"];
+  const TITLES = { clarify: "你是想……？", pending: "此刻，你要怎麼做？", talk: "交談", ask: "打聽某人", tell: "說出你知道的事", money: "錢與東西", promise: "答應對方",
     role: "其他", accuse: "向捕頭指認", people: "這裡的人", here: "此地", move: "前往", self: "自己" };
-  const COLLAPSED = new Set(["ask", "tell", "accuse", "money"]);
+  const COLLAPSED = new Set(["ask", "tell", "accuse", "money", "promise"]);
 
   function renderActions(v) {
     const box = $("#actions");

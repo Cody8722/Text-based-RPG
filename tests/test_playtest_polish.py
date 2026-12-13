@@ -16,7 +16,7 @@ from collections import Counter
 
 from support import idle_days, new_world
 
-from rpg import dialogue, sim, view, vocation
+from rpg import dialogue, market, sim, view, vocation
 from rpg import player as player_mod
 from rpg.content.locations import LOCATIONS, OPEN_AIR
 from rpg.game import intro_beats, self_intro
@@ -155,11 +155,14 @@ class MedicinePriceTests(unittest.TestCase):
         w.npcs["bai"]["location"] = "pharmacy"
         w.medicine_stock = 3
         w.player["money"] = 100
+        w.flags.pop("_restock_day", None)       # 藥價只剩「同行」這一個原因，不受行商補貨、鎮外衝擊影響
+        w.flags.pop("_shock", None)
         player_mod.perform(w, "talk:bai")
         label = next(a["label"] for a in player_mod.available_actions(w) if a["id"] == "buy_med")
+        price, _ = market.medicine_price(w)
         w.feed = []
         player_mod.perform(w, "buy_med")
-        return label, " ".join(b["text"] for b in w.feed), sim.medicine_quote(w)["price"]
+        return label, " ".join(b["text"] for b in w.feed), price
 
     def test_the_price_comes_with_its_reason(self):
         label, said, price = self.buy("herbalist")

@@ -316,9 +316,12 @@ class PromiseTests(unittest.TestCase):
         w = self.w
         a, b = free_people(w)[:2]
         lid = w.add_loan(a, b, 10, 2, 0, fact_id=w.add_fact("loan", {"lender": a, "borrower": b}, known_by=[a, b]))
-        for _ in range(4):
-            broke(w, b)
-            next_dawn(w)
+        from unittest import mock
+        loans = sim.loans_daily
+        with mock.patch.object(sim, "loans_daily", lambda w_: (broke(w_, b), loans(w_))):   # 見上一個測試
+            for _ in range(4):
+                broke(w, b)
+                next_dawn(w)
         fid = w.loans[lid].get("broken_fact")
         self.assertTrue(fid)
         self.assertIn(fid, w.npcs[a]["knows"])
