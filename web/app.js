@@ -7,7 +7,10 @@
     if (text != null) e.textContent = text;
     return e;
   };
-  const S = { view: null, busy: false, llm: false, knownJournal: new Set(), firstRender: true, tab: "here" };
+  const S = { view: null, busy: false, llm: false, knownJournal: new Set(), firstRender: true, tab: "here",
+    jq: "", jchip: "all", jshow: 30, keys: {} };
+  // 動作的快捷鍵：1–9、0，再來是英文字母——對話選項常常超過九個
+  const KEYS = "1234567890abcdefghijklmnopqrstuvwxyz".split("");
 
   async function api(path, body) {
     const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -196,17 +199,16 @@
     const groups = {};
     for (const a of v.actions) (groups[a.group] = groups[a.group] || []).push(a);
     const present = Object.fromEntries((v.present || []).map((p) => [p.key, p]));
-    let k = 0;
-    const numbered = [];
+    const keyed = [];   // [按鈕, 動作 id, 是否在收合的群組裡]
     for (const g of ORDER) {
       const list = groups[g];
       if (!list) continue;
       let wrap, btns = el("div", "btns");
       if (COLLAPSED.has(g)) {
-        wrap = el("details", "group");
+        wrap = el("details", `group g-${g}`);
         wrap.append(el("summary", null, `${TITLES[g]}（${list.length}）`));
       } else {
-        wrap = el("div", "group");
+        wrap = el("div", `group g-${g}`);
         wrap.append(el("div", "group-title", TITLES[g] || g));
       }
       for (const a of list) {
@@ -224,11 +226,7 @@
         } else {
           b.append(document.createTextNode(a.label));
         }
-        if (!COLLAPSED.has(g) && k < 9 && !b.disabled) {
-          k += 1;
-          b.prepend(el("span", "k", String(k)));
-          numbered.push(a.id);
-        }
+        if (!b.disabled) keyed.push([b, a.id, COLLAPSED.has(g)]);
         b.onclick = () => act(a.id);
         btns.append(b);
       }
@@ -246,7 +244,18 @@
         box.insertBefore(row, wrap.nextSibling);
       }
     }
-    S.numbered = numbered;
+    // 快捷鍵先給攤開的群組（照畫面上的順序），剩下的才給收合起來的群組
+    S.keys = {};
+    let k = 0;
+    for (const pass of [false, true]) {
+      for (const [b, id, collapsed] of keyed) {
+        if (collapsed !== pass || k >= KEYS.length) continue;
+        const key = KEYS[k++];
+        b.prepend(el("span", "k", key));
+        b.dataset.key = key;
+        S.keys[key] = id;
+      }
+    }
   }
 
   async function act(id, text) {
@@ -265,10 +274,18 @@
   }
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (/^[1-9]$/.test(e.key) && S.numbered && S.numbered[+e.key - 1]) {
+    const typing = e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA";
+    if (typing && e.key === "Escape") { e.target.blur(); return; }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || $("#game").hidden) return;
+    if (e.key === "/") {   // 直接跳到自由行動的輸入框
+      const inp = $(".do-row input");
+      if (inp) { e.preventDefault(); inp.focus(); }
+      return;
+    }
+    const id = S.keys[e.key.toLowerCase()];
+    if (id && !e.shiftKey) {
       e.preventDefault();
-      act(S.numbered[+e.key - 1]);
+      act(id);
     }
   });
 
@@ -301,29 +318,7 @@
     here.append(el("h3", null, "從這裡可以去"), el("p", "desc", v.location.exits.join("、")));
 
     // 見聞錄
-    const jb = $("#tab-journal");
-    const prevFilter = jb.querySelector("input") ? jb.querySelector("input").value : "";
-    jb.replaceChildren();
-    const f = el("input", "jfilter");
-    f.placeholder = "找人名或關鍵字……";
-    f.value = prevFilter;
-    jb.append(f);
-    const list = el("div");
-    jb.append(list);
-    const draw = () => {
-      list.replaceChildren();
-      const q = f.value.trim();
-      const items = v.journal.filter((j) => !q || j.text.includes(q) || j.people.some((p) => p.includes(q)));
-      if (!items.length) list.append(el("p", "empty", v.journal.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));
-      for (const j of items) {
-        const d = el("div", "jentry" + (!S.firstRender && !S.knownJournal.has(j.key) ? " new" : ""));
-        d.append(el("div", "meta", `${j.day >= 1 ? `第${j.day}日` : "你來之前"} · ${j.source}`), el("div", null, j.text));
-        list.append(d);
-      }
-    };
-    f.oninput = draw;
-    draw();
-    v.journal.forEach((j) => S.knownJournal.add(j.key));
+    renderJournal();
 
     // 人物
     const pb = $("#tab-people");
@@ -380,6 +375,120 @@
     for (const d of pl.owed) stat(d.by, `${d.amount} 文，第${d.due_day}日前`);
   }
 
+  // ---------------- 見聞錄 ----------------
+  // 搜尋、篩選、釘選、玩家自己的記號（我信／我不信）。記號只是玩家的看法，存在玩家腦中；畫面上不會顯示真假。
+  const MARKS = { believe: "我信", doubt: "我不信" };
+  const JCHIPS = [["all", "全部"], ["pin", "釘選"], ["believe", "我信"], ["doubt", "我不信"], ["versions", "不同說法"]];
+  const dayLabel = (d) => (d >= 1 ? `第${d}日` : "你來之前");
+
+  function journalMatches(j, q) {
+    if (!q) return true;
+    const hay = [j.text, j.source, dayLabel(j.day), ...j.people, j.mark ? MARKS[j.mark] : "", j.pin ? "釘選" : ""].join(" ");
+    return q.split(/\s+/).every((t) => hay.includes(t));
+  }
+
+  function renderJournal() {
+    const jb = $("#tab-journal");
+    const all = (S.view && S.view.journal) || [];
+    const active = document.activeElement;
+    const hadFocus = active && active.classList && active.classList.contains("jfilter");
+    const caret = hadFocus ? active.selectionStart : null;
+    jb.replaceChildren();
+    const f = el("input", "jfilter");
+    f.type = "search";
+    f.placeholder = "找人名、地方、日子或關鍵字……";
+    f.value = S.jq;
+    f.oninput = () => { S.jq = f.value; S.jshow = 30; drawList(); };
+    const chips = el("div", "jchips");
+    for (const [key, label] of JCHIPS) {
+      const c = el("button", "jchip" + (S.jchip === key ? " on" : ""), label);
+      c.dataset.chip = key;
+      c.onclick = () => { S.jchip = key; S.jshow = 30; renderJournal(); };
+      chips.append(c);
+    }
+    const list = el("div", "jlist");
+    jb.append(f, chips, list);
+    if (hadFocus) { f.focus(); f.setSelectionRange(caret, caret); }
+
+    function entryEl(j, inGroup) {
+      const d = el("div", "jentry" + (!S.firstRender && !S.knownJournal.has(j.key) ? " new" : "") + (j.pin ? " pinned" : ""));
+      d.dataset.key = j.key;
+      const meta = el("div", "meta", `${dayLabel(j.day)} · ${j.source}`);
+      if (j.mark) meta.append(el("span", `jmark m-${j.mark}`, `你：${MARKS[j.mark]}`));
+      const tools = el("span", "jtools");
+      const pin = el("button", "jt jpin" + (j.pin ? " on" : ""), j.pin ? "取消釘選" : "釘選");
+      pin.onclick = () => markJournal(j.key, { pin: !j.pin });
+      tools.append(pin);
+      for (const m of ["believe", "doubt"]) {
+        const b = el("button", `jt j-${m}` + (j.mark === m ? " on" : ""), MARKS[m]);
+        b.onclick = () => markJournal(j.key, { mark: j.mark === m ? null : m });
+        tools.append(b);
+      }
+      meta.append(tools);
+      d.append(meta, el("div", "jtext", j.text));
+      if (inGroup) d.classList.add("in-group");
+      return d;
+    }
+
+    // 聽起來像同一件事的幾條，排在一起（位置跟著最新的那條）
+    function appendWithGroups(target, items) {
+      const done = new Set();
+      for (const j of items) {
+        if (done.has(j.key)) continue;
+        if (!j.group) { target.append(entryEl(j, false)); done.add(j.key); continue; }
+        const mates = items.filter((x) => x.group === j.group);
+        if (mates.length < 2) { target.append(entryEl(j, false)); done.add(j.key); continue; }
+        const box = el("div", "jgroup");
+        box.append(el("div", "jgroup-title", `聽起來像同一件事，有 ${mates.length} 種說法`));
+        for (const m of mates) { box.append(entryEl(m, true)); done.add(m.key); }
+        target.append(box);
+      }
+    }
+
+    function drawList() {
+      list.replaceChildren();
+      const q = S.jq.trim();
+      let items = all.filter((j) => journalMatches(j, q));
+      if (S.jchip === "pin") items = items.filter((j) => j.pin);
+      else if (S.jchip === "believe" || S.jchip === "doubt") items = items.filter((j) => j.mark === S.jchip);
+      else if (S.jchip === "versions") items = items.filter((j) => j.group && all.filter((x) => x.group === j.group).length > 1);
+      if (!items.length) {
+        list.append(el("p", "empty", all.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));
+        return;
+      }
+      // 釘選的放最上面
+      const pinned = S.jchip === "all" ? items.filter((j) => j.pin) : [];
+      const rest = S.jchip === "all" ? items.filter((j) => !j.pin) : items;
+      if (pinned.length) {
+        const sec = el("div", "jsec jpinned");
+        sec.append(el("h3", null, "釘選"));
+        for (const j of pinned) sec.append(entryEl(j, false));
+        list.append(sec);
+        if (rest.length) list.append(el("h3", null, "其餘見聞"));
+      }
+      const shown = rest.slice(0, S.jshow);
+      // 同一組的不要被分頁切開
+      const groupsShown = new Set(shown.map((j) => j.group).filter(Boolean));
+      const extra = rest.slice(S.jshow).filter((j) => groupsShown.has(j.group));
+      appendWithGroups(list, shown.concat(extra));
+      const left = rest.length - shown.length - extra.length;
+      if (left > 0) {
+        const more = el("button", "jmore", `再往前翻（還有 ${left} 條）`);
+        more.onclick = () => { S.jshow += 30; drawList(); };
+        list.append(more);
+      }
+    }
+    drawList();
+  }
+
+  async function markJournal(key, change) {
+    try {
+      const r = await api("/api/journal", { key, ...change });
+      S.view.journal = r.journal;
+      renderJournal();
+    } catch (e) { toast(e.message); }
+  }
+
   function renderTop(v) {
     $("#clock").textContent = `第${v.day}日 · ${v.period} · ${v.weather}`;
     $("#where").textContent = v.location.name + (v.player.jailed ? "（拘房）" : "");
@@ -396,6 +505,7 @@
     renderTurn(v.beats, resp.narration, resp.rewrite_kinds);
     renderActions(v);
     renderSide(v);
+    v.journal.forEach((j) => S.knownJournal.add(j.key));
     S.firstRender = false;
   }
 

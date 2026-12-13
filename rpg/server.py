@@ -104,6 +104,11 @@ def make_handler(game: Game, debug: bool):
                     if text is not None and (not isinstance(text, str) or len(text) > 200):
                         raise ActionError("說的話太長了")
                     return self._send(200, game.act(aid, text))
+                if u.path == "/api/journal":
+                    # 玩家在見聞錄上做的記號；欄位是封閉的，多的一律不看
+                    pin = body.get("pin")
+                    mark = body["mark"] if "mark" in body else "keep"
+                    return self._send(200, game.mark_journal(body.get("key"), pin, mark))
                 return self._send(404, {"error": "not found"})
             except ActionError as e:
                 return self._send(400, {"error": str(e)})

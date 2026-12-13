@@ -29,13 +29,44 @@ def src_label(w, src: str) -> str:
     return "聽說"
 
 
-def journal(w, limit: int = 80) -> list[dict]:
-    """見聞錄：以「一件事」為單位。同一個人接連出的事合成一條，顯示最新的日子與消息來源。"""
+# 同一件事的不同說法：只看玩家聽得到的部分（哪一類事、在哪裡、對誰、多少錢），不看「誰做的」——
+# 走樣的傳聞換掉的正是做的人。這裡刻意不讀事實之間的隱藏關聯（傳聞指回哪一條原始事實），
+# 所以歸在一起的只是「聽起來是同一件事」，不代表哪一個版本是真的，也不保證一定是同一件
+# （同一個人在同一個地方被偷了一樣多的錢兩次，玩家本來就分不出來）。
+VERSIONED = ("theft", "caught_stealing", "fight", "debt_beating", "theft_report")
+DOER_ROLES = ("thief", "attacker", "culprit", "accused")
+
+
+def event_signature(f: dict) -> tuple | None:
+    if f["type"] not in VERSIONED:
+        return None
+    others = tuple(sorted((k, v) for k, v in f["roles"].items() if k not in DOER_ROLES))
+    # 說出口聽得到的細節：多少錢、為了什麼（「報仇」之類）；誰贏誰輸、誰做的不算
+    return (f["type"], f["place"], others, f["data"].get("amount"), f["data"].get("reason"))
+
+
+def journal_marks(w, create: bool = False) -> dict:
+    """玩家自己在見聞錄上做的記號（釘選、信或不信）：只存在玩家腦中，世界裡沒有任何人讀它。
+    只有真的做記號時才建立（看一眼畫面不能改變存檔）。"""
+    if create:
+        return mind.mind(w.player).setdefault("journal", {})
+    return w.player.get("mind", {}).get("journal", {})
+
+
+def journal(w, limit: int = 400) -> list[dict]:
+    """見聞錄：以「一件事」為單位。同一個人接連出的事合成一條，顯示最新的日子與消息來源。
+    聽起來是同一件事、說法卻不同的幾條，帶同一個 group（只是並排，不標真假）。
+    pin／mark 是玩家自己的記號（mark：believe 我信、doubt 我不信），只反映玩家的看法。"""
+    marks = journal_marks(w)
     out = []
     for facts in speech.stories_of(w, "player").values():
         latest = facts[-1]
         info = w.player["knows"][latest["id"]]
         people = sorted({w.name(r) for f in facts for r in f["roles"].values() if r in w.npcs})
+        # 記號跟著這件事走：故事後來多了新的消息、換了代表的那一條，記號也不會掉
+        own = [marks[f["id"]] for f in facts if f["id"] in marks]
+        own.sort(key=lambda m: m.get("seq", 0))
+        mk = own[-1] if own else {}
         out.append({
             "key": facts[0]["id"],
             "day": w.display_day(latest["day"]),
@@ -43,12 +74,67 @@ def journal(w, limit: int = 80) -> list[dict]:
             else T.fact_text(w, latest),
             "source": src_label(w, info["src"]),
             "people": people,
+            "pin": bool(mk.get("pin")),
+            "mark": mk.get("mark"),
+            "group": None,
             "_order": latest["id"],
+            "_sig": event_signature(latest),
         })
     out.sort(key=lambda e: (e["day"], int(e["_order"][1:]) if e["_order"][1:].isdigit() else 0), reverse=True)
-    for e in out:
+    # 最新那條聽起來是同一件事的歸成一組（不看日子：傳聞常常隔了好幾週才傳到耳邊）；
+    # 組名用組裡最新那條的 key（前端只拿來分組）。只看每一條最新的那件事，不做遞移的串連：
+    # 一個人好幾件事合成的一條，不會把不相干的事拉進同一組
+    open_group: dict[tuple, tuple[str, int]] = {}   # 特徵 → (組名, 最近一條的日子)
+    members: dict[str, int] = {}
+    for e in out:   # 已經由新到舊排好：先遇到的當組名
+        sig = e.pop("_sig")
         e.pop("_order")
-    return out[:limit]
+        if not sig:
+            continue
+        g = open_group.get(sig)
+        if g:
+            gid = g[0]
+        else:
+            gid = e["key"]
+        open_group[sig] = (gid, e["day"])
+        e["group"] = gid
+        members[gid] = members.get(gid, 0) + 1
+    for e in out:
+        if e["group"] and members[e["group"]] < 2:
+            e["group"] = None
+    if len(out) > limit:   # 太舊的放掉，但玩家自己釘選或標記過的一定留著
+        out = out[:limit] + [e for e in out[limit:] if e["pin"] or e["mark"]]
+    return out
+
+
+def _journal_entry_facts(w, key: str) -> list[str] | None:
+    for facts in speech.stories_of(w, "player").values():
+        if facts[0]["id"] == key:
+            return [f["id"] for f in facts]
+    return None
+
+
+def mark_journal(w, key, pin=None, mark="keep") -> None:
+    """玩家在見聞錄上做記號。只寫進玩家腦中，不花時間、不擲骰、不讓任何人知道。
+    key 必須是見聞錄裡現有的一條；pin 是 True/False/None（不變）；mark 是 believe/doubt/None（清除）/"keep"（不變）。"""
+    if not isinstance(key, str) or _journal_entry_facts(w, key) is None:
+        raise player_mod.ActionError("見聞錄裡沒有這一條")
+    if pin is not None and not isinstance(pin, bool):
+        raise player_mod.ActionError("記號格式錯誤")
+    if mark not in ("keep", None, "believe", "doubt"):
+        raise player_mod.ActionError("記號格式錯誤")
+    marks = journal_marks(w, create=True)
+    current = {}
+    for fid in _journal_entry_facts(w, key):   # 以前記在這件事其他條目上的記號，一併收成一份
+        if fid in marks:
+            m = marks.pop(fid)
+            if m.get("seq", 0) >= current.get("seq", 0):
+                current = m
+    new = {"pin": bool(current.get("pin")) if pin is None else pin,
+           "mark": current.get("mark") if mark == "keep" else mark}
+    if new["pin"] or new["mark"]:
+        seq = max([m.get("seq", 0) for m in marks.values()] + [current.get("seq", 0)]) + 1
+        marks[key] = {**new, "seq": seq}
 
 
 def people(w) -> list[dict]:
