@@ -4,6 +4,7 @@ fixtures/save_v1.json 是用版本 1（2026-12 之前的 main）真的玩出來�
 版本 2 有兩種形狀（見 rpg/savefile.py 檔頭），各有一份真的玩出來的樣本：
 fixtures/save_v2_unwrapped.json（試玩回饋一的 main，沒包裝、一個時辰 6 格）、
 fixtures/save_v2_slots.json（存檔槽分支，有包裝、一個時辰 2 格）。
+fixtures/save_v3.json（版本 3 的 main 真的玩出來的 slot1.json；措辭的記性還在 world.player 裡）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -24,6 +25,18 @@ from rpg.world import TICKS_PER_PERIOD, World
 V1 = os.path.join(ROOT, "tests", "fixtures", "save_v1.json")
 V2_UNWRAPPED = os.path.join(ROOT, "tests", "fixtures", "save_v2_unwrapped.json")
 V2_SLOTS = os.path.join(ROOT, "tests", "fixtures", "save_v2_slots.json")
+V3 = os.path.join(ROOT, "tests", "fixtures", "save_v3.json")
+TEXT_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
+
+
+def split_text(world: dict) -> tuple[dict, dict]:
+    """舊格式的 world（措辭記性在 player 裡）→ 遷移到版本 4 應得的 (world, text)。"""
+    world = json.loads(json.dumps(world))
+    text = {"said": {}, "said_n": 0, "said_day": {}, "small_news": [], "remarked": {}}
+    for k in TEXT_KEYS:
+        if k in world["player"]:
+            text[k] = world["player"].pop(k)
+    return world, text
 
 
 def v1_raw() -> dict:
@@ -64,7 +77,9 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual((original, d["version"]), (1, SAVE_VERSION))
         self.assertEqual(raw["version"], 1, "migrate does not touch its input")
         # 事實、知識、RNG 都還在同一個物件裡，一個不少；只有記成「第幾格」的時間換算了
-        self.assertEqual(d["world"], v1_in_new_time())
+        world, text = split_text(v1_in_new_time())
+        self.assertEqual(d["world"], world)
+        self.assertEqual(d["text"], text, "措辭的記性搬到 text，一句不少")
         self.assertEqual(d["world"]["clock"], raw["clock"] * (TICKS_PER_PERIOD // 2))
         for key in ("facts", "rng_state", "npcs", "player", "things"):
             self.assertIn(key, d["world"])
@@ -87,7 +102,9 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual((un["version"], "world" in un, slots["version"], "world" in slots), (2, False, 2, True))
         d, original = migrate(un)
         self.assertEqual((original, d["version"]), (2, SAVE_VERSION))
-        self.assertEqual(d["world"], {k: v for k, v in un.items() if k != "version"}, "nothing to convert")
+        world, text = split_text({k: v for k, v in un.items() if k != "version"})
+        self.assertEqual(d["world"], world, "nothing to convert")
+        self.assertEqual(d["text"], text)
         d2, _ = migrate(slots)
         self.assertEqual(d2["meta"], slots["meta"])
         self.assertEqual(d2["world"]["clock"], slots["world"]["clock"] * (TICKS_PER_PERIOD // 2))
@@ -98,6 +115,45 @@ class MigrationTests(unittest.TestCase):
                 player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
         # 同一個時辰：時間換算後還在原本那個時辰
         self.assertEqual(summarize(World.from_dict(d2["world"]))["period"], slots["meta"]["period"])
+
+    def test_v3_moves_wording_memory_out_of_the_world(self):
+        """版本 3 → 4：措辭的記性從 world.player 搬到 text；世界的其他部分一字不動，讀回來的世界雜湊跟舊讀法一樣。"""
+        raw = read_json(V3)
+        self.assertEqual(raw["version"], 3, "the fixture really is the old format")
+        self.assertTrue(raw["world"]["player"].get("said"), "the fixture has wording memory to move")
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (3, SAVE_VERSION))
+        world, text = split_text(raw["world"])
+        self.assertEqual(d["world"], world)
+        self.assertEqual(d["text"], text)
+        self.assertEqual(d["meta"], raw["meta"])
+        for k in TEXT_KEYS:
+            self.assertNotIn(k, d["world"]["player"])
+        # 舊讀法（直接把版本 3 的 world 丟給 from_dict）跟遷移後的讀法，得到同一個世界、同一份措辭記性
+        old_way = World.from_dict(raw["world"])
+        new_way = World.from_dict(d["world"], text=d["text"])
+        self.assertEqual(old_way.state_hash(), new_way.state_hash())
+        self.assertEqual(old_way.text, new_way.text)
+        for _ in range(30):
+            acts = player_mod.available_actions(old_way)
+            aid = acts[(old_way.clock * 7) % len(acts)]["id"]
+            player_mod.perform(old_way, aid)
+            player_mod.perform(new_way, aid)
+        self.assertEqual(old_way.state_hash(), new_way.state_hash())
+        self.assertEqual(old_way.text, new_way.text)
+
+    def test_wording_memory_survives_save_and_load(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("scholar", 5)
+        wait(g, 12)
+        self.assertTrue(g.world.text["said_n"] > 0)
+        saved = read_json(g.store.path(g.slot))
+        self.assertNotIn("said", saved["world"]["player"])
+        g2 = game(d)
+        g2.resume(g.slot)
+        self.assertEqual(g2.world.text, g.world.text)
+        self.assertEqual(g2.world.state_hash(), g.world.state_hash())
 
     def test_v2_autosave_from_before_slots_is_adopted(self):
         d = tempfile.mkdtemp()

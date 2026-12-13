@@ -1,0 +1,90 @@
+"""世界層的可重現性：同一個種子、同一串玩家輸入，跑到同一個時間點，世界狀態必須完全一致（連擲骰的結果也一樣）。
+
+會影響 NPC 行為的都算世界（state_hash 看的東西）；措辭、說書人、顯示可以不重現，但不能回頭影響世界。
+說書人開關由 tests/test_llm_harness.py 守著（開著說書人的世界跟沒有說書人的影子世界逐回合比雜湊）。這裡守另外三件事：
+
+1. 換 PYTHONHASHSEED（Python 的字串雜湊隨機化）：set／dict 的順序不能偷偷影響擲骰。
+2. 換一套措辭亂數：世界雜湊不變（措辭的記性不在世界狀態裡，見 World.text）。
+3. 標準碼：種子 42 照固定的動作玩到固定的時間點，世界雜湊要是 GOLDEN。
+
+標準碼什麼時候該更新：只有**刻意改了世界規則**（機率、權重、新的擲骰、新的事件……）時。
+更新時在 PR 說明裡寫為什麼世界該變。只改措辭、說書人、畫面，標準碼卻變了，就是有東西跨層影響了世界——要找出來，不是更新標準碼。
+注意：世界共用一條 world.rng，任何地方多擲（或少擲）一次骰，之後的結果都會整個換掉，所以改規則幾乎一定會讓標準碼變。
+"""
+
+import os
+import random
+import subprocess
+import sys
+import unittest
+
+from support import ROOT, new_world
+
+from rpg import player as player_mod
+from rpg import speech
+
+GOLDEN_SEED = 42
+GOLDEN_STEPS = 200
+GOLDEN = "f7ccb61ad6ed115b"      # state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+
+
+def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
+    """固定的玩家輸入：每一步從伺服器給的清單裡，用獨立的亂數挑一個（不碰 world.rng）。"""
+    w = new_world(seed, background)
+    pick = random.Random(f"player:{seed}")
+    for _ in range(steps):
+        acts = player_mod.available_actions(w)
+        player_mod.perform(w, pick.choice(acts)["id"])
+    return w
+
+
+CHILD = (
+    "import sys; sys.path.insert(0, {root!r}); sys.path.insert(0, {tests!r});"
+    "from test_reproducibility import scripted; print(scripted().state_hash())"
+)
+
+
+class ReproducibilityTests(unittest.TestCase):
+    def test_same_world_under_any_string_hash_seed(self):
+        code = CHILD.format(root=ROOT, tests=os.path.join(ROOT, "tests"))
+        hashes = set()
+        for hs in ("0", "1", "4242"):
+            env = dict(os.environ, PYTHONHASHSEED=hs)
+            out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+            self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+            hashes.add(out.stdout.strip())
+        self.assertEqual(len(hashes), 1, f"set/dict order leaked into the world: {hashes}")
+
+    def test_different_wording_same_world(self):
+        plain = scripted()
+        orig = speech.text_rng
+
+        def salted(w, owner):
+            return random.Random(f"another wording:{orig(w, owner).random()}")
+
+        speech.text_rng = salted
+        try:
+            other = scripted()
+        finally:
+            speech.text_rng = orig
+        self.assertNotEqual(plain.text["said"], other.text["said"], "the salt really changed the wording")
+        self.assertEqual(plain.state_hash(), other.state_hash(), "wording must not change the world")
+
+    def test_wording_memory_is_not_world_state(self):
+        w = scripted(steps=60)
+        self.assertTrue(w.text["said_n"] > 0)
+        for k in ("said", "said_n", "said_day", "small_news", "remarked"):
+            self.assertNotIn(k, w.player)
+            self.assertNotIn(k, w.to_dict())
+
+    def test_golden_world(self):
+        got = scripted().state_hash()[:16]
+        self.assertEqual(
+            got, GOLDEN,
+            "seed 42 的世界變了。刻意改了世界規則：把 GOLDEN 換成新的值，並在 PR 說明裡寫為什麼。"
+            "只改了措辭／說書人／畫面：有東西跨層影響了世界，要找出來。",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

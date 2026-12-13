@@ -66,6 +66,9 @@ class World:
         self.day_offset = 0                 # 玩家抵達前，世界先自己跑了幾天
         self.things: dict[str, dict] = {}   # 世界裡實際存在的東西（體內的、隨身的、地上的），上帝視角
         self.thing_seq = 0
+        # 措辭的記性（誰最近說過哪句、文字亂數的計數、聽過哪些鎮上瑣事、誰已經跟玩家提過哪件事）：只影響「怎麼說」，不是世界狀態。
+        # 不在 to_dict()／state_hash() 裡——換一套措辭，世界雜湊照樣一樣；存檔時另外存在同一個檔案的 "text" 欄位。
+        self.text: dict = empty_text_memory()
 
     def display_day(self, d: int) -> int:
         return d - self.day_offset
@@ -298,7 +301,8 @@ class World:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict) -> "World":
+    def from_dict(cls, d: dict, text: dict | None = None) -> "World":
+        """text：措辭的記性（存檔的 "text" 欄位）。舊的 world dict 把它放在 player 裡，這裡一併搬出來。"""
         w = cls.__new__(cls)
         defaults = {"things": {}, "thing_seq": 0}     # 舊存檔沒有這些欄位
         for k in cls._FIELDS:
@@ -306,7 +310,18 @@ class World:
         w.rng = random.Random()
         st = d["rng_state"]
         w.rng.setstate((st[0], tuple(st[1]), st[2]))
+        old = split_text_memory(w.player)
+        w.text = copy.deepcopy(text) if text is not None else old
+        for k, v in empty_text_memory().items():
+            w.text.setdefault(k, v)
         return w
+
+    def text_to_dict(self) -> dict:
+        return copy.deepcopy(self.text)
+
+    def clone(self) -> "World":
+        """連措辭的記性一起複製（to_dict／from_dict 只複製世界）。"""
+        return World.from_dict(self.to_dict(), text=self.text_to_dict())
 
     def state_hash(self) -> str:
         import hashlib
@@ -314,6 +329,23 @@ class World:
         d = self.to_dict()
         d.pop("feed", None)
         return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# ---------------- 措辭的記性 ----------------
+TEXT_MEMORY_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
+
+
+def empty_text_memory() -> dict:
+    return {"said": {}, "said_n": 0, "said_day": {}, "small_news": [], "remarked": {}}
+
+
+def split_text_memory(player: dict) -> dict:
+    """把舊格式放在 player 裡的措辭記性拿出來（會從 player 移除）。"""
+    out = empty_text_memory()
+    for k in TEXT_MEMORY_KEYS:
+        if k in player:
+            out[k] = player.pop(k)
+    return out
 
 
 # ---------------- 建立世界 ----------------
