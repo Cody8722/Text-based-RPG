@@ -92,6 +92,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .k-witness, .k-approach { background: var(--accent-soft); padding: 8px 12px; border-radius: 4px; }
 .k-approach { background: var(--jade-soft); }
 .k-overheard { color: var(--ink-soft); font-style: italic; }
+.k-rapport { color: var(--ink-soft); }
 .k-ambient, .k-distant { color: var(--ink-faint); font-size: 15px; font-style: italic; }
 .k-news, .k-board { background: var(--gold-soft); padding: 6px 12px; border-radius: 4px; font-size: 15px; }
 .k-news .tag, .k-board .tag, .k-witness .tag, .k-overheard .tag { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); margin-right: 6px; font-style: normal; }
@@ -125,6 +126,8 @@ details.group[open] > summary::before { content: "▾ "; }
 details.group .btns { flex-direction: column; align-items: stretch; }
 .person-btn { display: flex; flex-direction: column; align-items: flex-start; }
 .person-btn small { color: var(--ink-faint); font-size: 12px; }
+.act .cost { color: var(--ink-faint); font-size: 11px; margin-left: 6px; font-family: var(--sans); }
+.person-btn .cost { margin-left: 0; }
 .char-pick { text-align: left; max-width: 640px; margin: 0 auto; }
 .char-pick .pick-hint small { font-size: 13px; color: var(--ink-faint); font-family: var(--sans); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
@@ -188,6 +191,7 @@ button.slot:hover { border-color: var(--accent); }
 .plist .nm { font-weight: 500; }
 .plist .sub { color: var(--ink-faint); font-size: 13px; }
 .plist .st { color: var(--accent); font-size: 12px; margin-left: 6px; }
+.plist .sub.trend { color: var(--ink-soft); }
 .jfilter { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); margin-bottom: 10px; font: inherit; }
 .jentry { padding: 9px 0; border-bottom: 1px solid var(--line); font-family: var(--serif); line-height: 1.75; }
 .jentry .meta { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); }

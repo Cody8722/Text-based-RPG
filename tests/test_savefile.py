@@ -1,6 +1,9 @@
 """存檔版本、遷移、存檔槽、覆蓋前備份、世界種子。
 
 fixtures/save_v1.json 是用版本 1（2026-12 之前的 main）真的玩出來的 autosave.json，原封不動。
+版本 2 有兩種形狀（見 rpg/savefile.py 檔頭），各有一份真的玩出來的樣本：
+fixtures/save_v2_unwrapped.json（試玩回饋一的 main，沒包裝、一個時辰 6 格）、
+fixtures/save_v2_slots.json（存檔槽分支，有包裝、一個時辰 2 格）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -15,15 +18,23 @@ from support import ROOT
 from rpg import player as player_mod
 from rpg.game import Game, SlotOccupied, parse_seed
 from rpg.narrator import Narrator
-from rpg.savefile import BACKUPS_PER_SLOT, MIGRATIONS, SAVE_VERSION, SaveError, SaveStore, migrate
-from rpg.world import World
+from rpg.savefile import BACKUPS_PER_SLOT, MIGRATIONS, SAVE_VERSION, SaveError, SaveStore, _scale_ticks, migrate, summarize
+from rpg.world import TICKS_PER_PERIOD, World
 
 V1 = os.path.join(ROOT, "tests", "fixtures", "save_v1.json")
+V2_UNWRAPPED = os.path.join(ROOT, "tests", "fixtures", "save_v2_unwrapped.json")
+V2_SLOTS = os.path.join(ROOT, "tests", "fixtures", "save_v2_slots.json")
 
 
 def v1_raw() -> dict:
     with open(V1, encoding="utf-8") as f:
         return json.load(f)
+
+
+def v1_in_new_time() -> dict:
+    """版本 1 的世界、時間換算成一個時辰 6 格：遷移應該得到的樣子。"""
+    old = {k: v for k, v in v1_raw().items() if k != "version"}
+    return _scale_ticks(old)
 
 
 def read_json(path):
@@ -52,15 +63,15 @@ class MigrationTests(unittest.TestCase):
         d, original = migrate(raw)
         self.assertEqual((original, d["version"]), (1, SAVE_VERSION))
         self.assertEqual(raw["version"], 1, "migrate does not touch its input")
-        # 事實、知識、RNG 都還在同一個物件裡，一個不少
-        old = {k: v for k, v in raw.items() if k != "version"}
-        self.assertEqual(d["world"], old)
+        # 事實、知識、RNG 都還在同一個物件裡，一個不少；只有記成「第幾格」的時間換算了
+        self.assertEqual(d["world"], v1_in_new_time())
+        self.assertEqual(d["world"]["clock"], raw["clock"] * (TICKS_PER_PERIOD // 2))
         for key in ("facts", "rng_state", "npcs", "player", "things"):
             self.assertIn(key, d["world"])
 
     def test_migrated_world_plays_on_exactly_like_the_old_loader(self):
         raw = v1_raw()
-        old_way = World.from_dict(raw)                       # 版本 1 時代的讀法
+        old_way = World.from_dict(v1_in_new_time())          # 版本 1 的世界，時間換算過
         new_way = World.from_dict(migrate(raw)[0]["world"])
         self.assertEqual(old_way.state_hash(), new_way.state_hash())
         for _ in range(30):
@@ -69,6 +80,33 @@ class MigrationTests(unittest.TestCase):
             player_mod.perform(old_way, aid)
             player_mod.perform(new_way, aid)
         self.assertEqual(old_way.state_hash(), new_way.state_hash())
+
+    def test_both_v2_shapes_migrate(self):
+        """兩條分支同時把版本號升到 2：沒包裝的（時間已是 6 格）只補包裝，有包裝的（時間還是 2 格）換算時間。"""
+        un, slots = read_json(V2_UNWRAPPED), read_json(V2_SLOTS)
+        self.assertEqual((un["version"], "world" in un, slots["version"], "world" in slots), (2, False, 2, True))
+        d, original = migrate(un)
+        self.assertEqual((original, d["version"]), (2, SAVE_VERSION))
+        self.assertEqual(d["world"], {k: v for k, v in un.items() if k != "version"}, "nothing to convert")
+        d2, _ = migrate(slots)
+        self.assertEqual(d2["meta"], slots["meta"])
+        self.assertEqual(d2["world"]["clock"], slots["world"]["clock"] * (TICKS_PER_PERIOD // 2))
+        for d in (d, d2):
+            w = World.from_dict(d["world"])
+            for _ in range(10):
+                acts = player_mod.available_actions(w)
+                player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
+        # 同一個時辰：時間換算後還在原本那個時辰
+        self.assertEqual(summarize(World.from_dict(d2["world"]))["period"], slots["meta"]["period"])
+
+    def test_v2_autosave_from_before_slots_is_adopted(self):
+        d = tempfile.mkdtemp()
+        shutil.copy(V2_UNWRAPPED, os.path.join(d, "autosave.json"))
+        g = game(d)
+        self.assertFalse(g.store.listing()[0]["empty"])
+        self.assertNotIn("broken", g.store.listing()[0])
+        g.resume(1)
+        self.assertEqual(read_json(g.store.path(1))["version"], SAVE_VERSION)
 
     def test_older_v1_without_things_still_loads(self):
         raw = v1_raw()

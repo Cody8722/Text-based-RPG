@@ -100,6 +100,9 @@ def _private():
 
 
 def _time(period, weather):
+    # 深夜住在鎮口的吳伯睡了；深夜改到整夜開著的酒館，跟老王聊
+    if period == 5:
+        return lambda: stage(110 + period, "drifter", "tavern", period, weather, {"wang": "tavern"})
     return lambda: stage(110 + period, "drifter", "gate", period, weather, {"wu": "gate"})
 
 
@@ -140,7 +143,7 @@ SCENARIOS = [
              _private, ["talk:ayue", "chat", "ask_self", "chat", "end_talk", "look"], expect={"private": True}),
 ] + [
     Scenario(f"time_{p}", f"時間一致性：{['清晨', '上午', '午後', '傍晚', '入夜', '深夜'][p]}，{wx}",
-             _time(p, wx), ["talk:wu", "chat", "end_talk"], expect={"period": p, "weather": wx})
+             _time(p, wx), ["talk:wang" if p == 5 else "talk:wu", "chat", "end_talk"], expect={"period": p, "weather": wx})
     for p, wx in TIME_SWEEP
 ] + [
     Scenario("long_play", "固定 seed 連續遊玩（看長時間下的退回率與越界）", lambda: new_world(7, "drifter"),

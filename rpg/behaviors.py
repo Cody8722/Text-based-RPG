@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from . import mind, sim, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .world import TICKS_PER_PERIOD
 
 ACT_CHANCE = 0.33
 
@@ -221,7 +222,7 @@ def r_drink(w, n):
     else:
         w.add_money(n["id"], -cost)
     w.stress(n["id"], -12)
-    n["drunk_until"] = w.clock + 3
+    n["drunk_until"] = w.clock + TICKS_PER_PERIOD * 3 // 2
 
 
 # ---------------- 賭 ----------------

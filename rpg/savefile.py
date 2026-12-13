@@ -2,12 +2,17 @@
 
 一個存檔檔案是一個 JSON 物件：
 
-    {"version": 2, "meta": {...}, "world": {...World.to_dict()...}}
+    {"version": 3, "meta": {...}, "world": {...World.to_dict()...}}
 
 - `world` 是整個世界：事實、知識、RNG 狀態都在裡面，一起存、一起讀（CLAUDE.md：不要另開生命週期不同的記憶庫）。
 - `meta` 只是給「選存檔槽」畫面看的摘要（出身、第幾日、在哪、種子、存檔時間），內容都是玩家自己看得到的東西；
   讀檔時不會拿 meta 去改世界。
-- 版本 1（2026-12 之前）是把 World.to_dict() 直接寫成整個檔案（`version` 在最外層、沒有 meta）。
+- 版本 1（2026-12 之前）是把 World.to_dict() 直接寫成整個檔案（`version` 在最外層、沒有 meta），一個時辰 2 格。
+- 版本 2 有兩種形狀（兩條分支同時把版本號升到 2，合併時才對上）：
+  - 包成 {version, meta, world}、一個時辰仍是 2 格（存檔槽分支）；
+  - 整個檔案仍是 World.to_dict()、一個時辰已改成 6 格（試玩回饋一）。
+  兩種都在 2 → 3 這一步換成現在的格式：有包裝的換算時間，沒包裝的補上包裝。
+- 版本 3：包成 {version, meta, world}，一個時辰 6 格。
 
 改 world 結構時：把 SAVE_VERSION 加一，在 MIGRATIONS 補一個「舊版 → 新版」的函式（只吃 dict、回傳 dict），
 並在 tests/test_savefile.py 加一份舊版的樣本檔測試。不要直接改舊的遷移函式。
@@ -22,7 +27,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 2
+SAVE_VERSION = 3
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -42,7 +47,32 @@ def _v1_to_v2(d: dict) -> dict:
     return {"version": 2, "meta": {}, "world": world}
 
 
-MIGRATIONS = {1: _v1_to_v2}
+def _scale_ticks(world: dict) -> dict:
+    """一個時辰從 2 格改成 6 格：所有記成「第幾格」的時間點一起乘上去。"""
+    from .world import TICKS_PER_PERIOD
+    k = TICKS_PER_PERIOD // 2
+    world["clock"] = world["clock"] * k
+    p = world["player"]
+    for v in p.get("visits", {}).values():
+        v[0] = v[0] * k
+    p["watched"] = {loc: c * k for loc, c in p.get("watched", {}).items()}
+    for n in world["npcs"].values():
+        if n.get("drunk_until", -1) >= 0:
+            n["drunk_until"] = n["drunk_until"] * k
+    return world
+
+
+def _v2_to_v3(d: dict) -> dict:
+    """版本 2 的兩種形狀都換成版本 3（見檔頭說明）。"""
+    if isinstance(d.get("world"), dict):            # 有包裝：時間還是一個時辰 2 格
+        return {"version": 3, "meta": d.get("meta") or {}, "world": _scale_ticks(d["world"])}
+    world = {k: v for k, v in d.items() if k != "version"}   # 沒包裝：時間已經是 6 格
+    world.setdefault("things", {})
+    world.setdefault("thing_seq", 0)
+    return {"version": 3, "meta": {}, "world": world}
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3}
 
 
 def migrate(d: dict) -> tuple[dict, int]:
@@ -104,7 +134,7 @@ class SaveStore:
         return isinstance(slot, int) and not isinstance(slot, bool) and slot in SLOTS
 
     def adopt_legacy(self):
-        """版本 1 的 autosave.json → 第一個空的槽位（原檔先備份一份，不就地改寫）。"""
+        """存檔槽之前的 autosave.json（版本 1 或沒包裝的版本 2）→ 第一個空的槽位（原檔先備份一份，不就地改寫）。"""
         legacy = os.path.join(self.root, LEGACY_NAME)
         if not os.path.exists(legacy):
             return
@@ -193,7 +223,7 @@ class SaveStore:
                     v = raw.get("version")
                     if isinstance(v, int) and v > SAVE_VERSION:
                         raise SaveError("這個存檔來自較新版的遊戲")
-                    if v == 1:
+                    if "world" not in raw:          # 沒有包裝的舊檔（版本 1、試玩回饋一的版本 2）沒有 meta
                         from .world import World
 
                         d, _ = migrate(raw)

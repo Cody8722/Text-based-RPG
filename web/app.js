@@ -342,6 +342,7 @@
         } else {
           b.append(document.createTextNode(a.label));
         }
+        if (a.time) b.append(el("small", "cost", a.time));   // 這件事要花多久
         if (!COLLAPSED.has(g) && k < 9 && !b.disabled) {
           k += 1;
           b.prepend(el("span", "k", String(k)));
@@ -455,7 +456,8 @@
       const nm = el("div", "nm", `${p.name}　`);
       nm.append(el("span", "sub", p.role));
       if (p.status) nm.append(el("span", "st", p.status));
-      li.append(nm, el("div", "sub", p.attitude + (p.last_seen ? `；上次見到是第${p.last_seen.day}日，在${p.last_seen.place}` : "")));
+      li.append(nm, el("div", "sub", `${p.familiarity}，${p.attitude}` + (p.last_seen ? `；上次見到是第${p.last_seen.day}日，在${p.last_seen.place}` : "")));
+      if (p.change) li.append(el("div", "sub trend", p.change));
       ul.append(li);
     }
     pb.append(ul);
@@ -501,7 +503,7 @@
   }
 
   function renderTop(v) {
-    $("#clock").textContent = `第${v.day}日 · ${v.period} · ${v.weather}`;
+    $("#clock").textContent = `第${v.day}日 · ${v.period}${v.period_progress ? `（${v.period_progress}）` : ""} · ${v.weather}`;
     $("#where").textContent = v.location.name + (v.player.jailed ? "（拘房）" : "");
     const me = $("#me");
     me.replaceChildren();
