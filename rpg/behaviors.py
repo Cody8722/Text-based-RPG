@@ -48,6 +48,8 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
     - secret 只對很信任的人說，或嘴碎又不老實的人才會漏
     - private 要有點交情
     """
+    from . import bonds
+
     t = w.npcs[teller]
     trust = w.opinion(teller, listener)
     out = []
@@ -69,10 +71,12 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
             continue
         sec = f["secrecy"]
         if sec == "secret":
-            if not (trust >= 60 or (tr(t, "gossip") >= 7 and tr(t, "honesty") <= 4)):
+            # 交情到「知交」的人，私底下的事也肯跟你說（bonds.ABILITY_LEVEL）
+            if not (trust >= 60 or (tr(t, "gossip") >= 7 and tr(t, "honesty") <= 4)
+                    or (listener == "player" and bonds.can(w, teller, "secret"))):
                 continue
         elif sec == "private":
-            if trust < 15 and tr(t, "gossip") < 7:
+            if trust < bonds.private_trust(w, teller, listener) and tr(t, "gossip") < 7:
                 continue
         # 誰的事：自己喜歡的人的壞話不會主動拿出來講；被問到了才說（而且會說輕一點，見 tell）
         if culprit and w.opinion(teller, culprit) >= 50 and topic != culprit:
@@ -578,6 +582,12 @@ def r_fight(w, n):
         return
     loc = n["location"]
     reason = "報仇" if n["blame"].get(target, 0) >= 50 else ""
+    from . import bonds
+
+    # 熟人跟人起衝突：可能剛好鬧在你眼前（白盒機率，記在 _arc_log）
+    if not sim.player_here(w, loc) and bonds.draw_here(w, (n["id"], target), "fight"):
+        loc = w.player["location"]
+    bonds.note_burst(w, (n["id"], target), "fight", loc)
     if sim.player_here(w, loc):
         sim.open_pending_beating(w, n["id"], target, loc, None, mode="fight", reason=reason)
         return
@@ -670,6 +680,14 @@ def r_flee(w, n):
     if via == "boat":
         w.transfer(n["id"], "laohe", 20)
     seen = ["laohe"] if via == "boat" else (["wu"] if w.free("wu") else [])
+    from . import bonds
+
+    # 認識你的人（或你聽過風聲的人）要走：可能臨走前經過你身邊（白盒機率，記在 _arc_log）
+    farewell = bonds.draw_here(w, (n["id"],), "fled")
+    bonds.note_burst(w, (n["id"],), "fled", w.player["location"] if farewell else None)
+    if farewell:
+        seen = seen + ["player"]
+        sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
     n["status"] = "fled"
     n["location"] = None
     fid = w.add_fact("fled", {"who": n["id"]}, place="dock" if via == "boat" else "gate", data={"via": via},

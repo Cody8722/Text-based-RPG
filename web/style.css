@@ -269,3 +269,5 @@ button.slot:hover { border-color: var(--accent); }
 @media (hover: none) and (pointer: coarse) {
   .act .k { display: none; }
 }
+.plist .lv { color: var(--ink-soft); font-size: 12px; margin-left: 6px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-weight: 400; }
+#tab-people .standing { color: var(--ink-soft); font-size: 13px; margin: 0 0 6px; }

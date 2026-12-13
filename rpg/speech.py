@@ -104,10 +104,16 @@ def namer(w, speaker: str | None, listener: str = "player"):
         if speaker and ref == speaker:
             return "我"
         if ref == "player":
-            return "你" if listener == "player" else "那個外地人"
+            return "你" if listener == "player" else _called(w)
         return w.name(ref)
 
     return n
+
+
+def _called(w) -> str:
+    from . import bonds
+
+    return bonds.player_called(w)
 
 
 # ---------------------------------------------------------------- 故事
@@ -257,6 +263,8 @@ SPOKEN = {
     "promise": ["{promiser}答應了{promisee}，{what}"],
     "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
     "promise_broken": ["{promiser}答應{promisee}的事，到頭來沒做到", "{promiser}說好的{what}，跟{promisee}食言了"],
+    "invited": ["{host}{when}請{guest}到家裡吃了頓飯"],
+    "vouch": ["{guard}{when}要帶走{for}，是{voucher}出面作的保", "{when}{voucher}替{for}作了保，{guard}才沒把人帶走"],
 }
 
 

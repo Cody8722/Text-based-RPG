@@ -151,7 +151,9 @@ def _who(w, ref, speaker, listener):
     if ref == speaker:
         return "我"
     if ref == "player":
-        return "你" if listener == "player" else "那個外地人"
+        from . import bonds
+
+        return "你" if listener == "player" else bonds.player_called(w)
     return w.name(ref)
 
 

@@ -346,7 +346,6 @@ def price_say(price: int, why: list[str]) -> str:
 
 # ---------------------------------------------------------------- 窮的牙齒
 TEMPLE_CAP = 80        # 睡廟簷下，身子最多養回這麼多（流浪漢在哪都睡得著，不受限）
-CREDIT_OPINION = 30    # 店家對你的好感到這裡，才肯讓你賒一頓飯
 CREDIT_MAX = 9         # 最多賒這麼多文
 TAB_DAYS = 7           # 賒的帳拖過這麼多天，店家開始不高興
 
@@ -404,9 +403,11 @@ def tab(w) -> dict:
 
 
 def will_give_credit(w, nid: str) -> bool:
-    """肯不肯讓你賒帳：看對你的好感、你已經欠了多少。（交情分層做好後，可以改成讀交情的那一層。）"""
+    """肯不肯讓你賒一頓飯：看交情那一層肯讓你先欠多少（bonds.credit_limit），飯錢另外有上限 CREDIT_MAX。"""
+    from . import bonds
+
     owed = tab(w).get(nid, {}).get("amt", 0)
-    return w.opinion(nid, "player") >= CREDIT_OPINION and owed + meal_price(w) <= CREDIT_MAX
+    return owed + meal_price(w) <= CREDIT_MAX and bonds.will_extend_credit(w, nid, owed + meal_price(w))
 
 
 def credit_host(w) -> str | None:

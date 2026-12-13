@@ -12,7 +12,7 @@ import unittest
 
 from support import new_world
 
-from rpg import market, sim, vocation
+from rpg import market, rapport, sim, vocation
 from rpg import player as player_mod
 from rpg.game import intro_beats
 from rpg.world import TICKS_PER_DAY, TICKS_PER_PERIOD
@@ -114,7 +114,10 @@ class PovertyTests(unittest.TestCase):
         w.player["hungry_days"] = 2
         w.npcs[owner]["opinions"]["player"] = 0
         self.assertNotIn(f"eat_credit:{owner}", ids(w), "strangers do not give credit")
-        w.npcs[owner]["opinions"]["player"] = market.CREDIT_OPINION + 5
+        w.npcs[owner]["opinions"]["player"] = 35
+        self.assertNotIn(f"eat_credit:{owner}", ids(w), "being liked is not enough: it takes a friendship")
+        # 交情到「朋友」才肯讓你先欠著（bonds.credit_limit）
+        rapport.acquaint(w.player)[owner] = {"talks": 12, "days": 4, "last_day": w.day}
         self.assertIn(f"eat_credit:{owner}", ids(w))
         player_mod.perform(w, f"eat_credit:{owner}")
         self.assertEqual(w.player["hungry_days"], 0)

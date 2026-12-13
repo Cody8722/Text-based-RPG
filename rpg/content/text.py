@@ -80,7 +80,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player")
         if speaker and ref == speaker:
             return "我"
         if ref == "player" and listener != "player":
-            return "那個外地人"
+            from .. import bonds
+
+            return bonds.player_called(w)
         return _n(w, ref)
 
     amt = d.get("amount")
@@ -208,6 +210,12 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player")
         return f"{g('who')}收到一封外地寄來的信。"
     if t == "rescue":
         return f"{g('helper')}替{g('target')}擋下了{g('attacker')}。"
+    if t == "tension":
+        return TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]).format(who=g("who"), a=g("a"), b=g("b"))
+    if t == "invited":
+        return f"{g('host')}請{g('guest')}到家裡吃了頓飯。"
+    if t == "vouch":
+        return f"{g('guard')}要帶走{g('for')}時，{g('voucher')}出面作了保。"
     if t == "persuade":
         return f"{g('helper')}好說歹說，勸住了{g('attacker')}。"
     if t == "trained":
@@ -336,6 +344,13 @@ ATTITUDE_BANDS = [
     (40, "對你頗有好感"),
     (70, "把你當自己人"),
 ]
+
+# 風聲（bonds.update_arcs 長出來的 tension 事實）：只說「事情在升溫」，不說底細
+TENSION_TEXT = {
+    "luck": "{who}這陣子接二連三地出事，街坊都說，再這樣下去人要撐不住了。",
+    "feud": "{a}跟{b}之間越鬧越僵，街坊都說遲早要出事。",
+    "secret": "{who}有件事，私底下已經好幾個人在傳了。",
+}
 
 RAPPORT_TREND = {"warmer": "對你熱絡了些", "cooler": "對你冷淡了些"}
 

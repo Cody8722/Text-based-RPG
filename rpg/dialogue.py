@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import accuse, behaviors, mind, promises, prying, rapport, sim, speech
+from . import accuse, behaviors, bonds, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -238,7 +238,9 @@ def start_talk(w, nid):
     if not first and greeted.get(nid) == w.day:
         say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, AGAIN[t])}")
     else:
-        say(w, nid, f"{w.name(nid)}：{voice(w, nid, t)}")
+        # 在鎮上待熟了，大家打招呼的方式不一樣（bonds.greeting；對你冷淡的人照舊）
+        g = bonds.greeting(w, nid) if t != "cold" and not first else None
+        say(w, nid, f"{w.name(nid)}：{g or voice(w, nid, t)}")
     greeted[nid] = w.day
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
@@ -574,7 +576,7 @@ def h_ask_about(w, nid, ref):
 def h_ask_self(w, nid, _):
     n = w.npcs[nid]
     p = w.player
-    threshold = 30 + (n["traits"]["pride"] - 5) * 4
+    threshold = 30 + (n["traits"]["pride"] - 5) * 4 - 5 * bonds.stage(w)   # 融入越深，越肯說自己的難處
     op = w.opinion(nid, "player")
     again = asked_again(w, nid, "ask_self")
     if again:

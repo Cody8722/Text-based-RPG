@@ -9,7 +9,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 
 from __future__ import annotations
 
-from . import player as player_mod
+from . import bonds, player as player_mod
 from . import mind, promises, rapport, speech, talents, verdicts
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
@@ -281,6 +281,8 @@ def build(w, beats: list[dict] | None = None) -> dict:
                     for a in actions],
         "journal": journal(w),
         "people": people(w),
+        # 你在鎮上的處境：是你從別人怎麼待你感覺到的（一天變一次，變的時候故事裡會寫一句）
+        "standing": bonds.shown_view(w),
         "deeds": deeds(w),
         "self": self_view(w),
         "beats": [{"kind": b["kind"], "text": b["text"], **({"speaker": w.name(b["speaker"])} if b.get("speaker") else {})}
