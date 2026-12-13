@@ -11,7 +11,7 @@ import math
 from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
-from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World
+from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 BACKGROUNDS = {
     "scholar": {"name": "落魄書生", "money": 40, "prowess": 3.0,
@@ -28,7 +28,6 @@ BACKGROUNDS = {
                 "desc": "沒有家，也沒有要去的地方。在哪裡都睡得著，街頭巷尾的人反而跟你比較親。"},
 }
 
-COST = {"move": 2, "look": 1, "wait": 2, "talk": 1, "work": 2, "train": 2, "gamble": 1, "drink": 1, "notices": 1, "steal": 1}
 INN_PRICE = 12
 DRINK_PRICE = 5
 
@@ -90,6 +89,66 @@ def act_(aid, label, group, hint=None):
     return d
 
 
+# ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
+FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
+               "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
+               "talk": COST["talk"], "do_opt": COST["act"]}
+TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
+
+
+def action_ticks(aid: str):
+    """這個動作大約要花幾格時間；睡覺、坐牢這種一次跳很久的回傳字串；不花時間的回傳 0；不是真動作的回傳 None。"""
+    kind = aid.split(":")[0]
+    if kind in ("rest_inn", "sleep_temple"):
+        return "sleep"
+    if kind == "jail_wait":
+        return "day"
+    if kind in FIXED_TICKS:
+        return FIXED_TICKS[kind]
+    if kind in dialogue.TALK_KINDS:
+        return TALK_TICKS.get(kind, COST["talk"])
+    return None
+
+
+def time_label(ticks) -> str | None:
+    """格數 → 玩家看得懂的說法（一個時辰 TICKS_PER_PERIOD 格）。"""
+    if ticks == "sleep":
+        return "睡到天亮"
+    if ticks == "day":
+        return "一整天"
+    if not ticks:
+        return None
+    if ticks >= TICKS_PER_PERIOD:
+        n = round(ticks / TICKS_PER_PERIOD)
+        return "一個時辰" if n == 1 else f"{'兩三四五'[min(n, 5) - 2]}個時辰"
+    return {1: "片刻", 2: "小半個時辰", 3: "半個時辰"}.get(ticks, "大半個時辰")
+
+
+def period_progress(w: World) -> str:
+    """這個時辰過了多少：剛到、過了一半、快過去了。"""
+    into = w.clock % TICKS_PER_PERIOD
+    return "剛到" if into < TICKS_PER_PERIOD / 3 else "過了一半" if into < TICKS_PER_PERIOD * 2 / 3 else "快過去了"
+
+
+NIGHT_VENUES = {"tavern", "inn", "den"}   # 夜裡本來就開著、有人醒著的地方
+DEEP_NIGHT = 5
+NIGHT_HOME_ACTIVITY = ["關了門，在裡頭收拾", "點著一盞小燈，準備歇下"]
+
+
+def asleep(w: World, nid: str) -> bool:
+    """深夜待在自己家（家就是店面、攤位的人也一樣）的人已經睡了：看得到，叫不起來聊天。"""
+    n = w.npcs[nid]
+    return (w.period == DEEP_NIGHT and n["status"] == "normal" and n["location"] == n.get("home")
+            and n["location"] not in NIGHT_VENUES)
+
+
+def closed_up(w: World, nid: str) -> bool:
+    """入夜以後還待在自己店面、攤位的人：生意收了，不是還在做買賣。"""
+    n = w.npcs[nid]
+    return (w.period in NIGHT_PERIODS and n["status"] == "normal" and n["location"] == n.get("home")
+            and n["location"] not in NIGHT_VENUES)
+
+
 def available_actions(w: World) -> list[dict]:
     p = w.player
     if w.pending:
@@ -113,7 +172,11 @@ def available_actions(w: World) -> list[dict]:
     loc = p["location"]
     out = list(clarify)
     for nid in w.present_npcs(loc):
-        out.append(act_(f"talk:{nid}", w.name(nid) if nid in p["met"] else w.npcs[nid]["role"], "people"))
+        name = w.name(nid) if nid in p["met"] else w.npcs[nid]["role"]
+        if asleep(w, nid):
+            out.append(act_(f"asleep:{nid}", f"{name}（睡著了）", "people", hint="info"))
+        else:
+            out.append(act_(f"talk:{nid}", name, "people"))
     if loc == "yamen":
         for nid, n in w.npcs.items():
             if n["status"] == "jailed":
@@ -259,7 +322,10 @@ def after_action(w: World):
     if nid and nid in w.npcs:
         n = w.npcs[nid]
         here = (n["status"] == "normal" and n["location"] == p["location"]) or (n["status"] == "jailed" and p["location"] == "yamen")
-        if not here:
+        if here and asleep(w, nid):
+            p["talking_to"] = None
+            sim.beat(w, "action", f"夜深了，{w.name(nid)}打了個呵欠，說要歇了。")
+        elif not here:
             p["talking_to"] = None
             sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)))
     for nid in w.present_npcs(p["location"]):
@@ -337,7 +403,7 @@ def do_move(w: World, dest: str):
     visits = p.setdefault("visits", {})
     night = w.period in NIGHT_PERIODS
     last = visits.get(dest)
-    if last is None or w.clock - last[0] > 12 or last[1] != night:
+    if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != night:
         desc = LOCATIONS[dest]["night" if night else "day"]
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}", scene="establish")
     else:
@@ -372,6 +438,10 @@ def look_line(w: World, nid: str) -> str:
     dem = T.demeanor(w, n)
     if n["status"] == "jailed":
         return f"{who}{dem}"
+    if asleep(w, nid):
+        return f"{who}已經睡下了"
+    if closed_up(w, nid):
+        return f"{who}{speech.pick(w, f'_act:{nid}', NIGHT_HOME_ACTIVITY)}"
     acts = T.ACTIVITY.get(n.get("voice_key", nid), {}).get(p["location"]) or T.PLACE_ACTIVITY.get(p["location"], ["站在一旁"])
     doing = speech.pick(w, f"_act:{nid}", acts)
     if dem in ("看不出什麼異樣", "神情輕鬆"):
@@ -576,13 +646,21 @@ def jail_day(w: World):
         p["jail_days"] = 0
 
 
+DAILY_COST = 3   # 每天的吃飯雜用
+
+
 def player_daily(w: World):
     p = w.player
     if jailed(w) or not p.get("arrived", True):
         return
-    if p["money"] >= 3:
-        p["money"] -= 3
+    if p["money"] >= DAILY_COST:
+        p["money"] -= DAILY_COST
         p["hungry_days"] = 0
+        # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
+        note = f"新的一天。吃飯、雜用花掉了{DAILY_COST}文，身上還剩{p['money']}文。"
+        if p["money"] < DAILY_COST * 3:
+            note += "照這樣下去，撐不了幾天了。"
+        sim.beat(w, "system", note)
     else:
         p["hungry_days"] += 1
         w.hurt("player", 8)

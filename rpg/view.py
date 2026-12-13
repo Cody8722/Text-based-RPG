@@ -119,7 +119,7 @@ def present(w) -> list[dict]:
             "key": nid,
             "name": n["call"] if known else None,
             "label": n["call"] if known else f"一個{n['role']}",
-            "look": T.demeanor(w, n),
+            "look": "睡著了" if player_mod.asleep(w, nid) else T.demeanor(w, n),
             "appearance": n["appearance"],
         })
     return out
@@ -163,6 +163,7 @@ def build(w, beats: list[dict] | None = None) -> dict:
     return {
         "day": w.display_day(w.day),
         "period": PERIODS[w.period],
+        "period_progress": player_mod.period_progress(w),
         "night": night,
         "weather": w.weather,
         "location": {"key": loc, "name": LOCATIONS[loc]["name"], "desc": LOCATIONS[loc]["night" if night else "day"],
@@ -171,7 +172,8 @@ def build(w, beats: list[dict] | None = None) -> dict:
         "player": player_panel(w),
         "conversation": convo,
         "pending": pending,
-        "actions": actions,
+        "actions": [{**a, **({"time": t} if (t := player_mod.time_label(player_mod.action_ticks(a["id"]))) else {})}
+                    for a in actions],
         "journal": journal(w),
         "people": people(w),
         "deeds": [T.fact_text(w, w.facts[f]) for f in reversed(p["deeds"][-30:]) if f in w.facts],

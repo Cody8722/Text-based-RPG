@@ -126,6 +126,8 @@ details.group[open] > summary::before { content: "▾ "; }
 details.group .btns { flex-direction: column; align-items: stretch; }
 .person-btn { display: flex; flex-direction: column; align-items: flex-start; }
 .person-btn small { color: var(--ink-faint); font-size: 12px; }
+.act .cost { color: var(--ink-faint); font-size: 11px; margin-left: 6px; font-family: var(--sans); }
+.person-btn .cost { margin-left: 0; }
 .char-pick { text-align: left; max-width: 640px; margin: 0 auto; }
 .char-pick .pick-hint small { font-size: 13px; color: var(--ink-faint); font-family: var(--sans); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
