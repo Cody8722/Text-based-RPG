@@ -148,7 +148,9 @@ def talk_actions(w, nid) -> list[dict]:
             out.append(act("give_med", f"把身上的藥給{w.name(nid)}", "money"))
     # 角色專屬
     if nid == w.properties["tavern"]["owner"] or nid in ("chenbo", "sun"):
-        if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3):
+        from . import vocation
+
+        if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3) and vocation.can_work(w):
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     if nid == "bai" and n["status"] == "normal":
         price = 22 if p["background"] == "herbalist" else sim.MEDICINE_PRICE
@@ -643,6 +645,9 @@ def h_give_med(w, nid, _):
 
 
 def h_work(w, nid, _):
+    from . import vocation
+
+    vocation.spend_work(w)
     pay = w.rng.randint(6, 10)
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)

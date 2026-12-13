@@ -22,7 +22,7 @@ import re
 
 from . import mind
 from .content.nature import (DOMAIN_CUES, FACET_CUES, MAGNITUDE_CUES, MAX_SKILLS, MODALITY_CUES, SKILLS,
-                             BACKGROUND_DOMAINS, BACKGROUND_SENSES)
+                             BACKGROUND_DOMAINS, BACKGROUND_PRACTICES, BACKGROUND_SENSES)
 
 FACETS = ["knowledge", "profession", "experience", "memory", "identity", "ability", "perception", "body", "bloodline",
           "item", "state", "rule", "disposition", "other"]
@@ -57,6 +57,8 @@ INSIGHT_WORDS = ("話", "謊", "遲疑", "人心", "臉色", "神色", "心思",
 def apply_background(w, who: str, background: str):
     e = w.ent(who)
     mind.init_mind(e, BACKGROUND_DOMAINS.get(background, []), BACKGROUND_SENSES.get(background, {}))
+    for p in BACKGROUND_PRACTICES.get(background, []):
+        add_ability(e, {**p, "source": f"background:{background}", "reliability": 90})
 
 
 def apply_skills(w, who: str, skills) -> list[str]:

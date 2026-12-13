@@ -93,7 +93,7 @@ def act_(aid, label, group, hint=None):
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
-               "shoptalk": COST["talk"]}
+               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0}
 TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
 
 
@@ -191,8 +191,9 @@ def available_actions(w: World) -> list[dict]:
             out.append(act_(f"move:{nb}", LOCATIONS[nb]["name"], "move"))
     out.append(act_("look", "四處看看", "here"))
     out.append(act_("wait", "待一會兒，看看會發生什麼", "here"))
-    if loc == "dock" and w.period not in NIGHT_PERIODS:
+    if loc == "dock" and w.period not in NIGHT_PERIODS and vocation.can_work(w):
         out.append(act_("work_dock", "到碼頭扛貨賺點錢", "here"))
+    out += vocation.work_actions(w)
     if loc == "tavern" and p["money"] >= DRINK_PRICE:
         out.append(act_("drink", f"要一壺酒，坐著聽人聊天（{DRINK_PRICE}文）", "here"))
     if loc == "den" and w.period in (3, 4, 5):
@@ -278,7 +279,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_move(w, arg)
     elif kind == "talk":
         dialogue.start_talk(w, arg)
-    elif kind in ("diagnose", "cure", "shoptalk"):
+    elif kind in ("diagnose", "cure", "shoptalk", "stall", "tired"):
         vocation.do(w, kind, arg)
     elif kind in dialogue.TALK_KINDS or action_id == "say":
         dialogue.do_talk(w, action_id, text)
@@ -475,10 +476,15 @@ def find_clue(w: World, loc: str):
         return
 
 
+DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的運氣（下雨減半）
+
+
 def do_work_dock(w: World):
-    pay = int(6 + prowess(w) * 1.5 + w.rng.randint(0, 6))
+    base, per, luck = DOCK_PAY
+    pay = int(base + prowess(w) * per + w.rng.randint(0, luck))
     if w.weather == "雨":
         pay //= 2
+    vocation.spend_work(w)
     w.add_money("player", pay)
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
@@ -581,9 +587,17 @@ def do_notices(w: World):
         sim.beat(w, "action", speech.pick(w, "_notice", ["告示牌上都是些舊告示，沒什麼新鮮事。",
                                                          "告示牌上的紙被風吹得卷了邊，沒有新貼的。",
                                                          "還是那幾張舊告示，字都褪色了。"]))
+    if not p.get("seen_hiring"):
+        # 告示牌角落的招工紙：讓剛到的人知道哪裡找得到正經活（只說一次；之後去碼頭、市集自己看）
+        p["seen_hiring"] = True
+        sim.beat(w, "board", HIRING_NOTICE)
     if p["background"] == "scholar":
         w.adjust_opinion("wu", "player", 2)
     sim.advance(w, COST["notices"])
+
+
+HIRING_NOTICE = ("告示牌角落釘著一張被雨打皺的紅紙：「河埠頭缺扛貨人手，白天去，工錢當日結。」"
+                 "旁邊有人用炭筆補了一行歪歪扭扭的字：「有手藝的，市集上擺張桌子就能做買賣。」")
 
 
 def do_steal(w: World):

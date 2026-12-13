@@ -80,6 +80,8 @@ rpg/
   mind.py         角色的認知：感官→察覺到的性質→用自己的概念理解→信念；NPC 決策用的「估計」
   views.py        一件事的各人版本：察覺（perceive）、轉述（retell，會重新理解、會誇大）、認出臉、說出口
   talents.py      固定技能池＋自訂天賦：文字→主張→世界裁定（上限、代價、可靠度）
+  vocation.py     出身與技能進到世界裡：看診／施治（收診金）、擺攤營生、跟同行聊行話、一天的力氣上限
+  econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
   speech.py       說話層：事實→口語；把同一個人的同一類事歸成「故事」；NPC 說過的句子記住不重複
@@ -159,7 +161,8 @@ docs/reviews/     舊 MVP 的審查文件
 | 新的 NPC 行為 | `rpg/behaviors.py`（`BEHAVIORS` 權重表） |
 | 得知某件事後的反應 | `rpg/reactions.py` |
 | 每日規則（經濟、債、病、案件） | `rpg/sim.py` |
-| 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作） |
+| 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作）、`rpg/vocation.py`（靠本事做的事、營生） |
+| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）；改完跑 `python -m rpg.cli econ` |
 | 事實的文字、目擊描寫 | `rpg/content/text.py` |
 | NPC 口中的說法、故事歸併、清晨街談、提起你的事 | `rpg/speech.py` |
 | 前端 | `web/` |
@@ -218,6 +221,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 | `test_server.py` | 真 HTTP：完整流程、壞請求、除錯端點預設關閉、靜態檔不能穿越目錄 |
 | `test_ui_e2e.py` + `ui_e2e.js` | 真瀏覽器：開局、選出身、移動、交談、快捷鍵、側欄、手機抽屜、說書人敘事出現且不卡住、頁面沒有 JS 錯誤、畫面沒有 HTML 實體原文 |
 | `test_playfeel.py` | 試玩回饋的回歸：一句話不會吃掉一整個時辰、每個動作標出要花多久、舊存檔換算、每天的生活費說得清楚、「還記得那件事嗎」只對聽過的人說、打聽與轉述清單收斂、深夜在家的人睡著了 |
+| `test_income.py` | 玩家的正當收入：每個出身第一天就有活可做、擺攤看實際見識不看出身名字、一天的力氣上限（各種活共用）、擺攤收入只來自擲骰的客人數、郎中能施治並收診金（一人一天一次）、聊行話一天一次、沒有察言觀色就聽不出遲疑、見聞錄只標「有遲疑」不標真相、老實過日子不破產也不暴富 |
 | `test_playtest_regressions.py` | 遊玩回饋的回歸：同地點不重畫場景、新地點可以建立場景、說書人不能加人／數字／事件／路人小事、不能多編台詞、片段當下在場的人算在場、時辰天氣不被改（原文本身在講的天氣除外）、解析器只接受候選 id（不補全）、詞表可靠時不呼叫 LLM、autosave 是縮排 JSON 且存讀一致 |
 
 ## 8. 如何 debug
@@ -226,6 +230,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、/chains、/world（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
+python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
 ```
 
 - 除錯模式下 `POST /api/new` 可以帶 `seed` 重現特定世界；非除錯模式會忽略 seed。
@@ -251,6 +256,7 @@ python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
 - **很多事你不在場就不會知道**，除非有人告訴你、或鬧大到全鎮都在傳。
 - **沒有好感度數字**，只有態度描述；沒有任務提示，也沒有地圖標記。
 - **有些人不會因為你給錢就接受**；有些事交情不夠，對方不會說。
+- **一天只做得動兩趟活**：碼頭扛貨、幫店家打雜、擺攤都算，做完就要等明天。老實過日子活得下去，但發不了大財。
 - **介入有代價**：替人出頭可能得罪人，見義勇為可能挨打，袖手旁觀也是一種選擇，鎮上的人會記得。
 - **偶爾會有一句沒頭沒尾的氣氛通知**——那是刻意的，不會解釋。
 - **昏倒不是死亡**：會在別處醒來，損失一些東西，遊戲繼續。

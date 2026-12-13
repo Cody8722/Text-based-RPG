@@ -218,6 +218,9 @@ MAX_SKILLS = 2
 BACKGROUND_DOMAINS = {"herbalist": ["herbal", "medicine_trad"], "scholar": ["lore"], "peddler": ["trade"],
                       "escort": ["martial"], "heir": ["trade"], "drifter": []}
 BACKGROUND_SENSES = {"herbalist": {"touch": 2, "smell": 1}, "peddler": {"appraise": 1}}
+# 出身本身帶著的做法（郎中背著藥箱，本來就會用藥）
+BACKGROUND_PRACTICES = {"herbalist": [{"modality": "chemical", "magnitude": 3, "precision": 5, "reach": "touch",
+                                       "label": "用藥"}]}
 
 # 鎮民的見識（依 voice_key；外來者依身分）
 NPC_DOMAINS = {

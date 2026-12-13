@@ -1,0 +1,149 @@
+"""玩家經濟的模擬統計（開發工具，不會劇透：只印數字）。
+
+用一個「老實過日子」的腳本玩家（不偷、不賭、不借錢）在很多個 seed 上跑幾十天，看錢夠不夠活：
+白天找正當的活做（依出身與技能，動作清單裡有什麼就做什麼），入夜找地方睡，傷得重了就歇著。
+
+  python -m rpg.cli econ --seeds 40 --days 60
+  python -m rpg.cli econ --seeds 40 --days 60 --policy frugal   # 一樣做活，但永遠睡廟裡（不花住店錢）
+  python -m rpg.cli econ --seeds 40 --days 60 --policy idle     # 什麼活都不做，對照組
+
+腳本玩家只能從 `available_actions` 挑 id——跟真玩家一樣，不能憑空做事。
+"""
+
+from __future__ import annotations
+
+from collections import deque
+
+from .content.locations import LOCATIONS, NIGHT_PERIODS
+
+# 正當收入的動作（依優先順序）；腳本玩家看到就做
+INCOME_KINDS = ("cure", "stall", "work_dock", "work")
+WORK_PLACES = ("market", "dock")       # 找不到活時往這些地方走
+
+
+def path_step(src: str, dst: str) -> str | None:
+    """從 src 往 dst 走的下一步（相鄰地點的最短路）。"""
+    if src == dst:
+        return None
+    prev = {src: None}
+    q = deque([src])
+    while q:
+        cur = q.popleft()
+        for nb in LOCATIONS[cur]["neighbors"]:
+            if nb not in prev:
+                prev[nb] = cur
+                q.append(nb)
+    if dst not in prev:
+        return None
+    step = dst
+    while prev[step] != src:
+        step = prev[step]
+    return step
+
+
+def choose(w, policy: str, state: dict) -> str:
+    from . import player as P
+
+    acts = P.available_actions(w)
+    ids = [a["id"] for a in acts]
+    kinds = {}
+    for a in acts:
+        kinds.setdefault(a["id"].split(":")[0], a["id"])
+    p = w.player
+    if w.pending:
+        for pref in ("pend:ignore", "pend:leave", "pend:watch", "pend:pay", "pend:partial"):
+            if pref in ids:
+                return pref
+        return ids[0]
+    if P.jailed(w):
+        return ids[0]
+    if p.get("talking_to"):
+        if policy != "idle" and "work" in kinds:
+            return kinds["work"]
+        return "end_talk" if "end_talk" in ids else ids[-1]
+    loc = p["location"]
+    night = w.period in NIGHT_PERIODS
+    tired = p["health"] < 35
+    if night or tired:
+        inn_ok = policy != "frugal" and p["money"] >= 40
+        if "rest_inn" in ids and inn_ok:
+            return "rest_inn"
+        if "sleep_temple" in ids:
+            return "sleep_temple"
+        if inn_ok and loc != "temple":
+            nxt = path_step(loc, "inn")
+        else:
+            nxt = path_step(loc, "temple")
+        return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
+    if policy == "idle":
+        return "wait"
+    from . import vocation
+
+    for k in INCOME_KINDS[:3]:
+        if k in kinds:
+            return kinds[k]
+    if not vocation.can_work(w):
+        return "wait"
+    # 熟人那裡的零活：好感夠的話，跟在場的店家聊聊、問問有沒有活
+    for a in acts:
+        if a["id"].startswith("talk:") and state.get("asked", {}).get(a["id"]) != w.day:
+            state.setdefault("asked", {})[a["id"]] = w.day
+            return a["id"]
+    places = ("market", "dock") if vocation.stall_trades(w) else ("dock", "market")
+    target = places[0] if state.get("tries", 0) < 2 else places[state.setdefault("turn", 0) % 2]
+    if loc == target:
+        state["turn"] = state.get("turn", 0) + 1
+        state["tries"] = state.get("tries", 0) + 1
+        return "wait"
+    nxt = path_step(loc, target)
+    return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
+
+
+def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=()) -> dict:
+    from . import player as P
+    from .world import new_world
+
+    w = new_world(seed, background, skills)
+    start_day = w.day
+    lo = w.player["money"]
+    broke_days = 0
+    seen_day = w.day
+    income = 0
+    state: dict = {}
+    steps = 0
+    while w.day - start_day < days and steps < days * 120:
+        steps += 1
+        before = w.player["money"]
+        aid = choose(w, policy, state)
+        try:
+            P.perform(w, aid)
+        except P.ActionError:
+            P.perform(w, "wait")
+        gained = w.player["money"] - before
+        if gained > 0 and aid.split(":")[0] in INCOME_KINDS:
+            income += gained
+        if w.day != seen_day:
+            seen_day = w.day
+            lo = min(lo, w.player["money"])
+            if w.player["money"] < P.DAILY_COST:
+                broke_days += 1
+    p = w.player
+    return {"seed": seed, "bg": background, "money": p["money"], "low": lo, "broke_days": broke_days,
+            "income_per_day": round(income / max(1, days), 1), "health": p["health"],
+            "hungry": p.get("hungry_days", 0)}
+
+
+def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1) -> dict:
+    from .player import BACKGROUNDS
+
+    out = {}
+    for bg in backgrounds or BACKGROUNDS:
+        rows = [run(s, bg, days, policy) for s in range(first_seed, first_seed + seeds)]
+        money = sorted(r["money"] for r in rows)
+        out[bg] = {
+            "median": money[len(money) // 2], "p10": money[len(money) // 10], "p90": money[len(money) * 9 // 10],
+            "max": money[-1], "broke_worlds": sum(1 for r in rows if r["broke_days"] >= 3),
+            "income_per_day": round(sum(r["income_per_day"] for r in rows) / len(rows), 1),
+            "n": len(rows),
+        }
+    return out
