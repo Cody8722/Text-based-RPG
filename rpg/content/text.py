@@ -245,20 +245,38 @@ def demeanor(w, n: dict) -> str:
     return "，".join(cues[:2]) if cues else "看不出什麼異樣"
 
 
+# 對方表現出來的態度，由冷到熱分級（門檻是「至少多少」）。靠近中間的幾階分得比較細：
+# 聊過幾回、幫過一點小忙，人的態度就會鬆動，玩家應該感覺得到；越往兩端越要大事才推得動。
+ATTITUDE_BANDS = [
+    (-10**9, "對你恨之入骨"),
+    (-69, "對你頗為不滿"),
+    (-39, "對你有些戒心"),
+    (-14, "對你有點冷淡"),
+    (-4, "對你不冷不熱"),
+    (5, "對你還算客氣"),
+    (15, "對你挺和氣"),
+    (40, "對你頗有好感"),
+    (70, "把你當自己人"),
+]
+
+RAPPORT_TREND = {"warmer": "對你熱絡了些", "cooler": "對你冷淡了些"}
+
+RAPPORT_SHIFT = {
+    "warmer": ["{n}看你的眼神，比先前熱絡了些。", "說話間，{n}對你明顯少了幾分客套。"],
+    "cooler": ["{n}對你的態度，好像比先前冷淡了些。", "{n}說話時，跟你隔得比先前遠了一點。"],
+}
+
+
+def attitude_band(op: int) -> int:
+    band = 0
+    for i, (floor, _) in enumerate(ATTITUDE_BANDS):
+        if op >= floor:
+            band = i
+    return band
+
+
 def attitude_word(op: int) -> str:
-    if op >= 70:
-        return "把你當自己人"
-    if op >= 40:
-        return "對你頗有好感"
-    if op >= 15:
-        return "對你還算客氣"
-    if op > -15:
-        return "跟你不太熟"
-    if op > -40:
-        return "對你有些戒心"
-    if op > -70:
-        return "對你頗為不滿"
-    return "對你恨之入骨"
+    return ATTITUDE_BANDS[attitude_band(op)][1]
 
 
 def health_word(h: int) -> str:

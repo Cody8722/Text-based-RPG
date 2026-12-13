@@ -8,7 +8,8 @@ from support import new_world
 from rpg import dialogue, sim, speech
 from rpg import player as player_mod
 from rpg.game import intro_beats
-from rpg.world import COST, SAVE_VERSION, TICKS_PER_DAY, TICKS_PER_PERIOD, World
+from rpg.savefile import SAVE_VERSION, migrate
+from rpg.world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 
 def opening(seed=5, bg="herbalist"):
@@ -66,8 +67,9 @@ class TimeIsVisibleTests(unittest.TestCase):
         d["clock"] = 7                                   # 舊版：一個時辰 2 格 → 第 0 天第 3 個時辰的後半
         d["player"]["visits"] = {"gate": [5, False]}
         d["player"]["watched"] = {"market": 9}
-        m = World.migrate(d)
+        m, _ = migrate(d)
         self.assertEqual(m["version"], SAVE_VERSION)
+        m = m["world"]
         k = TICKS_PER_PERIOD // 2
         self.assertEqual((m["clock"], m["player"]["visits"]["gate"][0], m["player"]["watched"]["market"]), (7 * k, 5 * k, 9 * k))
         w2 = World.from_dict(m)

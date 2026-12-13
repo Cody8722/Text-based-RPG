@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import player as player_mod
-from . import mind, speech
+from . import mind, rapport, speech
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -74,7 +74,8 @@ def people(w) -> list[dict]:
             "key": nid,
             "name": n["call"],
             "role": n["role"],
-            "attitude": T.attitude_word(mind.shown_attitude(w, nid)),   # 看得到的是對方表現出來的樣子
+            # 你記得的交情：熟識是你自己來往的次數；態度是你上次親眼感覺到的樣子（人不在眼前，印象就停在那時）
+            **rapport.shown(w, nid),
             "last_seen": ({"day": w.display_day(seen["day"]), "place": LOCATIONS[seen["place"]]["name"]} if seen else None),
             "status": status,
         })

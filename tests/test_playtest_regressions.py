@@ -19,6 +19,7 @@ from rpg import intent, mind, sim
 from rpg import player as player_mod
 from rpg.content.locations import LOCATIONS
 from rpg.game import Game, intro_beats
+from rpg.savefile import SAVE_VERSION
 from rpg.narrator import (EVENT_WORDS, NAME_INDEX, TIME_ALLOWED, TIME_WORDS, WEATHER_CONTRADICTS, Narrator, check, ngrams,
                           scene_grams)
 
@@ -354,7 +355,9 @@ class AutosaveTests(unittest.TestCase):
         self.assertTrue(raw.startswith('{\n  "'), "indented with two spaces")
         self.assertNotIn("\\u", raw, "Chinese is written as-is, not escaped")
         self.assertTrue(any("一" <= ch <= "鿿" for ch in raw))
-        self.assertEqual(json.loads(raw), g.world.to_dict(), "same data as the world")
+        saved = json.loads(raw)
+        self.assertEqual(saved["version"], SAVE_VERSION)
+        self.assertEqual(saved["world"], g.world.to_dict(), "same data as the world")
         loaded = g.load()
         self.assertEqual(loaded.to_dict(), g.world.to_dict())
         # 讀回來之後繼續玩，跟沒存讀檔的世界走得一模一樣

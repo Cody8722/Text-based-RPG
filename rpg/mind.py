@@ -295,9 +295,12 @@ def believed_actor(w, who: str, fid: str):
 
 
 def shown_attitude(w, nid: str) -> int:
-    """玩家感覺得到的態度：是 NPC 表現出來的樣子，不是心裡的數字。不老實的人心裡有疙瘩，臉上還是客客氣氣。"""
+    """玩家感覺得到的態度：是 NPC 表現出來的樣子，不是心裡的數字。不老實的人心裡有疙瘩，臉上還是客客氣氣。
+
+    不老實的人從一開始就是這副客氣的樣子（不是「心裡一有疙瘩才突然變客氣」）——
+    否則表面上的態度一夕熱絡，反而成了對方心裡起了變化的破綻。"""
     n = w.npcs[nid]
     op = w.opinion(nid, "player")
-    if op < 0 and n["traits"]["honesty"] <= 3:
-        return max(op, 15)
+    if n["traits"]["honesty"] <= 3:
+        return max(op, 5)   # 「還算客氣」那一階
     return op

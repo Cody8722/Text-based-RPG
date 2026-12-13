@@ -92,6 +92,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .k-witness, .k-approach { background: var(--accent-soft); padding: 8px 12px; border-radius: 4px; }
 .k-approach { background: var(--jade-soft); }
 .k-overheard { color: var(--ink-soft); font-style: italic; }
+.k-rapport { color: var(--ink-soft); }
 .k-ambient, .k-distant { color: var(--ink-faint); font-size: 15px; font-style: italic; }
 .k-news, .k-board { background: var(--gold-soft); padding: 6px 12px; border-radius: 4px; font-size: 15px; }
 .k-news .tag, .k-board .tag, .k-witness .tag, .k-overheard .tag { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); margin-right: 6px; font-style: normal; }
@@ -136,6 +137,35 @@ details.group .btns { flex-direction: column; align-items: stretch; }
 #talent { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px;
   background: var(--paper); color: var(--ink); font: inherit; line-height: 1.7; resize: vertical; }
 .pick-note { color: var(--ink-faint); font-size: 13px; margin: 8px 0 20px; }
+.seed-box { margin: 0 0 20px; }
+.seed-box summary { cursor: pointer; font-family: var(--serif); color: var(--ink-soft); }
+.seed-box summary small { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); margin-left: 4px; }
+#seed { margin-top: 10px; width: 14em; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--paper); color: var(--ink); font: inherit; }
+/* 存檔槽 */
+.slot-list { width: 100%; max-width: 520px; margin-top: 18px; text-align: left; }
+.slot-list h3 { font-family: var(--serif); font-size: 15px; color: var(--ink-soft); margin: 0 0 8px; font-weight: 600; }
+.slot-cards { display: grid; gap: 0; max-width: 520px; margin: 0 auto; text-align: left; }
+.slot { display: flex; align-items: center; gap: 12px; width: 100%; background: var(--paper); border: 1px solid var(--line);
+  border-radius: 4px; padding: 10px 14px; box-shadow: var(--shadow); text-align: left; margin-bottom: 8px; }
+button.slot:hover { border-color: var(--accent); }
+.slot .no { font-family: var(--serif); font-weight: 700; color: var(--ink-faint); min-width: 3.2em; }
+.slot .body { flex: 1; min-width: 0; }
+.slot .sum { font-family: var(--serif); }
+.slot .sub { color: var(--ink-faint); font-size: 12px; }
+.slot .go { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.slot.empty .sum { color: var(--ink-faint); font-style: italic; }
+.slot.broken .sub { color: var(--accent); }
+.confirm { margin: 16px auto 0; max-width: 520px; padding: 16px 18px; border: 1px solid var(--accent); border-radius: 4px;
+  background: var(--paper); }
+.confirm p { margin: 0 0 6px; font-family: var(--serif); line-height: 1.7; }
+.big.danger { border-color: var(--accent); color: var(--accent); }
+/* 遊戲中選單 */
+.menu-btn, .mini { background: var(--btn); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; font-size: 13px; }
+.menu { position: fixed; top: 52px; right: 16px; z-index: 40; width: min(92vw, 320px); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 4px; padding: 12px 16px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.menu .pick-note { margin: 10px 0 12px; }
+.menu .link { margin: 0 0 0 10px; }
 .do-row { display: flex; gap: 8px; margin: 2px 0 12px; }
 .do-row input { flex: 1; padding: 9px 11px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); font: inherit; }
 .do-row button { background: var(--btn); border: 1px solid var(--line); border-radius: 4px; padding: 0 16px; }
@@ -161,6 +191,7 @@ details.group .btns { flex-direction: column; align-items: stretch; }
 .plist .nm { font-weight: 500; }
 .plist .sub { color: var(--ink-faint); font-size: 13px; }
 .plist .st { color: var(--accent); font-size: 12px; margin-left: 6px; }
+.plist .sub.trend { color: var(--ink-soft); }
 .jfilter { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); margin-bottom: 10px; font: inherit; }
 .jentry { padding: 9px 0; border-bottom: 1px solid var(--line); font-family: var(--serif); line-height: 1.75; }
 .jentry .meta { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); }
