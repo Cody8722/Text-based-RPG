@@ -158,7 +158,6 @@ class StallMarketTests(unittest.TestCase):
                 w.npcs[nid]["health"] = 60
         w.weather = "晴"
         at(w, "market", 1)
-        w.player["named_miss"] = -99      # 只量路人：不讓具名病人的診金混進來
         dom = vocation.stall_trades(w)[0]
         before = w.player["money"]
         player_mod.perform(w, f"stall:{dom}")
@@ -222,7 +221,7 @@ class NamedPatientTests(unittest.TestCase):
             w.npcs[nid]["location"] = "street"
             before = w.opinion(nid, "player")
             came = False
-            for _ in range(5):
+            for _ in range(12):
                 at(w, "market", 1)
                 w.npcs[nid]["location"] = "street"
                 w.player["worked"] = {}
@@ -231,10 +230,28 @@ class NamedPatientTests(unittest.TestCase):
                     came = True
                     self.assertTrue(any(w.npcs[nid]["call"] in b["text"] or w.npcs[nid]["role"] in b["text"] for b in feed))
                     break
-            self.assertTrue(came, f"seed {seed}: no named patient in five stalls")
+            self.assertTrue(came, f"seed {seed}: no named patient in twelve stalls")
             rec = w.player["patients"][nid]
             if rec["relief"]:
                 self.assertGreater(w.opinion(nid, "player"), before, "a cured neighbour thinks better of you")
+
+
+    def test_no_pity_counter_every_stall_is_its_own_roll(self):
+        w = opening(seed=7, bg="herbalist")
+        heal_town(w)
+        nid = next(n for n in w.npcs if w.free(n) and n not in market.competitors(w, "medicine_trad"))
+        w.npcs[nid]["condition"] = "ill"
+        w.npcs[nid]["location"] = "street"
+        streak = longest = 0
+        for _ in range(300):
+            if market.named_patient(w, "medicine_trad"):
+                streak = 0
+            else:
+                streak += 1
+                longest = max(longest, streak)
+        self.assertGreaterEqual(longest, 4, "four empty stalls in a row must be possible: no guaranteed fourth")
+        rolls = [r for r in w.flags.get("_roll_log", []) if r["tag"] == "named_patient"]
+        self.assertTrue(rolls and all(3 <= r["pct"] <= 97 for r in rolls))
 
 
 class RivalTests(unittest.TestCase):
@@ -248,7 +265,6 @@ class RivalTests(unittest.TestCase):
         for _ in range(6):
             w.weather = "晴"
             at(w, "market", 1)
-            w.player["named_miss"] = -99
             player_mod.perform(w, "stall:medicine_trad")
             at(w, "market", 2)
             player_mod.perform(w, "stall:medicine_trad")
@@ -310,16 +326,28 @@ class RivalTests(unittest.TestCase):
 
 
 class HeirTests(unittest.TestCase):
-    def test_a_rich_heir_feels_money_pressure_within_five_days(self):
-        for seed in range(1, 9):
+    def test_a_rich_heir_usually_feels_money_pressure_within_five_days(self):
+        felt = 0
+        for seed in range(1, 31):
             w = opening(seed=seed, bg="heir")
             notes = []
             for _ in range(5):
                 at(w, "inn", 4)
                 notes += [b["text"] for b in player_mod.perform(w, "rest_inn")]
-            pressure = w.player.get("pressure", [])
-            self.assertTrue(pressure, f"seed {seed}: no money trouble tied to being a rich heir")
+            felt += bool(w.player.get("pressure"))
             self.assertTrue(any("咽不下" in t for t in notes), "the extra upkeep is explained")
+        self.assertGreaterEqual(felt, 18, f"only {felt}/30 heirs got pickpocketed in their first days")
+        self.assertLess(felt, 30, "being pickpocketed must stay a roll, not a scheduled certainty")
+
+    def test_pickpocket_rolls_are_logged_and_clamped(self):
+        w = opening(seed=3, bg="heir")
+        for _ in range(4):
+            dawn(w)
+        rolls = [r for r in w.flags.get("_roll_log", []) if r["tag"] == "heir_pickpocket"]
+        self.assertTrue(rolls, "every pickpocket roll leaves a hidden record")
+        for r in rolls:
+            self.assertTrue(3 <= r["pct"] <= 97, r)
+            self.assertIn("hit", r)
 
     def test_plain_backgrounds_pay_plain_prices(self):
         w = opening(bg="drifter")

@@ -156,11 +156,12 @@ def _stall_color(w, domain: str, odds: dict) -> str:
 
 
 # ---------------------------------------------------------------- 具名的病人
-NAMED_PCT = 35
+NAMED_PCT = 42        # 舊版「35%＋第四趟保底」平均下來約 42%，拿掉保底後維持同樣的平均
 
 
 def named_patient(w, domain: str) -> str | None:
-    """擺攤看病時，鎮上看得出不舒服的人可能找上門來（連著三趟沒人來，第四趟就有）。前兩天才看過的不會馬上回來。"""
+    """擺攤看病時，鎮上看得出不舒服的人可能找上門來：每一趟各自擲骰，沒有「幾趟沒人來就保證有」。
+    前兩天才看過的不會馬上回來。"""
     if family(domain) != "med":
         return None
     p = w.player
@@ -169,11 +170,8 @@ def named_patient(w, domain: str) -> str | None:
             and w.npcs[nid]["location"] != "yamen"]
     if not cand:
         return None
-    miss = p.get("named_miss", 0)
-    if miss < 3 and not w.roll(NAMED_PCT):
-        p["named_miss"] = miss + 1
+    if not w.roll_logged("named_patient", NAMED_PCT, candidates=len(cand)):
         return None
-    p["named_miss"] = 0
     return w.rng.choice(sorted(cand))
 
 
@@ -537,22 +535,31 @@ def tab_daily(w):
 
 # ---------------------------------------------------------------- 帶著大錢進鎮的人
 MARK_MONEY = 40
+MARK_FRESH_DAYS = 4      # 剛進鎮這幾天，一身好衣裳最顯眼
+MARK_FRESH_PCT = 40      # 還沒被摸過的頭幾天，每天被盯上的機率
+MARK_LATER_PCT = 12      # 之後錢袋鼓（≥80 文）時，每天的機率
+MARK_LATER_MONEY = 80
 
 
 def mark_daily(w):
-    """出身闊綽（`upkeep` 有設定）的人容易被盯上：頭幾天裡必定有一次，之後錢多就偶爾再來。"""
+    """出身闊綽（`upkeep` 有設定）的人容易被盯上：剛進鎮、還沒被摸過的頭幾天機率高，之後錢多就偶爾再來。
+    每天各自擲骰（夾在 3～97%），每一次都記進隱藏的擲骰日誌；沒有排定「哪一天一定會發生」。"""
     from .player import BACKGROUNDS, jailed
 
     p = w.player
     if not p.get("arrived", True) or jailed(w) or not BACKGROUNDS.get(p["background"], {}).get("upkeep"):
         return
-    arrived = w.day_offset + 1
-    if "mark_day" not in p:
-        p["mark_day"] = arrived + w.rng.randint(1, 3)
-    due = w.day == p["mark_day"] or (w.day > p["mark_day"] and p["money"] >= 80 and w.roll(12))
-    if not due or p["money"] < MARK_MONEY:
-        if w.day == p["mark_day"]:
-            p["mark_day"] += 1     # 錢不夠多就再等等
+    since = w.day - (w.day_offset + 1)          # 進鎮後第幾天；進鎮當天還沒在人堆裡擠過
+    if since < 1 or p["money"] < MARK_MONEY:
+        return
+    fresh = since <= MARK_FRESH_DAYS and not p.get("marked")
+    if fresh:
+        pct = MARK_FRESH_PCT
+    elif p["money"] >= MARK_LATER_MONEY:
+        pct = MARK_LATER_PCT
+    else:
+        return
+    if not w.roll_logged("heir_pickpocket", pct, fresh=fresh, money=p["money"]):
         return
     thieves = [nid for nid, n in w.npcs.items() if w.free(nid) and n["traits"]["honesty"] <= 4 and not n.get("bedridden")]
     if not thieves:
@@ -562,6 +569,7 @@ def mark_daily(w):
     fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place="market", data={"amount": got},
                      secrecy="secret", importance=3, known_by=[t])
     w.flags.setdefault("_undiscovered", []).append(fid)
+    p["marked"] = p.get("marked", 0) + 1
     p.setdefault("pressure", []).append({"day": w.day, "kind": "pickpocket"})
     sim.beat(w, "system", f"你數了數錢袋，少了{got}文——昨天在人堆裡擠過，一身好衣裳太顯眼，不知道什麼時候被人摸了去。")
 
