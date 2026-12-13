@@ -82,6 +82,8 @@ rpg/
   sim.py          時間推進、作息、每日規則（經濟、租金、催收、病情、辦案、行商、調皮事件、新面孔）
   behaviors.py    NPC 自主行為的白盒權重表（八卦、借錢、偷、幫忙、動手、報官、揣測……）
   reactions.py    任何人「得知一件事」之後的白盒反應；捕頭的懷疑分數
+  stance.py       立場與經歷：傳話的人跟當事人的利害決定傳聞往哪邊歪（說重／說輕／開脫）；
+                  切身經歷改寫一個人的傾向（多疑、肯幫人、信官府），記在 npc["outlook"]／["outlook_log"]
   player.py       玩家：出身、可做的動作（伺服器產生）、執行、介入的分岔
   dialogue.py     交談：說不說、說什麼（交談中的自由輸入只對應到白名單的談話意圖）
   mind.py         角色的認知：感官→察覺到的性質→用自己的概念理解→信念；NPC 決策用的「估計」
@@ -174,6 +176,7 @@ docs/reviews/     舊 MVP 的審查文件
 | 新的隱藏設定 | `rpg/genes.py`（`GENE_POOL`，每個基因都要落到機制上） |
 | 新的 NPC 行為 | `rpg/behaviors.py`（`BEHAVIORS` 權重表） |
 | 得知某件事後的反應 | `rpg/reactions.py` |
+| 傳聞往哪個方向走樣、經歷怎麼改變一個人 | `rpg/stance.py`（行為權重在 `behaviors.py` 讀 `stance.lean`） |
 | 每日規則（經濟、債、病、案件） | `rpg/sim.py` |
 | 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作）、`rpg/vocation.py`（靠本事做的事、營生） |
 | 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）；改完跑 `python -m rpg.cli econ` |
