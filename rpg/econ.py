@@ -62,6 +62,8 @@ def choose(w, policy: str, state: dict) -> str:
             return kinds["work"]
         return "end_talk" if "end_talk" in ids else ids[-1]
     loc = p["location"]
+    if "eat" in kinds:            # 餓著就先吃飯（睡覺補不回來）
+        return "eat"
     night = w.period in NIGHT_PERIODS
     tired = p["health"] < 35
     if night or tired:

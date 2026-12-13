@@ -197,6 +197,40 @@ class ShopTalkAndInsightTests(unittest.TestCase):
         self.assertEqual(flagged[0]["doubt"], True, "only that someone hesitated, never what kind or why")
 
 
+class HungerTests(unittest.TestCase):
+    def test_sleeping_hungry_does_not_heal(self):
+        """睡覺補不回挨餓：空著肚子睡廟裡，醒來更虛。"""
+        w = opening(bg="drifter")
+        at(w, "temple", 4)
+        w.player["money"] = 0
+        w.player["health"] = 80
+        player_mod.perform(w, "sleep_temple")
+        self.assertGreater(w.player["hungry_days"], 0)
+        self.assertLess(w.player["health"], 80)
+
+    def test_eating_ends_hunger(self):
+        w = opening(bg="drifter")
+        at(w, "tavern", 1)
+        w.player["hungry_days"] = 2
+        w.player["money"] = 10
+        w.player["health"] = 60
+        self.assertIn("eat", ids(w))
+        player_mod.perform(w, "eat")
+        self.assertEqual(w.player["hungry_days"], 0)
+        self.assertEqual(w.player["money"], 10 - player_mod.DAILY_COST)
+        self.assertGreater(w.player["health"], 60)
+        self.assertNotIn("eat", ids(w), "not offered when not hungry")
+        # 吃飽了，睡覺照常恢復
+        at(w, "temple", 4)
+        w.player["money"] = 0
+        w.player["health"] = 60
+        w.player["hungry_days"] = 0
+        w.player["money"] = player_mod.DAILY_COST
+        player_mod.perform(w, "sleep_temple")
+        self.assertEqual(w.player["hungry_days"], 0)
+        self.assertGreater(w.player["health"], 60)
+
+
 class BalanceTests(unittest.TestCase):
     """老實過日子（不偷、不賭、不借）：活得下去，但發不了大財。完整報告：python -m rpg.cli econ --seeds 40 --days 60"""
 

@@ -93,7 +93,7 @@ def act_(aid, label, group, hint=None):
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
-               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0}
+               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"]}
 TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
 
 
@@ -200,6 +200,9 @@ def available_actions(w: World) -> list[dict]:
         for bet in (10, 30):
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
+    if p.get("hungry_days") and p["money"] >= DAILY_COST and loc in EAT_PLACES and (
+            loc != "market" or w.period not in NIGHT_PERIODS):
+        out.append(act_("eat", f"{EAT_PLACES[loc]}（{DAILY_COST}文）", "here"))
     if loc == "inn" and p["money"] >= INN_PRICE:
         out.append(act_("rest_inn", f"要一間房，睡到天亮（{INN_PRICE}文）", "here"))
     if loc == "temple":
@@ -292,6 +295,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_work_dock(w)
     elif kind == "drink":
         do_drink(w)
+    elif kind == "eat":
+        do_eat(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
     elif kind == "rest_inn":
@@ -560,7 +565,14 @@ def do_sleep(w: World, inn: bool):
             w.flags.setdefault("_undiscovered", []).append(fid)
     p["talking_to"] = None
     sim.advance_to_next_dawn(w)
-    if not w.pending:
+    if w.pending:
+        return
+    if p.get("hungry_days"):
+        # 空著肚子睡一夜補不回力氣，醒來只會更餓——要先去吃飯
+        w.hurt("player", HUNGRY_NIGHT)
+        sim.beat(w, "system", "空著肚子睡了一夜，醒來餓得更厲害，渾身沒力。得先找地方吃點東西。")
+        check_collapse(w)
+    else:
         w.heal("player", heal)
 
 
@@ -662,6 +674,19 @@ def jail_day(w: World):
 
 
 DAILY_COST = 3   # 每天的吃飯雜用
+HUNGRY_NIGHT = 4  # 餓著肚子睡一夜，再掉這麼多健康（睡覺不會補回來）
+EAT_PLACES = {"tavern": "要一碗熱湯麵，先填飽肚子", "inn": "跟客棧要一碗飯菜", "market": "在市集攤子上買兩個饅頭"}
+EAT_HEAL = 6
+
+
+def do_eat(w: World):
+    """餓了就得吃飯：付一頓飯錢，不再算挨餓；吃飽了才慢慢緩過來。"""
+    p = w.player
+    w.add_money("player", -DAILY_COST)
+    p["hungry_days"] = 0
+    w.heal("player", EAT_HEAL)
+    sim.beat(w, "action", f"你花了{DAILY_COST}文，狼吞虎嚥地吃完，總算緩過一口氣。")
+    sim.advance(w, COST["eat"])
 
 
 def player_daily(w: World):
