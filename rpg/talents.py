@@ -50,6 +50,10 @@ def talent_rng(w, who: str, text: str) -> random.Random:
 
 
 # ---------------------------------------------------------------- 固定技能
+# 讀「人」的感知：說話的遲疑、心虛、臉色。對應到 insight 這種感官。
+INSIGHT_WORDS = ("話", "謊", "遲疑", "人心", "臉色", "神色", "心思", "語氣", "心虛", "說真話", "說假話")
+
+
 def apply_background(w, who: str, background: str):
     e = w.ent(who)
     mind.init_mind(e, BACKGROUND_DOMAINS.get(background, []), BACKGROUND_SENSES.get(background, {}))
@@ -195,7 +199,8 @@ def adjudicate(w, who: str, claims: list[dict]) -> list[dict]:
                                  "claimed_magnitude": claimed, "source": "talent:ability"})
             rec["granted"]["ability"] = ab["id"]
         elif f == "perception":
-            which = "spirit" if any(x in c["text"] for x in ("看不見", "看不到", "鬼", "靈", "妖", "常人")) else \
+            which = "insight" if any(x in c["text"] for x in INSIGHT_WORDS) else \
+                "spirit" if any(x in c["text"] for x in ("看不見", "看不到", "鬼", "靈", "妖", "常人")) else \
                 "qi" if "氣" in c["text"] else "listen" if "聽" in c["text"] else "smell" if "聞" in c["text"] else "spirit"
             depth = rng.randint(1, 2)
             mind.init_mind(e, [], {which: depth})

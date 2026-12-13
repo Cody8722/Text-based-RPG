@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, dialogue, reactions, sim, speech, views
+from . import act, behaviors, dialogue, reactions, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -92,7 +92,8 @@ def act_(aid, label, group, hint=None):
 # ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
-               "talk": COST["talk"], "do_opt": COST["act"]}
+               "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
+               "shoptalk": COST["talk"]}
 TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
 
 
@@ -167,7 +168,7 @@ def available_actions(w: World) -> list[dict]:
         nid = p["talking_to"]
         if nid in w.npcs and (w.free(nid) and w.npcs[nid]["location"] == p["location"] or
                               w.npcs[nid]["status"] == "jailed" and p["location"] == "yamen"):
-            return clarify + dialogue.talk_actions(w, nid)
+            return clarify + dialogue.talk_actions(w, nid) + vocation.actions_for(w, [nid], talking=True)
         p["talking_to"] = None
     loc = p["location"]
     out = list(clarify)
@@ -177,6 +178,7 @@ def available_actions(w: World) -> list[dict]:
             out.append(act_(f"asleep:{nid}", f"{name}（睡著了）", "people", hint="info"))
         else:
             out.append(act_(f"talk:{nid}", name, "people"))
+    out += vocation.actions_for(w, w.present_npcs(loc))
     if loc == "yamen":
         for nid, n in w.npcs.items():
             if n["status"] == "jailed":
@@ -276,6 +278,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_move(w, arg)
     elif kind == "talk":
         dialogue.start_talk(w, arg)
+    elif kind in ("diagnose", "cure", "shoptalk"):
+        vocation.do(w, kind, arg)
     elif kind in dialogue.TALK_KINDS or action_id == "say":
         dialogue.do_talk(w, action_id, text)
     elif kind == "look":

@@ -42,7 +42,7 @@ def w_gossip(w, n):
     return tr(n, "gossip") * (1.6 if social else 0.5)
 
 
-def shareable(w, teller: str, listener: str, topic: str | None = None) -> list[tuple[str, float]]:
+def shareable(w, teller: str, listener: str, topic: str | None = None, types=None) -> list[tuple[str, float]]:
     """teller 願意告訴 listener 的事實，附權重。隱私規則全在這裡：
     - 牽涉自己犯錯的事不說（除非是傳聞版本、而且主角不是自己）
     - secret 只對很信任的人說，或嘴碎又不老實的人才會漏
@@ -64,6 +64,8 @@ def shareable(w, teller: str, listener: str, topic: str | None = None) -> list[t
         if listener in f["roles"].values() and f["type"] not in ("help_money", "debt_paid_by"):
             continue
         if topic and topic not in f["roles"].values():
+            continue
+        if types and f["type"] not in types:      # 聊行話：只挑那一行的事
             continue
         sec = f["secrecy"]
         if sec == "secret":

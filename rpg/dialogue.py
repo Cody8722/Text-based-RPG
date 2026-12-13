@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import behaviors, sim, speech
+from . import behaviors, mind, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -355,10 +355,10 @@ def state_line(w, nid) -> str | None:
     return None
 
 
-def share_one(w, nid, topic, lead=False) -> bool:
+def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic)
+    opts = behaviors.shareable(w, nid, "player", topic, types)
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -373,6 +373,7 @@ def share_one(w, nid, topic, lead=False) -> bool:
     key = speech.story_key(w.facts[fid])
     before = len(speech.story_facts(w, "player", key))
     shared = behaviors.tell(w, nid, "player", fid)
+    shaky = hesitation(w, nid, fid, shared)
     if shared == fid:
         for other, _ in opts:
             if other != fid and speech.story_key(w.facts[other]) == key:
@@ -385,7 +386,47 @@ def share_one(w, nid, topic, lead=False) -> bool:
     if not told_before:
         told.append(skey)
     say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before))
+    if shaky:
+        notice_hesitation(w, nid, shared, shaky)
     return True
+
+
+# ---------------------------------------------------------------- 聽得出話裡的遲疑（察言觀色）
+HESITATION_LINES = {
+    "lie": ["說到這裡，{n}頓了一下，眼神往旁邊飄——你聽得出這話裡有遲疑。",
+            "{n}說得很快，像是怕你多問；你總覺得這話說得有點虛。"],
+    "guess": ["{n}說完自己也皺了皺眉——你聽得出，這話連說的人都拿不太準。",
+              "{n}的語氣含含糊糊的，你聽得出這多半是猜的。"],
+}
+NOTICE_PCT = {"lie": (0, 55, 85), "guess": (0, 30, 65)}   # 依察言觀色的深淺（1、2 以上）；0 就完全聽不出
+
+
+def hesitation(w, nid: str, asked: str, shared: str) -> str | None:
+    """這一次說出口的，對說的人自己而言有沒有底：
+    lie＝說的人知道不是這樣（當場把主角換成別人）；guess＝自己揣測的。只看說話的人自己的知識，不看真相。"""
+    f = w.facts.get(shared)
+    if not f:
+        return None
+    own = w.npcs[nid]["knows"].get(shared, {})
+    if shared != asked and f.get("rumor_of") and own.get("src") == "self" and not f["type"] == "accusation":
+        return "lie"
+    if f["type"] == "accusation" and f["data"].get("speculation") and f["roles"].get("accuser") == nid:
+        return "guess"
+    if f["type"] == "act":
+        mine = (w.npcs[nid]["knows"].get(shared) or {}).get("view") or {}
+        heard = (w.player["knows"].get(shared) or {}).get("view") or {}
+        if mine.get("actor") and heard.get("actor") and mine["actor"] != heard["actor"]:
+            return "lie"
+    return None
+
+
+def notice_hesitation(w, nid: str, fid: str, kind: str):
+    """玩家察言觀色的本事夠，就聽得出遲疑——只知道「有遲疑」，不知道真相是什麼；記在玩家自己的見聞錄裡。"""
+    lvl = min(2, mind.sense(w.player, "insight"))
+    if not lvl or not w.roll(NOTICE_PCT[kind][lvl]):
+        return
+    sim.beat(w, "action", speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]).format(n=w.name(nid)))
+    w.player["knows"][fid]["doubt"] = kind
 
 
 NOTHING_NEW = ["「最近？沒什麼新鮮的。」", "「該說的都說了，鎮上這幾天就這樣。」", "「我知道的，你大概也都聽過了。」",
