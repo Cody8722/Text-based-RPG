@@ -21,7 +21,6 @@ from .content.npcs import FAMILY, NPCS, RELATIONS, TENANTS
 TICKS_PER_PERIOD = 2           # 一個時辰 = 2 刻
 PERIODS_PER_DAY = 6
 TICKS_PER_DAY = TICKS_PER_PERIOD * PERIODS_PER_DAY
-SAVE_VERSION = 1
 
 OPINION_MIN, OPINION_MAX = -100, 100
 HEALTH_MAX = 100
@@ -292,7 +291,6 @@ class World:
         d = {k: copy.deepcopy(getattr(self, k)) for k in self._FIELDS}
         st = self.rng.getstate()
         d["rng_state"] = [st[0], list(st[1]), st[2]]
-        d["version"] = SAVE_VERSION
         return d
 
     @classmethod

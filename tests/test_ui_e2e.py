@@ -35,14 +35,14 @@ def has_playwright() -> bool:
 
 @unittest.skipUnless(has_playwright(), "node + playwright not available")
 class UiEndToEndTests(unittest.TestCase):
-    def _serve(self, narrator):
-        game = Game(save_dir=tempfile.mkdtemp(), narrator=narrator)
+    def _serve(self, narrator, game=None):
+        game = game or Game(save_dir=tempfile.mkdtemp(), narrator=narrator)
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(game, debug=False))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
 
-    def _run(self, url, expect_narration):
-        r = subprocess.run([NODE, os.path.join(ROOT, "tests", "ui_e2e.js"), url, "1" if expect_narration else "0"],
+    def _run(self, url, expect_narration, script="ui_e2e.js"):
+        r = subprocess.run([NODE, os.path.join(ROOT, "tests", script), url, "1" if expect_narration else "0"],
                            env=node_env(), capture_output=True, text=True, timeout=240)
         line = (r.stdout.strip().splitlines() or ["{}"])[-1]
         out = json.loads(line)
@@ -70,6 +70,22 @@ class UiEndToEndTests(unittest.TestCase):
                 httpd.server_close()
         finally:
             fake.close()
+
+    def test_save_slots_overwrite_confirmation_and_seed_in_the_browser(self):
+        game = Game(save_dir=tempfile.mkdtemp(), narrator=Narrator(mode="off"))
+        httpd, url = self._serve(None, game)
+        try:
+            out = self._run(url, False, "ui_saves_e2e.js")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        slots = game.slots()
+        self.assertEqual([s["empty"] for s in slots], [False, False, True], "the bad seed started nothing")
+        self.assertEqual(slots[0]["seed"], 4321)
+        self.assertEqual(str(slots[1]["seed"]), out["seed2"])
+        [backup] = game.store.backups("slot1")          # 只有確認過的那一次覆蓋
+        with open(backup, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["world"]["seed"], 777, "the overwritten journey was backed up")
 
 
 if __name__ == "__main__":

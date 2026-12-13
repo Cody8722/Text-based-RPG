@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 import random
 import threading
 
@@ -12,7 +10,30 @@ from . import player as player_mod
 from . import sim, view
 from .content.locations import NIGHT_PERIODS
 from .narrator import REWRITE_KINDS, Narrator
-from .world import SAVE_VERSION, World, new_world
+from .savefile import SLOTS, SaveError, SaveStore
+from .world import World, new_world
+
+SEED_MAX = 2**31 - 1
+
+
+class SlotOccupied(player_mod.ActionError):
+    """要開新局的槽位已經有旅程：要玩家明確確認才覆蓋。"""
+
+
+def parse_seed(v) -> int | None:
+    """玩家輸入的世界種子：空白＝隨機；否則必須是 1～2147483647 的整數（可以是數字字串）。"""
+    if v is None or v == "":
+        return None
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            return None
+        if not v.isdigit() or len(v) > 10:
+            raise player_mod.ActionError("世界種子要是一個正整數")
+        v = int(v)
+    if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= SEED_MAX:
+        raise player_mod.ActionError(f"世界種子要是 1 到 {SEED_MAX} 之間的整數")
+    return v
 
 
 
@@ -68,19 +89,39 @@ def gate_hook(w: World) -> list[dict]:
 class Game:
     def __init__(self, save_dir: str | None = None, narrator: Narrator | None = None, autosave: bool = True):
         self.save_dir = save_dir or config.save_dir()
+        self.store = SaveStore(self.save_dir)
         self.narrator = narrator if narrator is not None else Narrator()
         self.autosave = autosave
         self.lock = threading.RLock()
         self.world: World | None = None
+        self.slot: int | None = None        # 目前這局寫在哪個槽位
         self.offered: list[str] = []
         self.told_env: tuple | None = None   # 上一段說書時的環境（只影響說書人措辭，不存檔）
+        if autosave:
+            try:
+                self.store.adopt_legacy()    # 舊版唯一的 autosave.json → 第一個空槽位
+            except OSError:
+                pass
 
     @property
     def save_path(self) -> str:
-        return os.path.join(self.save_dir, "autosave.json")
+        return self.store.path(self.slot or SLOTS[0])
 
     def has_save(self) -> bool:
-        return os.path.exists(self.save_path)
+        return any(self.store.exists(s) for s in SLOTS)
+
+    def slots(self) -> list[dict]:
+        with self.lock:
+            out = self.store.listing()
+            for item in out:
+                item["current"] = item["slot"] == self.slot and self.world is not None
+            return out
+
+    def latest_slot(self) -> int | None:
+        usable = [s for s in self.store.listing() if not s["empty"] and "broken" not in s]
+        if not usable:
+            return None
+        return max(usable, key=lambda s: (s.get("saved_at") or 0, -s["slot"]))["slot"]
 
     def offer(self) -> list[dict]:
         with self.lock:
@@ -94,20 +135,44 @@ class Game:
 
         return [{"key": k, "name": s["name"], "desc": s["desc"], "max": MAX_SKILLS} for k, s in SKILLS.items()]
 
-    def new(self, background: str, seed: int | None = None, skills=(), talent: str = "") -> dict:
+    def new(self, background: str, seed=None, skills=(), talent: str = "", slot: int | None = None,
+            overwrite: bool = False) -> dict:
+        """開新局。槽位已有旅程時要 overwrite=True 才會覆蓋，而且覆蓋前一定先備份舊檔。"""
         with self.lock:
             if background not in player_mod.BACKGROUNDS:
                 raise player_mod.ActionError("沒有這種出身")
-            self.world = new_world(seed, background, skills, talent, talent_llm=self.narrator.talent_llm())
+            seed = parse_seed(seed)
+            if slot is None:
+                slot = next((s for s in SLOTS if not self.store.exists(s)), None)
+                if slot is None:
+                    raise SlotOccupied("三個存檔槽都有旅程了，請選一個要覆蓋的槽位")
+            if not SaveStore.valid_slot(slot):
+                raise player_mod.ActionError("沒有這個存檔槽")
+            if self.autosave and self.store.exists(slot) and not overwrite:
+                raise SlotOccupied(f"第{slot}個存檔槽已經有一段旅程")
+            world = new_world(seed, background, skills, talent, talent_llm=self.narrator.talent_llm())
+            if self.autosave:
+                self.store.backup(slot)
+            self.world, self.slot = world, slot
             self.told_env = None
             beats = intro_beats(self.world)
             self.save()
             return self.response(beats)
 
-    def resume(self) -> dict:
+    def resume(self, slot: int | None = None) -> dict:
         with self.lock:
-            if self.world is None:
-                self.world = self.load()
+            if slot is not None and not SaveStore.valid_slot(slot):
+                raise player_mod.ActionError("沒有這個存檔槽")
+            if slot is None and self.world is None:
+                slot = self.latest_slot()
+            if slot is not None and (self.world is None or slot != self.slot):
+                if not self.store.exists(slot):
+                    raise player_mod.ActionError("這個存檔槽是空的")
+                try:
+                    world = self.read(slot)
+                except SaveError as e:
+                    raise player_mod.ActionError(str(e))
+                self.world, self.slot = world, slot
             if self.world is None:
                 raise player_mod.ActionError("沒有可以繼續的存檔")
             self.told_env = None   # 隔了一陣子才回來：下一段可以重新交代環境
@@ -133,26 +198,29 @@ class Game:
         job = self.narrator.submit(w, beats, self.told_env) if beats else None
         if job:   # 這一段有說書：之後的段落拿它來比「環境變了沒」（沒說書的回合，變化留給下一段說）
             self.told_env = Narrator.environment(w)
-        return {"view": view.build(w, beats), "narration": job, "rewrite_kinds": sorted(REWRITE_KINDS)}
+        return {"view": view.build(w, beats), "narration": job, "rewrite_kinds": sorted(REWRITE_KINDS),
+                "game": {"slot": self.slot, "seed": w.seed}}
 
     # ---------- 存檔 ----------
     def save(self):
         if not self.autosave or self.world is None:
             return
-        os.makedirs(self.save_dir, exist_ok=True)
-        tmp = self.save_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.world.to_dict(), f, ensure_ascii=False, indent=2)   # 存檔本身就是人看得懂的格式
-        os.replace(tmp, self.save_path)
+        self.store.write(self.slot or SLOTS[0], self.world)
 
-    def load(self) -> World | None:
-        if not self.has_save():
+    def read(self, slot: int) -> World:
+        """讀一個槽位並遷移到目前版本；讀不進來就丟 SaveError（訊息給玩家看）。"""
+        d, _ = self.store.read(slot)
+        try:
+            return World.from_dict(d["world"])
+        except (KeyError, TypeError, ValueError):
+            raise SaveError("存檔內容不完整")
+
+    def load(self, slot: int | None = None) -> World | None:
+        """讀檔；沒有、壞掉或版本不認得就回傳 None（不崩）。"""
+        slot = slot or self.slot or SLOTS[0]
+        if not self.store.exists(slot):
             return None
         try:
-            with open(self.save_path, encoding="utf-8") as f:
-                d = json.load(f)
-            if d.get("version") != SAVE_VERSION:
-                return None
-            return World.from_dict(d)
-        except (OSError, ValueError, KeyError):
+            return self.read(slot)
+        except (SaveError, OSError):
             return None

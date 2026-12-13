@@ -1,0 +1,244 @@
+"""存檔版本、遷移、存檔槽、覆蓋前備份、世界種子。
+
+fixtures/save_v1.json 是用版本 1（2026-12 之前的 main）真的玩出來的 autosave.json，原封不動。
+之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from support import ROOT
+
+from rpg import player as player_mod
+from rpg.game import Game, SlotOccupied, parse_seed
+from rpg.narrator import Narrator
+from rpg.savefile import BACKUPS_PER_SLOT, MIGRATIONS, SAVE_VERSION, SaveError, SaveStore, migrate
+from rpg.world import World
+
+V1 = os.path.join(ROOT, "tests", "fixtures", "save_v1.json")
+
+
+def v1_raw() -> dict:
+    with open(V1, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def game(d=None) -> Game:
+    return Game(save_dir=d or tempfile.mkdtemp(), narrator=Narrator(mode="off"))
+
+
+def wait(g: Game, n=1):
+    for _ in range(n):
+        acts = player_mod.available_actions(g.world)
+        aid = next((a["id"] for a in acts if a["id"] == "wait"), None) or next(a["id"] for a in acts if a["id"].startswith("pend:"))
+        g.act(aid)
+
+
+class MigrationTests(unittest.TestCase):
+    def test_every_old_version_has_a_step(self):
+        self.assertEqual(sorted(MIGRATIONS), list(range(1, SAVE_VERSION)))
+
+    def test_v1_save_migrates_without_losing_anything(self):
+        raw = v1_raw()
+        self.assertEqual(raw["version"], 1, "the fixture really is the old format")
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (1, SAVE_VERSION))
+        self.assertEqual(raw["version"], 1, "migrate does not touch its input")
+        # 事實、知識、RNG 都還在同一個物件裡，一個不少
+        old = {k: v for k, v in raw.items() if k != "version"}
+        self.assertEqual(d["world"], old)
+        for key in ("facts", "rng_state", "npcs", "player", "things"):
+            self.assertIn(key, d["world"])
+
+    def test_migrated_world_plays_on_exactly_like_the_old_loader(self):
+        raw = v1_raw()
+        old_way = World.from_dict(raw)                       # 版本 1 時代的讀法
+        new_way = World.from_dict(migrate(raw)[0]["world"])
+        self.assertEqual(old_way.state_hash(), new_way.state_hash())
+        for _ in range(30):
+            acts = player_mod.available_actions(old_way)
+            aid = acts[(old_way.clock * 7) % len(acts)]["id"]
+            player_mod.perform(old_way, aid)
+            player_mod.perform(new_way, aid)
+        self.assertEqual(old_way.state_hash(), new_way.state_hash())
+
+    def test_older_v1_without_things_still_loads(self):
+        raw = v1_raw()
+        raw.pop("things"), raw.pop("thing_seq")
+        d, _ = migrate(raw)
+        self.assertEqual((d["world"]["things"], d["world"]["thing_seq"]), ({}, 0))
+        World.from_dict(d["world"])
+
+    def test_unknown_or_future_versions_are_refused_with_a_message(self):
+        for bad in ({"version": SAVE_VERSION + 1, "world": {}}, {"world": {}}, {"version": "2"}, {"version": 0},
+                    [], {"version": SAVE_VERSION, "meta": {}}, {"version": True}):
+            with self.assertRaises(SaveError, msg=repr(bad)):
+                migrate(bad)
+
+    def test_loading_a_v1_slot_backs_up_the_original_and_rewrites_it(self):
+        d = tempfile.mkdtemp()
+        shutil.copy(V1, os.path.join(d, "slot1.json"))
+        g = game(d)
+        r = g.resume(1)
+        self.assertEqual(r["game"], {"slot": 1, "seed": 4242})
+        with open(g.store.path(1), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], SAVE_VERSION, "rewritten in the new format")
+        backups = g.store.backups("slot1")
+        self.assertEqual(len(backups), 1)
+        with open(backups[0], encoding="utf-8") as f, open(V1, encoding="utf-8") as g1:
+            self.assertEqual(f.read(), g1.read(), "the old file is kept byte for byte")
+
+
+class LegacyAutosaveTests(unittest.TestCase):
+    def test_old_single_autosave_becomes_slot_one(self):
+        d = tempfile.mkdtemp()
+        shutil.copy(V1, os.path.join(d, "autosave.json"))
+        g = game(d)
+        self.assertFalse(os.path.exists(os.path.join(d, "autosave.json")))
+        self.assertTrue(g.store.exists(1))
+        self.assertEqual(len(g.store.backups("autosave")), 1, "a copy of the original is kept")
+        slots = g.slots()
+        self.assertEqual(slots[0]["seed"], 4242)
+        self.assertEqual(slots[0]["day"], 1)
+        self.assertEqual([s["empty"] for s in slots], [False, True, True])
+        r = g.resume()                                       # 「繼續上次的旅程」接得上
+        self.assertEqual(r["game"]["slot"], 1)
+
+    def test_autosave_goes_to_the_first_free_slot_and_never_over_a_journey(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("scholar", 3)
+        with open(g.store.path(1), encoding="utf-8") as f:
+            mine = f.read()
+        shutil.copy(V1, os.path.join(d, "autosave.json"))
+        g2 = game(d)
+        with open(g2.store.path(1), encoding="utf-8") as f:
+            self.assertEqual(f.read(), mine)
+        self.assertTrue(g2.store.exists(2))
+
+
+class SlotTests(unittest.TestCase):
+    def test_three_slots_hold_three_separate_journeys(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        for seed in (101, 102, 103):
+            g.new("peddler", seed)
+            wait(g, 2)
+        self.assertEqual([s["seed"] for s in g.slots()], [101, 102, 103])
+        with self.assertRaises(SlotOccupied):
+            g.new("peddler", 104)                            # 沒有空槽位就要玩家選一個覆蓋
+        g2 = game(d)
+        for slot, seed in ((2, 102), (1, 101), (3, 103)):
+            g2.resume(slot)
+            self.assertEqual(g2.world.seed, seed)
+            other = game(d)
+            other.resume(slot)
+            self.assertEqual(other.world.state_hash(), g2.world.state_hash())
+
+    def test_playing_one_slot_never_touches_another(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("peddler", 5, slot=1)
+        g.new("peddler", 6, slot=2)
+        with open(g.store.path(1), encoding="utf-8") as f:
+            one = f.read()
+        wait(g, 4)
+        with open(g.store.path(1), encoding="utf-8") as f:
+            self.assertEqual(f.read(), one)
+
+    def test_overwrite_needs_confirmation_and_always_backs_up(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("scholar", 9, slot=1)
+        wait(g, 3)
+        with open(g.store.path(1), encoding="utf-8") as f:
+            before = f.read()
+        with self.assertRaises(SlotOccupied):
+            g.new("scholar", 10, slot=1)
+        self.assertEqual(g.world.seed, 9)
+        self.assertEqual(g.store.backups("slot1"), [])
+        g.new("scholar", 10, slot=1, overwrite=True)
+        self.assertEqual(g.world.seed, 10)
+        [b] = g.store.backups("slot1")
+        with open(b, encoding="utf-8") as f:
+            self.assertEqual(f.read(), before)
+        # 備份可以直接當存檔讀回來
+        back = World.from_dict(migrate(read_json(b))[0]["world"])
+        self.assertEqual(back.seed, 9)
+
+    def test_backups_are_capped_per_slot(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("scholar", 1, slot=3)
+        for s in range(2, BACKUPS_PER_SLOT + 4):
+            g.new("scholar", s, slot=3, overwrite=True)
+        self.assertEqual(len(g.store.backups("slot3")), BACKUPS_PER_SLOT)
+        seeds = sorted(read_json(p)["world"]["seed"] for p in g.store.backups("slot3"))
+        self.assertEqual(seeds, list(range(BACKUPS_PER_SLOT + 3 - BACKUPS_PER_SLOT, BACKUPS_PER_SLOT + 3)),
+                         "the newest backups are kept")
+
+    def test_broken_slot_is_listed_not_crashing(self):
+        d = tempfile.mkdtemp()
+        g = game(d)
+        g.new("scholar", 2, slot=1)
+        with open(g.store.path(2), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        with open(g.store.path(3), "w", encoding="utf-8") as f:
+            json.dump({"version": SAVE_VERSION + 5}, f)
+        slots = game(d).slots()
+        self.assertNotIn("broken", slots[0])
+        self.assertIn("broken", slots[1])
+        self.assertIn("較新版", slots[2]["broken"])
+        g2 = game(d)
+        self.assertEqual(g2.latest_slot(), 1, "continue skips broken slots")
+        with self.assertRaises(player_mod.ActionError):
+            g2.resume(2)
+
+    def test_slot_summary_shows_only_what_the_player_knows(self):
+        g = game()
+        r = g.new("herbalist", 77)
+        s = g.slots()[0]
+        v = r["view"]
+        self.assertEqual((s["background"], s["day"], s["period"], s["place"], s["seed"]),
+                         (v["player"]["background"], v["day"], v["period"], v["location"]["name"], 77))
+
+
+class SeedTests(unittest.TestCase):
+    def test_parse_seed(self):
+        self.assertIsNone(parse_seed(None))
+        self.assertIsNone(parse_seed(""))
+        self.assertIsNone(parse_seed("  "))
+        self.assertEqual(parse_seed(" 42 "), 42)
+        self.assertEqual(parse_seed(2**31 - 1), 2**31 - 1)
+        self.assertEqual(parse_seed("１２"), 12, "full-width digits typed with a Chinese IME are fine")
+        for bad in (0, -1, 2**31, "x", "4.2", "-5", True, 1.0):
+            with self.assertRaises(player_mod.ActionError, msg=repr(bad)):
+                parse_seed(bad)
+
+    def test_same_seed_same_choices_same_world(self):
+        a, b = game(), game()
+        ra = a.new("escort", "5150", skills=[], talent="")
+        rb = b.new("escort", 5150)
+        self.assertEqual(a.world.state_hash(), b.world.state_hash())
+        self.assertEqual(ra["view"]["beats"], rb["view"]["beats"])
+
+    def test_random_seed_is_reported_so_a_bug_can_be_replayed(self):
+        g = game()
+        r = g.new("escort")
+        seed = r["game"]["seed"]
+        self.assertTrue(1 <= seed < 2**31)
+        again = game()
+        again.new("escort", seed)
+        self.assertEqual(again.world.state_hash(), g.world.state_hash())
+
+
+if __name__ == "__main__":
+    unittest.main()
