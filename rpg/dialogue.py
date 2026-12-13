@@ -96,7 +96,7 @@ def known_jailed(w) -> list[str]:
 
 
 ASK_LIMIT = 6        # 一次最多列幾個可以打聽的人
-TELL_LIMIT = 6       # 一次最多列幾件可以說出去的事
+TELL_LIMIT = 5       # 一次最多列幾件可以說出去的事
 ASK_RECENT_DAYS = 3  # 沒見過的人，要是最近幾天才聽說的，才會想到要打聽
 
 
@@ -131,7 +131,11 @@ def talk_actions(w, nid) -> list[dict]:
     tried = p.get("told_to", {}).get(nid, {})
     # 跟這個人說過（或被回「早知道了」）的事，除非後來又有新進展，否則不再列出
     stories = [fs for fs in stories if tried.get(speech.story_key(fs[-1]), 0) < len(fs)]
-    for fs in stories[:TELL_LIMIT]:
+    # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
+    mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
+    fresh = [fs for fs in stories if fs not in mine
+             and p["knows"].get(fs[-1]["id"], {}).get("day", w.day) >= w.day - ASK_RECENT_DAYS]
+    for fs in (mine + fresh)[:TELL_LIMIT]:
         label = speech.story_text(w, fs, timed=False, owner="_label")
         out.append(act(f"tell:{fs[-1]['id']}", (label[:38] + "……") if len(label) > 40 else label + "。", "tell"))
     if n["status"] == "normal":
@@ -155,9 +159,11 @@ def talk_actions(w, nid) -> list[dict]:
         if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3) and vocation.can_work(w):
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     if nid == "bai" and n["status"] == "normal":
-        price = 22 if p["background"] == "herbalist" else sim.MEDICINE_PRICE
-        if p["money"] >= price:
-            out.append(act("buy_med", f"買一帖藥（{price}文）" + ("" if w.medicine_stock > 0 else "——好像斷貨了"), "role"))
+        q = sim.medicine_quote(w)
+        if p["money"] >= q["price"]:
+            note = T.MED_PRICE_WHY.get(q["why"], {}).get("label")
+            out.append(act("buy_med", f"買一帖藥（{q['price']}文{'，' + note if note else ''}）"
+                           + ("" if w.medicine_stock > 0 else "——好像斷貨了"), "role"))
         if p["health"] < 80 and p["money"] >= sim.DOCTOR_FEE:
             out.append(act("doctor_self", f"請白大夫看看你的傷（{sim.DOCTOR_FEE}文）", "role"))
     if nid == "tie" and n["status"] == "normal" and p["money"] >= 10 and w.period in (0, 1, 2, 3):
@@ -172,15 +178,15 @@ def talk_actions(w, nid) -> list[dict]:
                 out.append(act(f"repay_own:{ln['id']}", f"把欠的{ln['due_amount']}文還清", "role"))
         for ln in w.open_loans(lender="qian"):
             if ln["borrower"] != "player" and ln.get("fact") in p["knows"] and p["money"] >= ln["due_amount"]:
-                out.append(act(f"pay_for:{ln['id']}", f"替{w.name(ln['borrower'])}還清欠款（{ln['due_amount']}文）", "role"))
+                out.append(act(f"pay_for:{ln['id']}", f"替{w.name(ln['borrower'])}還清欠款（{ln['due_amount']}文）", "money"))
     if nid == "xiaoli" and n["status"] == "normal":
         for jid in known_jailed(w):
             if p["money"] >= 30:
-                out.append(act(f"bribe_release:{jid}", f"塞錢讓他放了{w.name(jid)}（30文）", "role", hint="risky"))
+                out.append(act(f"bribe_release:{jid}", f"塞錢讓他放了{w.name(jid)}（30文）", "money", hint="risky"))
     if nid == "zhao" and n["status"] == "normal":
         for jid in known_jailed(w):
             if p["money"] >= 50:
-                out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "role"))
+                out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "money"))
         for fid in p["knows"]:
             f = w.facts.get(fid)
             if f and f["type"] == "theft_report":
@@ -201,6 +207,17 @@ def talk_actions(w, nid) -> list[dict]:
         out.append(act("alms", "給他五文錢買點吃的", "role"))
     out.append(act("end_talk", "結束談話", "talk"))
     return out
+
+
+# 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
+SUBMENU_GROUPS = ("ask", "tell", "accuse", "money")
+FIRST_LAYER_MAX = 10
+
+
+def first_layer(actions: list[dict]) -> int:
+    """畫面首層看得到幾個選項：攤開的群組每個動作各算一個，收合的群組只算一個入口。"""
+    return sum(1 for a in actions if a["group"] not in SUBMENU_GROUPS) + \
+        len({a["group"] for a in actions if a["group"] in SUBMENU_GROUPS})
 
 
 # ---------------- 開始／進行 ----------------
@@ -344,7 +361,7 @@ def h_chat(w, nid, _):
     if p["background"] in ("peddler", "drifter") and first_today:
         gain += 1
     w.adjust_opinion(nid, "player", gain)
-    line = state_line(w, nid)
+    line = state_line(w, nid) or outlook_line(w, nid)
     if line:
         say(w, nid, f"{w.name(nid)}：{line}")
     elif n.get("voice_key") in CHATTER and w.opinion(nid, "player") > -25:
@@ -370,6 +387,26 @@ def state_line(w, nid) -> str | None:
     if n["stress"] >= 75:
         return speech.pick(w, nid, ["「最近煩心事多，你別見怪。」", "「唉……」一聲長嘆，好像有話卡在喉嚨裡。"])
     return None
+
+
+# 經歷改寫了一個人之後，聊天時會說出來的話（只說自己的事；同一句不重複，說完就不再提）
+OUTLOOK_LINES = {
+    "robbed": ["「自從錢被人摸走，我現在看誰都像賊。」", "「上回丟了錢，如今錢袋都縫在衣服裡。」"],
+    "beaten": ["「挨過一回打，走夜路都得回頭看。」"],
+    "helped": ["「落難那陣子有人拉了我一把，這份情我記著。往後誰有難處，我也不會裝沒看見。」"],
+    "wronged": ["「被人平白冤枉過一回，才知道人言可畏。」"],
+    "jailed_wrong": ["「我什麼也沒做，就在拘房裡蹲了幾天。官府？哼。」", "「報官？上回冤枉人的時候，可沒見誰手軟。」"],
+    "burned": ["「借出去的錢，人一跑就沒了。往後誰再開口，我得多想想。」"],
+    "repaid": ["「借錢給人，人家也守信還了。這鎮上還是有講信用的人。」"],
+}
+
+
+def outlook_line(w, nid) -> str | None:
+    n = w.npcs[nid]
+    recent = [e for e in n.get("outlook_log", []) if w.day - e["day"] <= 10 and e["why"] in OUTLOOK_LINES and e["change"]]
+    if not recent or w.opinion(nid, "player") < 0 or not speech.chance(w, nid, 45):
+        return None
+    return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
@@ -415,7 +452,9 @@ HESITATION_LINES = {
     "guess": ["{n}說完自己也皺了皺眉——你聽得出，這話連說的人都拿不太準。",
               "{n}的語氣含含糊糊的，你聽得出這多半是猜的。"],
 }
-NOTICE_PCT = {"lie": (0, 55, 85), "guess": (0, 30, 65)}   # 依察言觀色的深淺（1、2 以上）；0 就完全聽不出
+HOLDING_BACK = ["{n}答得輕描淡寫，可是你聽得出話底下壓著什麼沒說出口。",
+                "{n}頓了半拍才接話——你聽得出這人知道的不只這些。"]
+NOTICE_PCT = {"lie": (0, 55, 85), "guess": (0, 30, 65), "hold": (0, 45, 75)}   # 依察言觀色的深淺（1、2 以上）；0 就完全聽不出
 
 
 def hesitation(w, nid: str, asked: str, shared: str) -> str | None:
@@ -442,8 +481,18 @@ def notice_hesitation(w, nid: str, fid: str, kind: str):
     lvl = min(2, mind.sense(w.player, "insight"))
     if not lvl or not w.roll(NOTICE_PCT[kind][lvl]):
         return
-    sim.beat(w, "action", speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]).format(n=w.name(nid)))
+    # 天賦起作用時標成「天賦」片段，玩家看得出這是自己那份本事察覺到的
+    sim.beat(w, "talent", speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]).format(n=w.name(nid)))
     w.player["knows"][fid]["doubt"] = kind
+
+
+def notice_holding_back(w, nid: str):
+    """對方明明心裡有事、知道些什麼，嘴上卻打了個哈哈：察言觀色的人聽得出「有保留」，聽不出保留的是什麼。
+    只看說話的人自己的狀況（知道卻沒說、心裡壓著事），不讀真相。"""
+    lvl = min(2, mind.sense(w.player, "insight"))
+    if not lvl or not w.roll(NOTICE_PCT["hold"][lvl]):
+        return
+    sim.beat(w, "talent", speech.pick(w, f"_hold:{nid}", HOLDING_BACK).format(n=w.name(nid)))
 
 
 NOTHING_NEW = ["「最近？沒什麼新鮮的。」", "「該說的都說了，鎮上這幾天就這樣。」", "「我知道的，你大概也都聽過了。」",
@@ -516,6 +565,9 @@ def h_ask_about(w, nid, ref):
             say(w, nid, f"{w.name(nid)}：{line}")
         else:
             say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'deflect')}")
+        # 知道這個人的事卻沒說出口
+        if any(ref in w.facts[f]["roles"].values() and f not in w.player["knows"] for f in n["knows"] if f in w.facts):
+            notice_holding_back(w, nid)
 
 
 def h_ask_self(w, nid, _):
@@ -539,6 +591,8 @@ def h_ask_self(w, nid, _):
             say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))}")
         if n["stress"] >= 60:
             sim.beat(w, "action", f"可是{w.name(nid)}眼神閃了一下，看得出心裡壓著事。")
+        elif n["stress"] >= 30 or n.get("need_fact"):
+            notice_holding_back(w, nid)
         return
     told = False
     for key, fid in (n.get("need_fact") or {}).items():
@@ -672,6 +726,9 @@ def h_work(w, nid, _):
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")
     sim.beat(w, "action", f"你在{w.name(nid)}那兒幫了一個時辰的忙，{chores}，拿到{pay}文。")
+    from .player import footprint
+
+    footprint(w, f"頭一回在{w.name(nid)}那兒幫忙打雜，拿到{pay}文。", key=f"work:{nid}")
     w.player["talking_to"] = None
     sim.advance(w, COST["work"])
 
@@ -680,11 +737,14 @@ def h_buy_med(w, nid, _):
     if w.medicine_stock <= 0:
         say(w, nid, f"{w.name(nid)}搖搖頭：「藥材斷了，得等行商來。」")
         return
-    price = 22 if w.player["background"] == "herbalist" else sim.MEDICINE_PRICE
+    q = sim.medicine_quote(w)
+    price = q["price"]
     w.transfer("player", "bai", price)
     w.medicine_stock -= 1
     w.player["inventory"]["medicine"] = w.player["inventory"].get("medicine", 0) + 1
-    say(w, nid, f"{w.name(nid)}把幾味藥包成一帖遞給你：「三碗水煎成一碗，一天一次。」")
+    why = T.MED_PRICE_WHY.get(q["why"], {}).get("say")
+    why = why.format(n=price) if why else ""
+    say(w, nid, f"{w.name(nid)}把幾味藥包成一帖遞給你：{why}「三碗水煎成一碗，一天一次。」")
 
 
 def h_doctor_self(w, nid, _):
@@ -722,7 +782,9 @@ def h_borrow(w, nid, amt):
 def h_repay_own(w, nid, lid):
     ln = w.loans.get(lid)
     if ln and ln["status"] == "open" and w.money("player") >= ln["due_amount"]:
-        sim.repay(w, ln)
+        from .player import deed
+
+        deed(w, sim.repay(w, ln))
         say(w, nid, f"{w.name(nid)}：「好說，好說。下次再來。」")
 
 

@@ -65,6 +65,21 @@ def pick(w, owner: str, pool: list[str], optional: bool = False, keep: int = LIN
     return line
 
 
+def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
+    """以「天」為單位的記性：pool 裡 days 天內出現過的句子不再挑；全都在冷卻就回傳 None（寧可不說）。"""
+    if not pool:
+        return None
+    mem = w.player.setdefault("said_day", {}).setdefault(owner, {})
+    for x in [x for x, d in mem.items() if w.day - d >= days]:
+        del mem[x]          # 冷卻過了就忘掉，存檔不會一直長
+    fresh = [x for x in pool if x not in mem]
+    if not fresh:
+        return None
+    line = text_rng(w, owner).choice(fresh)
+    mem[line] = w.day
+    return line
+
+
 def cn(k: int) -> str:
     return "一兩三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好多"
 
@@ -97,7 +112,13 @@ def namer(w, speaker: str | None, listener: str = "player"):
 
 # ---------------------------------------------------------------- 故事
 def story_key(f: dict) -> str:
-    """把一條事實歸到它所屬的故事。只看事實自己的角色——走樣的傳聞換了主角，就是另一個故事（聽的人也這麼以為）。"""
+    """把一條事實歸到它所屬的故事。只看事實自己的角色——走樣的傳聞換了主角，就是另一個故事（聽的人也這麼以為）。
+    被說重、說輕的版本（data["slant"]）也自成一條：同一件事的另一種說法，見聞錄並排著讓玩家自己比對。"""
+    base = _story_key(f)
+    return f"{base}|{f['id']}" if f["data"].get("slant") else base
+
+
+def _story_key(f: dict) -> str:
     t, r = f["type"], f["roles"]
     if t in ("theft", "caught_stealing"):
         return f"crime:{r.get('thief')}"
@@ -145,7 +166,7 @@ def story_key(f: dict) -> str:
 
 
 def story_subject(key: str) -> str | None:
-    fam, _, rest = key.partition(":")
+    fam, _, rest = key.split("|")[0].partition(":")
     if fam in ("crime", "debt", "health", "gamble", "rent", "job"):
         return rest
     if fam == "loss":
@@ -197,6 +218,7 @@ SPOKEN = {
     "debt_transferred": ["{debtor}還不出錢，{lender}的債落到了保人{guarantor}頭上"],
     "loan": ["{borrower}欠{lender}{amt}文", "{borrower}跟{lender}借了{amt}文"],
     "loan_repaid": ["{borrower}{when}把欠{lender}的錢還清了"],
+    "loan_refused": ["{borrower}{when}開口跟{lender}借錢，碰了一鼻子灰", "{when}{borrower}去找{lender}借錢，{lender}沒肯借"],
     "debt_paid_by": ["{payer}{when}替{debtor}還清了欠{lender}的{amt}文", "{debtor}欠{lender}的錢，{when}是{payer}出面結的"],
     "debt_forgiven": ["{lender}{when}免了{borrower}的債"],
     "gamble_loss": ["{who}{when}在賭坊輸了{amt}文", "{when}{who}在賭桌上一口氣輸掉{amt}文"],
@@ -268,7 +290,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     })
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
     try:
-        return _Safe().format(tpl, **vals)
+        return _Safe().format(tpl, **vals) + T.slant_tail(f) + T.because_tail(w, f, speaker=speaker, listener=listener)
     except (KeyError, IndexError, ValueError):
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
 

@@ -209,7 +209,7 @@
   };
 
   // ---------------- turn rendering ----------------
-  const TAGS = { witness: "眼前", overheard: "耳聞", news: "街談", approach: "" };
+  const TAGS = { witness: "眼前", overheard: "耳聞", news: "街談", approach: "", talent: "天賦" };
 
   function beatEl(b) {
     const p = el("p", `beat k-${b.kind}`);
@@ -460,7 +460,12 @@
     const db = $("#tab-deeds");
     db.replaceChildren();
     if (!v.deeds.length) db.append(el("p", "empty", "你在這個鎮上還沒留下什麼痕跡。"));
-    for (const d of v.deeds) db.append(el("div", "jentry", d));
+    for (const d of v.deeds) {
+      const row = el("div", "jentry");
+      if (typeof d === "string") row.textContent = d;
+      else row.append(el("div", "meta", dayLabel(d.day)), el("div", "jtext", d.text));
+      db.append(row);
+    }
 
     // 行囊
     const kb = $("#tab-pack");
@@ -475,6 +480,8 @@
     kb.append(el("h3", null, "本事"));
     kb.append(el("p", me.skills && me.skills.length ? "desc" : "empty", (me.skills || []).join("、") || "沒有特別學過什麼。"));
     if (me.talent) { kb.append(el("h3", null, "你相信的自己")); kb.append(el("p", "desc", me.talent)); }
+    if (me.talent_background && me.talent_background.length)
+      kb.append(el("p", "desc", `「${me.talent_background.join("」「")}」只是你的來歷，不會在這裡帶來特別的本事。`));
     kb.append(el("h3", null, "你對身邊事物的理解"));
     if (!(me.observations || []).length) kb.append(el("p", "empty", "還沒有特別留意到什麼。"));
     for (const o of me.observations || []) {

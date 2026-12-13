@@ -250,6 +250,12 @@ def adjudicate(w, who: str, claims: list[dict]) -> list[dict]:
     return records
 
 
+def unrecognized_claims(e: dict) -> list[str]:
+    """玩家寫的天賦裡，世界完全認不出是什麼的那幾句（解析不出任何面向能落到機制上）：只是角色的來歷。
+    跟「裁定之後其實什麼也沒有」不同——那是世界的真實，玩家不會被告知。"""
+    return [r["claim"] for r in e.get("talents", []) if not r["granted"] or r["granted"] == {"latent": True}]
+
+
 def setup_character(w, who: str, background: str, skills=(), talent: str = "", llm=None) -> dict:
     """出身（原本的）＋固定技能（最多兩項）＋自訂天賦（可空白），一起成為角色的初始條件。"""
     apply_background(w, who, background)

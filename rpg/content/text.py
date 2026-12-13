@@ -21,8 +21,64 @@ def cn_num(k: int) -> str:
     return "零一二三四五六七八九十"[k] if 0 <= k <= 10 else str(k)
 
 
+# ---------------- 傳聞說重／說輕時，講的人順口帶上的那句 ----------------
+# 只是這個版本自己的說法（講的人怎麼說，就怎麼記），不透露這個版本是真是假、也不說講的人為什麼這麼說
+SLANT_TAIL = {
+    "harsh": {"fight": "，下手可狠了", "debt_beating": "，下手可狠了", "gamble_loss": "，輸得精光",
+              "_": "，聽說還不是頭一回"},
+    "soft": {"fight": "，其實也就推搡了幾下", "debt_beating": "，其實也就推搡了幾下", "gamble_loss": "，也不算多",
+             "_": "，說起來也不是什麼大事"},
+    "shield": {"fight": "，八成是對方先惹的事", "debt_beating": "，人家也是照規矩辦事", "_": "，這裡頭八成有什麼誤會"},
+}
+
+
+def slant_tail(f: dict) -> str:
+    how = f["data"].get("slant")
+    if not how or how not in SLANT_TAIL:
+        return ""
+    pool = SLANT_TAIL[how]
+    return pool.get(f["type"], pool["_"])
+
+
+# ---------------- 一個人為什麼變了：經歷改寫了傾向之後做的事，旁人說起來會帶上原因 ----------------
+BECAUSE_TAIL = {
+    "helped": "——{x}說，自己落難的時候也有人拉過一把",
+    "repaid": "——{x}說，借出去的錢人家都守信還了",
+    "robbed": "——自從被人偷過，{x}就誰也不太信了",
+    "beaten": "——自從挨過那頓打，{x}對誰都留著一手",
+    "wronged": "——自從被人平白冤枉過，{x}就不太信人了",
+    "burned": "——{x}借出去的錢打過水漂，從此就不太肯借了",
+}
+BECAUSE_ROLE = {"loan": "lender", "loan_refused": "lender", "help_money": "giver"}
+
+
+def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
+    why = f["data"].get("because")
+    role = BECAUSE_ROLE.get(f["type"])
+    if not why or why not in BECAUSE_TAIL or not role:
+        return ""
+    ref = f["roles"].get(role)
+    x = "我" if speaker and ref == speaker else "那個外地人" if ref == "player" and listener != "player" else _n(w, ref)
+    return BECAUSE_TAIL[why].format(x=x)
+
+
 # ---------------- 事實 → 一句話（見聞錄、傳話、算命都用它） ----------------
+# 藥價的原因：選項上的短註（label）與賣藥的人說的話（say，{n}＝價錢）。代號由 sim.medicine_quote 給
+MED_PRICE_WHY = {
+    "base": {"label": "", "say": "「一帖{n}文。藥材都是行商從外地運來的，價錢就是這樣。」"},
+    "peer": {"label": "同行照本錢算", "say": "「都是行醫的，照本錢算你{n}文就好。」"},
+}
+
+
 def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
+    out = _fact_text(w, f, speaker=speaker, listener=listener)
+    tail = slant_tail(f) + because_tail(w, f, speaker=speaker, listener=listener)
+    if tail and out.endswith("。"):
+        out = out[:-1] + tail + "。"
+    return out
+
+
+def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
     """speaker：說這句話的人（提到自己時用「我」）；listener：聽的人（是玩家時，提到玩家用「你」）。"""
     r, d, t = f["roles"], f["data"], f["type"]
 
@@ -45,6 +101,8 @@ def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") 
         return f"{g('borrower')}欠{g('lender')}{amt}文，{when}{extra}{guar}。"
     if t == "loan_repaid":
         return f"{g('borrower')}把欠{g('lender')}的錢還清了。"
+    if t == "loan_refused":
+        return f"{g('borrower')}開口跟{g('lender')}借錢，{g('lender')}沒肯借。"
     if t == "debt_paid_by":
         return f"{g('payer')}替{g('debtor')}還清了欠{g('lender')}的{amt}文。"
     if t == "debt_warning":

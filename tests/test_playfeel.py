@@ -116,20 +116,17 @@ class TalkFeelsLikePeopleTests(unittest.TestCase):
 
     def test_the_ask_and_tell_lists_stay_short(self):
         """回饋：跟誰說話都是一整排打聽所有人、轉述所有傳聞。"""
-        w = opening()
         import random
 
         from support import random_play
 
-        rng = random.Random(3)
-        random_play(w, 120, rng)
-        nid = None
-        for _ in range(20):     # 玩到身邊有醒著的人為止（亂數路徑會因規則改動而不同）
+        for r in range(3, 9):     # 玩到最後身邊有醒著的人才量得到；換幾個隨機玩法，總有一局有人
+            w = opening()
+            random_play(w, 120, random.Random(r))
             w.pending = None
             nid = next((i for i in w.present_npcs(w.player["location"]) if not player_mod.asleep(w, i)), None)
             if nid is not None:
                 break
-            random_play(w, 5, rng)
         if nid is None:
             self.skipTest("nobody awake here in this seed")
         acts = dialogue.talk_actions(w, nid)

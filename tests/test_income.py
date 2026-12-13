@@ -134,17 +134,22 @@ class HealerTests(unittest.TestCase):
         return nid
 
     def test_herbalist_background_can_treat_and_gets_a_fee(self):
-        w = opening(bg="herbalist")
-        at(w, "market", 1)
-        nid = self.sick_patient(w)
-        self.assertIn(f"diagnose:{nid}", ids(w))
-        self.assertIn(f"cure:{nid}", ids(w), "a travelling herbalist can treat people without picking a skill")
-        before, health = w.player["money"], w.npcs[nid]["health"]
-        player_mod.perform(w, f"cure:{nid}")
-        fee = w.player["money"] - before
-        self.assertGreater(w.npcs[nid]["health"], health)
-        self.assertTrue(0 < fee <= vocation.FEE_CAP, fee)
-        self.assertNotIn(f"cure:{nid}", ids(w), "one treatment per patient per day")
+        # 施治本身有可靠度（偶爾使不出來），所以看幾個種子裡至少有治好、收到診金的
+        worked = 0
+        for seed in range(5, 11):
+            w = opening(seed=seed, bg="herbalist")
+            at(w, "market", 1)
+            nid = self.sick_patient(w)
+            self.assertIn(f"diagnose:{nid}", ids(w))
+            self.assertIn(f"cure:{nid}", ids(w), "a travelling herbalist can treat people without picking a skill")
+            before, health = w.player["money"], w.npcs[nid]["health"]
+            player_mod.perform(w, f"cure:{nid}")
+            fee = w.player["money"] - before
+            self.assertNotIn(f"cure:{nid}", ids(w), "one treatment per patient per day")
+            if w.npcs[nid]["health"] > health:
+                worked += 1
+                self.assertTrue(0 < fee <= vocation.FEE_CAP, fee)
+        self.assertGreaterEqual(worked, 3)
 
     def test_no_fee_for_treating_someone_who_is_fine(self):
         w = opening(bg="herbalist")

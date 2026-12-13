@@ -61,6 +61,12 @@ def self_intro(w: World) -> list[dict]:
         out.append({"kind": "intro", "text": "你會的本事：" + "、".join(SKILLS[s]["name"] for s in p["skills"]) + "。"})
     if p.get("talent_text"):
         out.append({"kind": "intro", "text": f"你心裡清楚自己的來歷：{p['talent_text']}"})
+        from .talents import unrecognized_claims
+
+        loose = unrecognized_claims(p)
+        if loose:
+            out.append({"kind": "intro", "text": "「" + "」「".join(loose) + "」——這只是你的來歷，"
+                        "在這個鎮上不會帶來什麼特別的本事。"})
     return out
 
 

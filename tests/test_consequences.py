@@ -35,6 +35,14 @@ def stage_theft(w, victim=None, thief=None, amount=12):
     return victim, thief, tid, rid
 
 
+def next_dawn(w):
+    """過到下一天的清晨。夜裡找上玩家的事（例如有人打起來）不在這些測試的範圍，略過，免得停在半夜。"""
+    day = w.day
+    while w.day == day:
+        w.pending = None
+        sim.advance_to_next_dawn(w)
+
+
 def broke(w, nid):
     """這個人手頭空空、也沒有進帳（測試欠債到期還不出來）。"""
     n = w.npcs[nid]
@@ -102,7 +110,7 @@ class AccusationTests(unittest.TestCase):
         before_i, before_g = w.opinion(a, "player"), w.opinion(self.thief, "player")
         accuse.accuse(w, "zhao", self.rid, a)
         accuse.accuse(w, "zhao", self.rid, self.thief)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         for who in (a, self.thief):
             self.assertTrue(any(w.facts[f]["type"] == "accusation" and w.facts[f]["roles"].get("accused") == who
                                 for f in w.npcs[who]["knows"]), f"{who} was never questioned")
@@ -126,7 +134,7 @@ class AccusationTests(unittest.TestCase):
         self.assertEqual([f["roles"]["accused"] for f in up], [self.thief])
         self.assertEqual([f["roles"]["accused"] for f in bad], [wrong])
         self.assertGreater(w.opinion(self.victim, "player"), v0, "the victim thanks whoever named the thief")
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         for f in up + bad:
             self.assertIn(f["id"], w.player["knows"], "the town talks about it, the player hears it too")
         friends = [n for n in w.npcs if n not in (wrong, self.victim, "zhao") and w.npcs[n]["status"] == "normal"
@@ -142,7 +150,7 @@ class AccusationTests(unittest.TestCase):
         close_case(w, self.tid, a)
         self.assertFalse(any(f["type"] in ("case_solved", "false_accusation", "accusation_upheld") for f in w.facts.values()))
         self.assertLessEqual(w.opinion(a, "player"), before - 40, "the jailed innocent knows who pointed at them")
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         self.assertFalse(w.player.get("mind", {}).get("verdicts"), "nothing settles the question for the player")
 
     def test_acceptance_two_wrong_accusations(self):
@@ -155,7 +163,7 @@ class AccusationTests(unittest.TestCase):
         n_facts = w.fact_seq
         accuse.accuse(w, "zhao", self.rid, a)
         self.assertEqual(w.fact_seq, n_facts, "repeated accusation refused")
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         worse = [x for x in (a, b) if T.attitude_band(w.opinion(x, "player")) < bands[x]]
         self.assertTrue(worse, "at least one of the wrongly accused turned visibly colder")
         said = []
@@ -195,7 +203,7 @@ class PryingTests(unittest.TestCase):
         people = free_people(w)
         self.ask_round(people[:1], people[1:3])
         self.assertEqual(prying.heat(w)["by"][people[0]], 2)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         self.assertEqual(prying.heat(w)["total"], 0)
 
     def test_acceptance_asking_everyone_about_everyone(self):
@@ -210,7 +218,7 @@ class PryingTests(unittest.TestCase):
         pry = [f for f in w.facts.values() if f["type"] == "prying"]
         self.assertTrue(pry)
         self.assertLessEqual(len(pry), prying.SPREAD_PER_DAY)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         news = [b["text"] for b in w.feed if b["kind"] == "news"]
         subject = pry[0]["roles"]["about"]
         self.assertIn(pry[0]["id"], w.npcs[subject]["knows"], "the person you asked about hears of it")
@@ -255,7 +263,7 @@ class PromiseTests(unittest.TestCase):
         w = self.w
         pr = self.promise("visit")
         before = w.opinion(self.nid, "player")
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         talk_to(w, self.nid)
         self.assertEqual(pr["status"], "kept")
         self.assertGreaterEqual(w.opinion(self.nid, "player"), before + promises.KEPT_GAIN)
@@ -276,8 +284,8 @@ class PromiseTests(unittest.TestCase):
         pr = self.promise("visit")
         before = w.opinion(self.nid, "player")
         band = T.attitude_band(before)
-        sim.advance_to_next_dawn(w)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
+        next_dawn(w)
         self.assertEqual(pr["status"], "broken")
         self.assertLessEqual(w.opinion(self.nid, "player"), before - promises.BROKEN_COST)
         self.assertLessEqual(T.attitude_band(w.opinion(self.nid, "player")), band)
@@ -293,9 +301,13 @@ class PromiseTests(unittest.TestCase):
         w.player["money"] = 100
         talk_to(w, self.nid)
         dialogue.do_talk(w, "lend:30")
-        for _ in range(9):
-            broke(w, self.nid)
-            sim.advance_to_next_dawn(w)
+        # 白天也可能有人接濟、撿到錢；每天算債之前都把這個人的錢清空，才是真的還不出來
+        from unittest import mock
+        loans = sim.loans_daily
+        with mock.patch.object(sim, "loans_daily", lambda w_: (broke(w_, self.nid), loans(w_))):
+            for _ in range(9):
+                broke(w, self.nid)
+                next_dawn(w)
         broken = [f for f in w.player["knows"] if w.facts[f]["type"] == "promise_broken"
                   and w.facts[f]["roles"]["promiser"] == self.nid]
         self.assertEqual(len(broken), 1)
@@ -306,7 +318,7 @@ class PromiseTests(unittest.TestCase):
         lid = w.add_loan(a, b, 10, 2, 0, fact_id=w.add_fact("loan", {"lender": a, "borrower": b}, known_by=[a, b]))
         for _ in range(4):
             broke(w, b)
-            sim.advance_to_next_dawn(w)
+            next_dawn(w)
         fid = w.loans[lid].get("broken_fact")
         self.assertTrue(fid)
         self.assertIn(fid, w.npcs[a]["knows"])
@@ -345,14 +357,14 @@ class VerdictTests(unittest.TestCase):
         fid = self.hear_rumor(self.scapegoat)
         close_case(w, self.tid, self.thief)
         self.assertNotIn("verdict", self.entry_for(fid), "the case closed, but the player has not heard yet")
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         self.assertEqual(self.entry_for(fid)["verdict"], "overturned")
 
     def test_confirmed_when_the_teller_was_right(self):
         w = self.w
         fid = self.hear_rumor(self.thief)
         close_case(w, self.tid, self.thief)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         self.assertEqual(self.entry_for(fid)["verdict"], "confirmed")
         self.assertEqual(verdicts.source_record(w, self.teller), f"{w.name(self.teller)}說過的事，後來證實1件、推翻0件")
 
@@ -373,7 +385,7 @@ class VerdictTests(unittest.TestCase):
             if mark:
                 view.mark_journal(w, self.entry_for(fid)["key"], mark=mark)
             close_case(w, self.tid, self.thief)
-            sim.advance_to_next_dawn(w)
+            next_dawn(w)
             v = {k: dict(x) for k, x in w.player["mind"]["verdicts"].items()}
             recall = [b["text"] for b in w.feed if b["kind"] == "recall"]
             results.append((v, recall))
@@ -390,7 +402,7 @@ class VerdictTests(unittest.TestCase):
         accuse.accuse(w, "zhao", self.rid, self.scapegoat)
         close_case(w, self.tid, self.thief)
         w.feed = []
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         e = self.entry_for(fid)
         self.assertEqual(e["verdict"], "overturned")
         self.assertIn(w.name(self.thief), e["verdict_note"])
@@ -410,7 +422,7 @@ class SafetyTests(unittest.TestCase):
         for a in free_people(w, (victim, thief))[:3]:
             accuse.accuse(w, "zhao", rid, a)
         close_case(w, tid, thief)
-        sim.advance_to_next_dawn(w)
+        next_dawn(w)
         out = view.build(w, w.feed)
         for path, k, _ in walk(out):
             if k in ("status", "money"):     # 人物頁的狀態詞、自己的錢：既有規則（test_view_hiding）另外檢查
@@ -429,8 +441,8 @@ class SafetyTests(unittest.TestCase):
         dialogue.do_talk(w, "promise:visit")
         w2 = World.from_dict(w.to_dict())
         self.assertEqual(w2.state_hash(), w.state_hash())
-        sim.advance_to_next_dawn(w)
-        sim.advance_to_next_dawn(w2)
+        next_dawn(w)
+        next_dawn(w2)
         self.assertEqual(w2.state_hash(), w.state_hash())
 
 
