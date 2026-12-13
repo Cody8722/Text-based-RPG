@@ -8,7 +8,7 @@ LLM 完全不參與這一層。
 
 from __future__ import annotations
 
-from . import mind, sim, stance, views
+from . import care, mind, sim, stance, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
 
@@ -17,10 +17,10 @@ ACT_CHANCE = 0.33
 
 def maybe_act(w, nid):
     n = w.npcs[nid]
-    chance = ACT_CHANCE + n["stress"] / 400
+    chance = ACT_CHANCE + n["stress"] / 400 + care.act_boost(w, n)    # 家人病危時更常出門張羅（care.py）
     if w.rng.random() >= chance:
         return
-    choice = w.pick_weighted([(b, fn_w(w, n)) for b, (fn_w, _) in BEHAVIORS.items()])
+    choice = w.pick_weighted([(b, fn_w(w, n) * care.distract_scale(w, n, b)) for b, (fn_w, _) in BEHAVIORS.items()])
     if choice:
         BEHAVIORS[choice][1](w, n)
 
@@ -378,11 +378,15 @@ def refused(w, lender: str, n: dict, causes):
 # ---------------- 買藥／看大夫 ----------------
 def w_medicine(w, n):
     nd = next((x for x in n.get("needs", []) if x["type"] == "medicine"), None)
-    if not nd or n["money"] < nd["amount"] or not w.free("bai") or w.period in NIGHT_PERIODS:
+    if not nd or not w.free("bai") or w.period in NIGHT_PERIODS:
         return 0
-    if nd["for"] != n["id"] and w.medicine_stock <= 0:
+    if nd["for"] == n["id"]:
+        return 14 if n["money"] >= nd["amount"] else 0
+    if w.medicine_stock <= 0:
         return 0
-    return 14
+    # 替家人買藥：越危急越急；錢不夠一帖也可能去求大夫賒帳或減價（care.py）
+    base = care.medicine_weight(w, n, 14)
+    return base if n["money"] >= nd["amount"] else base * care.ASK_DOCTOR_W
 
 
 def r_medicine(w, n):
@@ -396,11 +400,31 @@ def r_medicine(w, n):
         if n["condition"] == "ill":
             n["medicine_days"] += 2
     else:
-        w.transfer(n["id"], "bai", sim.MEDICINE_PRICE)
+        price = sim.MEDICINE_PRICE
+        terms = None
+        if n["money"] < price:
+            terms = care.doctor_terms(w, n["id"], patient)
+            if not terms:
+                w.stress(n["id"], 6)
+                w.bump("medicine_turned_away")
+                return                      # 大夫不肯通融：需要還在，改天再想辦法
+        pay = min(price, n["money"])
+        w.transfer(n["id"], "bai", pay)
         w.medicine_stock -= 1
         w.npcs[patient]["medicine_days"] += 3
+        data = {"terms": terms} if terms else {}
         fid = w.add_fact("medicine", {"giver": n["id"], "receiver": patient}, place="pharmacy", secrecy="private",
-                         importance=2, known_by=[n["id"], patient, "bai"], causes=[n.get("need_fact", {}).get("need:medicine")])
+                         importance=2, data=data, known_by=[n["id"], patient, "bai"],
+                         causes=[n.get("need_fact", {}).get("need:medicine")])
+        if terms == "credit" and price - pay > 0:
+            owed = price - pay
+            lf = w.add_fact("loan", {"lender": "bai", "borrower": n["id"]}, place="pharmacy",
+                            data={"amount": owed, "due": w.day + 10}, secrecy="private", importance=2, causes=[fid],
+                            known_by=[n["id"], "bai"])
+            w.add_loan("bai", n["id"], owed, 10, 0, cause=fid, fact_id=lf)
+        if terms:
+            w.bump(f"medicine_{terms}")
+            w.adjust_opinion(n["id"], "bai", 10)
         sim.emit(w, fid, "pharmacy")
     n["needs"] = [x for x in n["needs"] if x is not nd]
     w.stress(n["id"], -10)

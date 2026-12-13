@@ -124,8 +124,9 @@ class WorkIsTiringTests(unittest.TestCase):
 
 class HealerTests(unittest.TestCase):
     def sick_patient(self, w, loc="market"):
+        # 臥病在床的人本來就一直可以施治，不適合拿來測「好了就不能收診金」
         nid = next(n for n in w.npcs if w.npcs[n]["status"] == "normal" and w.npcs[n]["money"] >= 40
-                   and n != w.properties["pharmacy"]["owner"])
+                   and n != w.properties["pharmacy"]["owner"] and not w.npcs[n].get("bedridden"))
         n = w.npcs[nid]
         n["condition"] = "ill"
         n["health"] = 55
