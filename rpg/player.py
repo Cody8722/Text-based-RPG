@@ -79,6 +79,9 @@ def deed(w: World, fid: str):
     w.player["deeds"].append(fid)
     if fid not in w.player["knows"]:
         w.player["knows"][fid] = {"day": w.day, "src": "self"}
+    from . import promises
+
+    promises.on_deed(w, fid)
 
 
 # ---------------- 可做的事 ----------------
@@ -94,7 +97,7 @@ FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"]}
-TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
+TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 
 
 def action_ticks(aid: str):
@@ -348,9 +351,10 @@ def spread_town_news(w: World):
 
     玩家這邊以「故事」為單位：同一個人一天裡出了三件事，清晨只聽到一段街談；
     一早最多聽兩段，其餘的默默記進見聞錄。"""
-    from . import reactions
+    from . import reactions, verdicts
 
     items = w.flags.get("_town_news", [])
+    learned = []
     keep = []
     heard: dict[str, int] = {}
     for fid in items:
@@ -367,12 +371,15 @@ def spread_town_news(w: World):
                 if key not in heard:
                     heard[key] = len(speech.story_facts(w, "player", key))
                 w.player["knows"][fid] = {"day": w.day, "src": "town"}
+                learned.append(fid)
         else:
             keep.append(fid)
     w.flags["_town_news"] = keep
     stories = [(k, speech.story_facts(w, "player", k), before) for k, before in heard.items()]
     for line in speech.dawn_digest(w, stories):
         sim.beat(w, "news", line)
+    for fid in learned:       # 先聽到消息，再回頭想起先前的說法（見聞錄的已證實／已推翻）
+        verdicts.on_player_learn(w, fid)
 
 
 def check_release(w: World):

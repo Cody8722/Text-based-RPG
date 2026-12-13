@@ -188,6 +188,10 @@ def day_start(w: World):
     health_daily(w)
     update_needs(w)
     discover_thefts(w)
+    from . import accuse, promises
+
+    accuse.daily(w)
+    promises.daily(w)
     investigate(w)
     trader(w)
     mischief(w)
@@ -810,6 +814,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
                 w.adjust_opinion(suspect, "zhao", -40)
     case["status"] = "closed"
     case["arrested"] = suspect
+    from . import accuse
+
+    accuse.on_arrest(w, case, suspect, fid)
 
 
 # ---------------- 行商 ----------------

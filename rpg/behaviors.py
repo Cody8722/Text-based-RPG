@@ -59,7 +59,7 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
         if f["type"] == "need" and f["roles"].get("who") == teller:
             continue  # 自己的難處不會拿來閒聊，要問才說
         culprit = w.culprit_of(f)
-        if culprit == teller or f["roles"].get("borrower") == teller or f["roles"].get("lover") == teller:
+        if culprit == teller or teller in (f["roles"].get("borrower"), f["roles"].get("lover"), f["roles"].get("promiser")):
             continue
         if listener in f["roles"].values() and f["type"] not in ("help_money", "debt_paid_by"):
             continue

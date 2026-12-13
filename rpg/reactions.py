@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 HARM_TYPES = {"theft", "caught_stealing", "debt_beating", "fight", "accusation", "death"}
+# 玩家說出口的話與承諾的後果：各自的模組處理（accuse.py、prying.py、promises.py）
+CONSEQUENCE_TYPES = {"denial", "wild_accusations", "accusation_upheld", "false_accusation", "case_solved",
+                     "prying", "promise", "promise_kept", "promise_broken"}
 
 
 def _victim_of(f):
@@ -72,10 +75,23 @@ def on_learn(w, who: str, fid: str, src: str):
     f = w.facts[fid]
     t, r = f["type"], f["roles"]
     if who == "player":
+        from . import verdicts
+
+        verdicts.on_player_learn(w, fid)
         return
     n = w.npcs[who]
     if t == "act":
         return on_learn_act(w, who, fid, src)
+    if t in CONSEQUENCE_TYPES or (t == "accusation" and r.get("accuser") == "player"):
+        from . import accuse, promises, prying
+
+        if accuse.react(w, who, fid) or prying.react(w, who, fid) or promises.react(w, who, fid):
+            if t != "accusation":
+                return
+            # 玩家的指認：當事人與在乎他的人已經反應完；捕頭照樣把它掛到案子上
+            if who == "zhao":
+                _attach_case(w, who, f, fid)
+            return
 
     culprit = w.culprit_of(f)
     victim = _victim_of(f)
@@ -158,7 +174,15 @@ def on_learn(w, who: str, fid: str, src: str):
             n["to_report"].append(fid)
 
     # 捕頭聽到跟犯罪有關的事，掛到案件上（案件只看他「知道」什麼）
-    if who == "zhao" and t in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight", "accusation", "clue"):
+    if who == "zhao":
+        _attach_case(w, who, f, fid)
+
+
+def _attach_case(w, who, f, fid):
+    victim = _victim_of(f)
+    if f["type"] == "accusation":
+        victim = f["roles"].get("victim")
+    if f["type"] in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight", "accusation", "clue"):
         root = w.root_fact(fid)
         crime_id = f["data"].get("crime") or root["id"]
         if crime_id in w.facts:

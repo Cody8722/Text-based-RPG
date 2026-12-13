@@ -121,9 +121,15 @@ class TalkFeelsLikePeopleTests(unittest.TestCase):
 
         from support import random_play
 
-        random_play(w, 120, random.Random(3))
-        w.pending = None
-        nid = next((i for i in w.present_npcs(w.player["location"]) if not player_mod.asleep(w, i)), None)
+        rng = random.Random(3)
+        random_play(w, 120, rng)
+        nid = None
+        for _ in range(20):     # 玩到身邊有醒著的人為止（亂數路徑會因規則改動而不同）
+            w.pending = None
+            nid = next((i for i in w.present_npcs(w.player["location"]) if not player_mod.asleep(w, i)), None)
+            if nid is not None:
+                break
+            random_play(w, 5, rng)
         if nid is None:
             self.skipTest("nobody awake here in this seed")
         acts = dialogue.talk_actions(w, nid)

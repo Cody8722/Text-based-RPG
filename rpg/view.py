@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import player as player_mod
-from . import mind, rapport, speech
+from . import mind, promises, rapport, speech, verdicts
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -74,6 +74,9 @@ def journal(w, limit: int = 400) -> list[dict]:
             else T.fact_text(w, latest),
             "source": src_label(w, info["src"]),
             **({"doubt": True} if any(w.player["knows"].get(f["id"], {}).get("doubt") for f in facts) else {}),
+            # 已證實／已推翻：只來自玩家自己得知真相的途徑（verdicts.py），不讀事實的真假
+            **verdicts.entry_verdict(w, facts),
+            **({"source_record": rec} if (rec := verdicts.source_record(w, info["src"])) else {}),
             "people": people,
             "pin": bool(mk.get("pin")),
             "mark": mk.get("mark"),
@@ -228,6 +231,7 @@ def player_panel(w) -> dict:
         "medicine": p["inventory"].get("medicine", 0),
         "debts": debts,
         "owed": owed,
+        "promises": promises.shown(w),
         "jailed": player_mod.jailed(w),
     }
 
