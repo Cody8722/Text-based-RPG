@@ -158,6 +158,7 @@ class HealerTests(unittest.TestCase):
         nid = self.sick_patient(w)
         w.npcs[nid]["condition"] = "healthy"
         w.npcs[nid]["health"] = 100
+        w.npcs[nid]["symptom_until"] = -1       # 世界歷史裡可能剛好有點小毛病
         self.assertNotIn(f"cure:{nid}", ids(w))
 
     def test_people_without_medicine_cannot_treat(self):
@@ -221,9 +222,10 @@ class HungerTests(unittest.TestCase):
         w.player["money"] = 10
         w.player["health"] = 60
         self.assertIn("eat", ids(w))
+        price = market.meal_price(w)            # 鎮上行情（衝擊）會讓飯錢浮動
         player_mod.perform(w, "eat")
         self.assertEqual(w.player["hungry_days"], 0)
-        self.assertEqual(w.player["money"], 10 - player_mod.DAILY_COST)
+        self.assertEqual(w.player["money"], 10 - price)
         self.assertGreater(w.player["health"], 60)
         self.assertNotIn("eat", ids(w), "not offered when not hungry")
         # 吃飽了，睡覺照常恢復
@@ -231,7 +233,7 @@ class HungerTests(unittest.TestCase):
         w.player["money"] = 0
         w.player["health"] = 60
         w.player["hungry_days"] = 0
-        w.player["money"] = player_mod.DAILY_COST
+        w.player["money"] = market.daily_cost(w) + 10      # 夠吃一天（飯錢會隨行情浮動）
         player_mod.perform(w, "sleep_temple")
         self.assertEqual(w.player["hungry_days"], 0)
         self.assertGreater(w.player["health"], 60)

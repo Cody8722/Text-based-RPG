@@ -13,25 +13,31 @@
    去鄰鎮找藥、便宜的土方等等需要出遠門或新的貨源，牽動經濟與行程，先不做。
 
 只讀這個人自己知道的事：家人病得多重（同住、看得到）、自己手上有多少錢、自己欠誰的錢。大夫的決定讀大夫自己的性子與交情。
+
+強度刻意調得溫和（2026-12 作者決定）：四項全開到底時 200 局零死亡，等於繞一圈做出保底；現在約 4～5% 的局病人仍會走。
 """
 
 from __future__ import annotations
 
 URGENT_FROM = 75          # 家人的身子低於這個值、又快斷藥，就算「急著買藥」（跟 sim.update_needs 的門檻一致）
-ACT_BOOST = 0.30          # 最危急時，每個時辰多出來的行動機率
-MEDICINE_URGENT_W = 3.0   # 最危急時，買藥權重放大到 1＋3＝4 倍
+ACT_BOOST = 0.05          # 最危急時，每個時辰多出來的行動機率（調弱前 0.30：200 局零死亡，等於變相保底）
+MEDICINE_URGENT_W = 0.5   # 最危急時，買藥權重放大到 1＋0.5＝1.5 倍
 DISTRACT = ("gossip", "speculate", "drink", "gamble", "idle")
-DISTRACT_CUT = 0.75       # 最危急時，上面這些事的權重剩四分之一
-REPAY_CUT = 0.85          # 最危急、還了債就買不起藥時，到期還錢的機率剩一成五（仍夾在 3% 以上）
+DISTRACT_CUT = 0.25       # 最危急時，上面這些事的權重剩四分之三
+REPAY_CUT = 0.25          # 最危急、還了債就買不起藥時，到期還錢的機率剩四分之三
 ASK_DOCTOR_W = 0.6        # 錢不夠一帖、只能去求大夫時，買藥權重打六折（不知道大夫肯不肯）
 
 DOCTOR = "bai"
+DOCTOR_BASE = -40        # 大夫肯不肯通融：基礎＋心軟×DOCTOR_KIND_W－貪財×DOCTOR_GREED_W＋交情＋病情
+DOCTOR_KIND_W = 6
+DOCTOR_GREED_W = 4
 DOCTOR_OWED_PENALTY = 40  # 還欠著大夫的錢，再開口就難
 DISCOUNT_BASE = 20        # 大夫成全時，減價（差額不收）而不是記帳的機率基礎
 
 HOARD_MIN_STOCK = 3       # 藥櫃至少還有這麼多帖，才會有人多買一帖放家裡（不把最後幾帖買光）
 HOARD_SPARE = 20          # 買了這帖之後手上至少還剩這麼多
-HOARD_BASE = 8            # 每天擲一次：8＋心軟×2（%）
+HOARD_BASE = 1            # 每天擲一次：HOARD_BASE＋心軟×HOARD_KIND_W（%）
+HOARD_KIND_W = 0.5
 USE_RESERVE_PCT = 90      # 病人斷藥時把家裡那帖拿出來
 
 
@@ -84,7 +90,8 @@ def doctor_chance(w, buyer: str, patient: str) -> float:
     d = w.npcs[DOCTOR]
     t = d["traits"]
     hp = w.npcs[patient]["health"]
-    pct = (t["kind"] * 6 - t["greed"] * 4 + w.opinion(DOCTOR, buyer) / 3 + w.opinion(DOCTOR, patient) / 4
+    pct = (DOCTOR_BASE + t["kind"] * DOCTOR_KIND_W - t["greed"] * DOCTOR_GREED_W
+           + w.opinion(DOCTOR, buyer) / 3 + w.opinion(DOCTOR, patient) / 4
            + max(0, URGENT_FROM - hp) / 3)
     if owes_doctor(w, buyer):
         pct -= DOCTOR_OWED_PENALTY
@@ -124,7 +131,7 @@ def daily(w):
                 continue
             if (n.get("med_reserve", 0) < 1 and w.medicine_stock >= HOARD_MIN_STOCK and w.free(DOCTOR)
                     and n["money"] >= sim.MEDICINE_PRICE + HOARD_SPARE
-                    and w.roll(HOARD_BASE + n["traits"]["kind"] * 2)):
+                    and w.roll(HOARD_BASE + n["traits"]["kind"] * HOARD_KIND_W)):
                 w.transfer(nid, DOCTOR, sim.MEDICINE_PRICE)
                 w.medicine_stock -= 1
                 n["med_reserve"] = n.get("med_reserve", 0) + 1

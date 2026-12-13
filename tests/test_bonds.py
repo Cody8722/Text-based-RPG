@@ -141,6 +141,8 @@ class LevelTests(unittest.TestCase):
                 ids = [a["id"] for a in player_mod.available_actions(w)]
                 beats += player_mod.perform(w, "pend:accept" if "pend:accept" in ids else next(
                     (x for x in PREFER if x in ids), ids[0]))
+            if w.player.get("talking_to") and "end_talk" in {x["id"] for x in player_mod.available_actions(w)}:
+                beats += player_mod.perform(w, "end_talk")   # 處理分岔時可能又被拉著說話
             visit()
             beats += player_mod.perform(w, "wait")   # 在對方身邊待一會兒
             resolve(w, seen)

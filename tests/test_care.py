@@ -50,10 +50,10 @@ class UrgencyTests(unittest.TestCase):
         w.npcs[pid]["health"] = 10
         n["money"] = 35
         for b in ("drink", "gamble", "gossip", "idle"):
-            self.assertLess(care.distract_scale(w, n, b), 0.5, b)
+            self.assertLess(care.distract_scale(w, n, b), 1.0, b)
         self.assertEqual(care.distract_scale(w, n, "medicine"), 1.0)
         self.assertEqual(care.distract_scale(w, n, "work"), 1.0)
-        self.assertLess(care.repay_scale(w, n, 30), 0.5, "paying would leave nothing for medicine")
+        self.assertLess(care.repay_scale(w, n, 30), 1.0, "paying would leave nothing for medicine")
         n["money"] = 100
         self.assertEqual(care.repay_scale(w, n, 30), 1.0, "enough for both: repay as usual")
 
