@@ -18,10 +18,13 @@ import random
 
 from .content.npcs import FAMILY, NPCS, RELATIONS, TENANTS
 
-TICKS_PER_PERIOD = 2           # 一個時辰 = 2 刻
+TICKS_PER_PERIOD = 6           # 一個時辰 = 6 格（一格約一刻多）。玩家的動作依實際長短花 1～6 格；NPC 仍是每個時辰動一次
 PERIODS_PER_DAY = 6
 TICKS_PER_DAY = TICKS_PER_PERIOD * PERIODS_PER_DAY
-SAVE_VERSION = 1
+# 每個動作花幾格時間（一個時辰 TICKS_PER_PERIOD 格）。按鈕上會標出來，玩家才能規劃一天。
+COST = {"move": 2, "look": 1, "wait": 3, "talk": 1, "work": 6, "train": 6, "gamble": 2, "drink": 3, "notices": 1, "steal": 1,
+        "act": 1, "act_long": 3}
+SAVE_VERSION = 2               # 2：一個時辰從 2 格改成 6 格（舊存檔讀取時換算，見 migrate）
 
 OPINION_MIN, OPINION_MAX = -100, 100
 HEALTH_MAX = 100
@@ -293,6 +296,22 @@ class World:
         st = self.rng.getstate()
         d["rng_state"] = [st[0], list(st[1]), st[2]]
         d["version"] = SAVE_VERSION
+        return d
+
+    @staticmethod
+    def migrate(d: dict) -> dict:
+        """把舊版存檔換算成現在的格式。目前只有一次：版本 1 的一個時辰是 2 格，現在是 6 格。"""
+        if d.get("version") == 1:
+            k = TICKS_PER_PERIOD // 2
+            d["clock"] = d["clock"] * k
+            p = d["player"]
+            for v in p.get("visits", {}).values():
+                v[0] = v[0] * k
+            p["watched"] = {loc: c * k for loc, c in p.get("watched", {}).items()}
+            for n in d["npcs"].values():
+                if n.get("drunk_until", -1) >= 0:
+                    n["drunk_until"] = n["drunk_until"] * k
+            d["version"] = SAVE_VERSION
         return d
 
     @classmethod

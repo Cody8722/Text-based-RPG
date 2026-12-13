@@ -444,18 +444,20 @@ def stance(w, nid, facts: list[dict]) -> str:
     return pick(w, nid, pool, optional=True) or ""
 
 
-UPDATE_INTRO = ["那件事又有後續了——", "你應該也聽說了一些吧？", "還記得那件事嗎？", "那件事啊，後來又鬧大了——"]
+UPDATE_INTRO = ["那件事又有後續了——", "你應該也聽說了一些吧？", "那件事啊，後來又鬧大了——"]
+# 只有說話的人自己先前跟你講過這件事，才會這樣開頭（對剛進鎮、或從別處聽來的人說這句很怪）
+RECALL_INTRO = ["還記得我跟你說過的那件事嗎？", "上回跟你提的那件事——"]
 FIRST_INTRO = ["跟你說件事，", "你聽說了沒？", "說到這個——"]
 
 
-def retell(w, nid, facts: list[dict], known_before: int = 0, intro: bool = False) -> str:
+def retell(w, nid, facts: list[dict], known_before: int = 0, intro: bool = False, told_before: bool = False) -> str:
     """nid 把一個故事講給玩家聽。known_before：玩家原本已經知道這個故事的幾件事。"""
     key = story_key(facts[-1])
     subj = story_subject(key)
     body = story_text(w, facts, speaker=nid, owner=nid)
     head = ""
     if known_before and subj and subj not in (nid,):
-        head = pick(w, nid, UPDATE_INTRO)
+        head = pick(w, nid, RECALL_INTRO if told_before else UPDATE_INTRO)
     elif intro:
         head = pick(w, nid, FIRST_INTRO, optional=True) or ""
     tail = ""
