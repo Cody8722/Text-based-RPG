@@ -187,6 +187,15 @@ class Game:
             self.save()
             return self.response(beats)
 
+    def mark_journal(self, key, pin=None, mark="keep") -> dict:
+        """見聞錄上的記號：只寫進玩家腦中，不花時間、不推進世界、不說書。"""
+        with self.lock:
+            if self.world is None:
+                raise player_mod.ActionError("還沒開始遊戲")
+            view.mark_journal(self.world, key, pin, mark)
+            self.save()
+            return {"journal": view.journal(self.world)}
+
     def current(self) -> dict:
         with self.lock:
             if self.world is None:

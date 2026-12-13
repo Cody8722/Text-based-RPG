@@ -55,6 +55,7 @@ class UiEndToEndTests(unittest.TestCase):
             out = self._run(url, False)
             self.assertGreater(out["turns"], 5)
             self.assertEqual(out["drawer"], 1, "mobile drawer opens")
+            self.assertGreater(out["beyondNine"], 9, "a key past 9 was pressed and acted")
         finally:
             httpd.shutdown()
             httpd.server_close()

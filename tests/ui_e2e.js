@@ -34,6 +34,32 @@ const { chromium } = require("playwright");
   }
   const turns0 = await page.locator(".turn").count();
 
+  // 快捷鍵：每個能按的動作都有一個鍵（1–9、0、再來是字母），超過九個也選得到
+  const KEYS = "1234567890abcdefghijklmnopqrstuvwxyz".split("");
+  let beyondNine = 0;
+  const checkKeys = async () => {
+    const info = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll("#actions button.act:not([disabled])")];
+      return { n: btns.length, keys: btns.map((b) => b.dataset.key || null) };
+    });
+    const keys = info.keys.filter(Boolean);
+    if (keys.length !== Math.min(info.n, KEYS.length)) await fail(`only ${keys.length} of ${info.n} actions have a key`);
+    if (new Set(keys).size !== keys.length) await fail("two actions share a key");
+    if (!keys.every((k) => KEYS.includes(k))) await fail(`odd key label ${keys}`);
+    return keys;
+  };
+  const pressBeyondNine = async () => {
+    const keys = await checkKeys();
+    if (keys.length < 10 || beyondNine) return;
+    const k = keys[keys.length - 1];   // 最後一個鍵（一定不是 1–9）
+    const before = await page.locator(".turn").count();
+    await page.keyboard.press(k);
+    await page.waitForFunction((n) => document.querySelectorAll(".turn").length > n, before, { timeout: 5000 }).catch(() => {});
+    if ((await page.locator(".turn").count()) <= before) await fail(`key ${k} did nothing`);
+    beyondNine = keys.length;
+  };
+  await pressBeyondNine();
+
   const click = async (selector) => {
     const btn = page.locator(selector).first();
     if (!(await btn.count())) return false;
@@ -50,6 +76,7 @@ const { chromium } = require("playwright");
     // 世界不等人：途中可能撞見要你當場決定的事（介入），先回應它
     await click('.group:has(.group-title:has-text("此刻")) button');
     if (await click("#actions .person-btn")) {
+      await pressBeyondNine();
       await click('#actions button:has-text("寒暄")');
       await click('#actions button:has-text("最近鎮上")');
       await click('#actions button:has-text("結束談話")');
@@ -91,11 +118,61 @@ const { chromium } = require("playwright");
   for (const bad of ["opinion", "traits", "truth", "undefined", "NaN", "[object Object]"]) {
     if (html.includes(bad)) await fail(`page shows internal token: ${bad}`);
   }
+  // 見聞錄：搜尋、釘選、玩家自己的記號；記號跟著存檔走
+  if (journal < 2) await fail(`journal too short to test (${journal})`);
+  await page.click("#tabs button[data-tab=journal]");
+  {
+    const first = (await page.locator("#tab-journal .jentry .jtext").first().innerText()).trim();
+    const term = first.slice(0, 4);
+    await page.fill("#tab-journal .jfilter", term);
+    const hits = await page.locator("#tab-journal .jentry .jtext").allInnerTexts();
+    if (!hits.length || !hits.every((t) => t.includes(term))) await fail(`search for ${term} gave ${hits.length} hits`);
+    await page.fill("#tab-journal .jfilter", "絕對不會出現的字ㄅㄆㄇ");
+    if (await page.locator("#tab-journal .jentry").count()) await fail("search for nonsense still shows entries");
+    if (!(await page.locator("#tab-journal .empty").count())) await fail("no empty-search hint");
+    await page.fill("#tab-journal .jfilter", "");
+    if ((await page.locator("#tab-journal .jentry").count()) !== journal) await fail("clearing the search does not bring entries back");
+  }
+  const turnsBeforeMarks = await page.locator(".turn").count();
+  await page.locator("#tab-journal .jentry .jpin").first().click();
+  await page.waitForSelector("#tab-journal .jpinned .jentry");
+  await page.locator("#tab-journal .jentry:not(.pinned) .j-doubt").first().click();
+  await page.waitForSelector("#tab-journal .jmark.m-doubt");
+  await page.click('#tab-journal .jchip[data-chip="doubt"]');
+  if ((await page.locator("#tab-journal .jentry").count()) !== 1) await fail("the 'doubt' filter does not narrow to the marked entry");
+  await page.click('#tab-journal .jchip[data-chip="pin"]');
+  if ((await page.locator("#tab-journal .jentry").count()) !== 1) await fail("the 'pinned' filter does not narrow to the pinned entry");
+  await page.click('#tab-journal .jchip[data-chip="all"]');
+  if ((await page.locator(".turn").count()) !== turnsBeforeMarks) await fail("marking advanced the story");
+  // 重新整理、繼續上次的旅程：記號還在
+  await page.reload();
+  await page.waitForSelector("#btn-continue:not([hidden])");
+  await page.click("#btn-continue");
+  await page.waitForSelector("#game:not([hidden])");
+  await page.click("#tabs button[data-tab=journal]");
+  if ((await page.locator("#tab-journal .jpinned .jentry").count()) !== 1) await fail("pin did not survive a reload");
+  if ((await page.locator("#tab-journal .jmark.m-doubt").count()) !== 1) await fail("mark did not survive a reload");
+  {
+    const html2 = await page.content();
+    for (const bad of ["opinion", "traits", "truth", "rumor", "undefined", "NaN", "[object Object]"]) {
+      if (html2.includes(bad)) await fail(`journal shows internal token: ${bad}`);
+    }
+  }
   if (errors.length) await fail("page errors");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  // 手機：動作列表不橫向溢出、不占掉半個畫面以上、按鈕是緊湊的一行
+  const mobile = await page.evaluate(() => {
+    const box = document.querySelector("#actions");
+    const hs = [...box.querySelectorAll("button.act")].filter((b) => b.offsetParent).map((b) => b.offsetHeight).sort((a, b) => a - b);
+    return { overflow: box.scrollWidth - box.clientWidth, height: box.clientHeight, median: hs[Math.floor(hs.length / 2)] || 0, n: hs.length };
+  });
+  if (mobile.overflow > 1) await fail(`actions overflow sideways on a phone (${mobile.overflow}px)`);
+  if (mobile.height > 844 * 0.45) await fail(`actions take ${mobile.height}px of an 844px phone screen`);
+  if (!mobile.n || mobile.median > 34) await fail(`action buttons are not compact on a phone (median ${mobile.median}px)`);
   await page.click("#drawer-btn");
   await page.waitForTimeout(300);
   const drawer = await page.locator("#side.open").count();
-  console.log(JSON.stringify({ ok: true, turns, journal, drawer }));
+  console.log(JSON.stringify({ ok: true, turns, journal, drawer, beyondNine, mobile }));
   await browser.close();
 })().catch((e) => { console.log(JSON.stringify({ ok: false, msg: String(e) })); process.exit(1); });

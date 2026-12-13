@@ -80,6 +80,37 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("青石鎮".encode(), body)
 
+    def test_journal_marks_over_http(self):
+        self.assertEqual(self.req("/api/journal", {"key": "f1", "pin": True})[0], 400, "no game yet")
+        _, bg = self.req("/api/backgrounds")
+        code, r = self.req("/api/new", {"background": bg["choices"][0]["key"]})
+        for i in range(25):
+            if r["view"]["journal"]:
+                break
+            acts = [a for a in r["view"]["actions"] if a.get("hint") != "info"]
+            _, r = self.req("/api/act", {"id": acts[(i * 5) % len(acts)]["id"]})
+        j = r["view"]["journal"]
+        self.assertTrue(j, "heard something after a while")
+        key, turn, day = j[0]["key"], r["view"]["turn"], r["view"]["day"]
+        code, out = self.req("/api/journal", {"key": key, "pin": True, "mark": "doubt"})
+        self.assertEqual(code, 200, out)
+        e = next(x for x in out["journal"] if x["key"] == key)
+        self.assertEqual((e["pin"], e["mark"]), (True, "doubt"))
+        code, out = self.req("/api/journal", {"key": key, "mark": None})
+        e = next(x for x in out["journal"] if x["key"] == key)
+        self.assertEqual((e["pin"], e["mark"]), (True, None), "only the named field changes")
+        _, v = self.req("/api/view")
+        self.assertEqual((v["view"]["turn"], v["view"]["day"]), (turn, day), "marking takes no time")
+        self.assertEqual(v["view"]["beats"], [])
+        for bad in ({"key": "f99999", "pin": True}, {"key": key, "mark": "true"}, {"key": key, "pin": "1"},
+                    {"key": {"$ne": 1}}, {"key": key, "mark": ["doubt"]}):
+            self.assertEqual(self.req("/api/journal", bad)[0], 400, bad)
+        # 記號跟著存檔走
+        g2 = Game(save_dir=self.dir, narrator=Narrator(mode="off"))
+        g2.resume()
+        e = next(x for x in g2.current()["view"]["journal"] if x["key"] == key)
+        self.assertTrue(e["pin"])
+
     def test_player_can_choose_a_seed_and_bad_seeds_are_rejected(self):
         _, bg = self.req("/api/backgrounds")
         key = bg["choices"][0]["key"]

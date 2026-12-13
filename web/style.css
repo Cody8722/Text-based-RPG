@@ -196,6 +196,27 @@ button.slot:hover { border-color: var(--accent); }
 .jentry { padding: 9px 0; border-bottom: 1px solid var(--line); font-family: var(--serif); line-height: 1.75; }
 .jentry .meta { font-family: var(--sans); font-size: 12px; color: var(--ink-faint); }
 .jentry.new { background: linear-gradient(90deg, var(--gold-soft), transparent); }
+.jentry .meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+.jentry .jtext { margin: 1px 0 0; }
+.jentry .jmark { padding: 0 6px; border-radius: 3px; background: var(--btn); color: var(--ink-soft); }
+.jentry .jmark.m-believe { background: var(--jade-soft); color: var(--jade); }
+.jentry .jmark.m-doubt { background: var(--accent-soft); color: var(--accent); }
+.jtools { display: flex; gap: 2px; margin-left: auto; font-family: var(--sans); }
+.jt { background: none; border: 1px solid transparent; border-radius: 3px; padding: 0 5px; font-size: 12px; line-height: 1.6; color: var(--ink-faint); opacity: .75; }
+.jentry:hover .jt, .jt:focus-visible, .jt.on { opacity: 1; }
+.jt:hover { border-color: var(--line); color: var(--ink-soft); }
+.jt.on { border-color: var(--line); background: var(--btn); color: var(--ink); }
+.jpin.on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
+.jchips { display: flex; flex-wrap: wrap; gap: 5px; margin: -2px 0 10px; }
+.jchip { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 2px 10px; font-size: 12px; color: var(--ink-soft); }
+.jchip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.jpinned { background: var(--gold-soft); margin: 0 -8px 6px; padding: 2px 8px 4px; border-radius: 4px; }
+.jpinned h3, .jlist > h3 { margin-top: 8px; }
+.jpinned .jentry:last-child { border-bottom: none; }
+.jgroup { border-left: 2px solid var(--line); padding-left: 10px; margin: 8px 0; }
+.jgroup-title { font-size: 12px; color: var(--ink-faint); letter-spacing: .05em; padding-top: 4px; }
+.jgroup .jentry:last-child { border-bottom: none; }
+.jmore { width: 100%; margin-top: 10px; padding: 7px; background: var(--btn); border: 1px solid var(--line); border-radius: 4px; color: var(--ink-soft); }
 .stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .stat span:first-child { color: var(--ink-faint); }
 .empty { color: var(--ink-faint); font-style: italic; font-family: var(--serif); }
@@ -212,4 +233,33 @@ button.slot:hover { border-color: var(--accent); }
   .me { margin-left: 0; }
   .title { font-size: 46px; }
   .beat { font-size: 16px; }
+}
+
+/* 手機：動作列表盡量少占高度——群組標題跟按鈕同一行、按鈕變小、收合的群組也橫著排 */
+@media (max-width: 600px) {
+  .topbar { gap: 4px 10px; padding: 6px 10px; font-size: 13px; }
+  .brand { display: none; }
+  .story { padding: 16px 14px 12px; }
+  .actions { max-height: 42vh; padding: 8px 10px 10px; }
+  .convo { flex-wrap: wrap; gap: 2px 8px; margin-bottom: 4px; }
+  .convo .who { font-size: 15px; }
+  .convo .att { font-size: 12px; }
+  .do-row, .say-row { margin: 0 0 6px; gap: 6px; }
+  .do-row input, .say-row input { padding: 6px 8px; font-size: 14px; }
+  .group { margin: 0 0 6px; }
+  div.group:not(.g-pending):not(.g-clarify) { display: flex; align-items: baseline; gap: 6px; }
+  div.group:not(.g-pending):not(.g-clarify) > .group-title { flex: none; width: 2.8em; margin: 0; letter-spacing: 0; line-height: 1.2; }
+  .group-title { font-size: 11px; margin-bottom: 3px; }
+  .btns { gap: 4px; flex: 1; min-width: 0; }
+  .act { padding: 4px 8px; font-size: 14px; line-height: 1.35; }
+  .act .k { font-size: 11px; margin-right: 4px; }
+  .act.pend { font-size: 15px; padding: 6px 10px; }
+  .person-btn { flex-direction: row; align-items: baseline; gap: 6px; }
+  .person-btn small { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.group > summary { margin-bottom: 3px; font-size: 11px; }
+  details.group .btns { flex-direction: row; align-items: flex-start; }
+}
+/* 觸控螢幕用不到快捷鍵 */
+@media (hover: none) and (pointer: coarse) {
+  .act .k { display: none; }
 }
