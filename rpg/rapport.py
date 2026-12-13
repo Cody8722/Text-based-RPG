@@ -44,42 +44,71 @@ def familiarity_word(p: dict, nid: str) -> str:
     return "才剛認識"
 
 
-def observe(w, nid: str, announce: bool = False):
-    """玩家親眼感覺到某人此刻對自己的態度。態度的分級變了就記下來；announce 時在故事裡寫一句（只寫看得到的變化）。"""
-    band = T.attitude_band(mind.shown_attitude(w, nid))
+def observe(w, nid: str, announce: bool = False, why: str | None = None):
+    """玩家親眼感覺到某人此刻對自己的態度。態度的分級變了就記下來；announce 時在故事裡寫一句（只寫看得到的變化）。
+
+    交情的層次（bonds.LEVELS）也在這裡記：用你記得的來往次數＋你感覺到的態度算，所以人物頁上的層次是「你的感覺」。
+    why：你剛才對這個人做了什麼（你自己知道的事）；層次變了就記成原因。不是你做的事讓它變的，原因就留空。"""
+    from . import bonds
+
+    shown_op = mind.shown_attitude(w, nid)
+    band = T.attitude_band(shown_op)
     imp = impressions(w.player)
     old = imp.get(nid)
+    a = acquaint(w.player).get(nid) or {"talks": 0, "days": 0}
+    lv = bonds.level_from(a["talks"], a["days"], shown_op)
     if old is None:
-        imp[nid] = {"band": band, "day": w.day, "change": None}
+        imp[nid] = {"band": band, "day": w.day, "change": None, "level": lv, "level_change": None}
         return
+    if old.get("level") is None:
+        old["level"] = lv
+    if lv != old["level"]:
+        up = lv > old["level"]
+        old["level_change"] = {"dir": "up" if up else "down", "day": w.day, "level": lv, "why": why}
+        old["level"] = lv
+        told = old.setdefault("told", [])
+        if announce and up and lv in bonds.UNLOCK_LINES and lv not in told:
+            told.append(lv)
+            sim.beat(w, "rapport", speech.pick(w, f"_unlock:{lv}", bonds.UNLOCK_LINES[lv]).format(n=w.name(nid)))
     if band == old["band"]:
         return
     warmer = band > old["band"]
-    imp[nid] = {"band": band, "day": w.day, "change": {"dir": "warmer" if warmer else "cooler", "day": w.day}}
+    old.update({"band": band, "day": w.day, "change": {"dir": "warmer" if warmer else "cooler", "day": w.day}})
     if announce:
         tpl = speech.pick(w, "_rapport", T.RAPPORT_SHIFT["warmer" if warmer else "cooler"])
         sim.beat(w, "rapport", tpl.format(n=w.name(nid)))
 
 
-def after_action(w, partners: set[str]):
+def after_action(w, partners: set[str], why: str | None = None):
     """一回合結束：跟你說過話的人，你感覺得到態度有沒有變（會寫出來）；在眼前的熟人，印象默默更新。"""
     p = w.player
     for nid in sorted(partners):
         if nid in w.npcs and nid in p["met"]:
-            observe(w, nid, announce=True)
+            observe(w, nid, announce=True, why=why)
     for nid in w.present_npcs(p["location"]):
         if nid in p["met"] and nid not in partners:
             observe(w, nid)
 
 
 def shown(w, nid: str) -> dict:
-    """人物頁用：你記得的熟識程度、你上次感覺到的態度、你察覺過的最近一次變化。"""
+    """人物頁用：你記得的熟識程度、你上次感覺到的態度、你察覺過的最近一次變化、交情的層次與它最近一次怎麼變的。"""
+    from . import bonds
+
     p = w.player
     imp = impressions(p).get(nid)
     band = imp["band"] if imp else T.attitude_band(0)
     ch = imp.get("change") if imp else None
+    lv = imp.get("level", 0) if imp else 0
+    lc = imp.get("level_change") if imp else None
+    level_change = None
+    if lc:
+        verb = "成了" if lc["dir"] == "up" else "退成了"
+        level_change = f"第{w.display_day(lc['day'])}日{verb}{bonds.level_name(lc['level'])}" + \
+            (f"（{lc['why']}）" if lc.get("why") else "（說不上來為什麼）")
     return {
         "familiarity": familiarity_word(p, nid),
         "attitude": T.ATTITUDE_BANDS[band][1],
         "change": (f"第{w.display_day(ch['day'])}日起，{T.RAPPORT_TREND[ch['dir']]}") if ch else None,
+        "level": bonds.level_name(lv),
+        "level_change": level_change,
     }

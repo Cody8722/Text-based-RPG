@@ -125,6 +125,9 @@ def period_tick(w: World):
         if w.npcs[nid]["status"] != "normal" or w.npcs[nid].get("bedridden"):
             continue
         behaviors.maybe_act(w, nid)
+    from . import bonds
+
+    bonds.period_hook(w)
     ambient(w)
 
 
@@ -205,6 +208,9 @@ def day_start(w: World):
             if v < -30 and o not in n["blame"] and w.rng.random() < 0.4:
                 n["opinions"][o] = v + 1
     player_mod.player_daily(w)
+    from . import bonds
+
+    bonds.day_start(w)
 
 
 def releases(w: World):
@@ -462,8 +468,15 @@ def collection_visit(w: World, loan_id: str):
         w.npcs[debtor]["garnished_by"] = ln["lender"]
         w.stress(debtor, 15)
         return
-    w.npcs[collector]["location"] = loc
     stage = ln["stage"]
+    if debtor != "player" and stage in (2, 3):
+        from . import bonds
+
+        # 熟人被上門討債：可能剛好鬧在你眼前（白盒機率，記在 _arc_log）
+        if not player_here(w, loc) and bonds.draw_here(w, (debtor,), "debt"):
+            loc = w.player["location"]
+        bonds.note_burst(w, (debtor,), "debt", loc)
+    w.npcs[collector]["location"] = loc
     cause = [ln.get("fact")]
     roles = {"collector": collector, "debtor": debtor, "lender": ln["lender"]}
     if debtor == "player":
@@ -752,6 +765,9 @@ def investigate(w: World):
         scores = reactions.suspicion(w, case)
         if not scores:
             continue
+        scores = {k: v for k, v in scores.items() if k not in case.get("cleared", ())}   # 有人作過保的，這案子不再抓他
+        if not scores:
+            continue
         suspect, score = max(scores.items(), key=lambda kv: kv[1])
         if suspect != "player" and (suspect not in w.npcs or w.npcs[suspect]["status"] != "normal"):
             continue
@@ -772,6 +788,20 @@ def do_arrest(w: World, case_id: str, suspect: str):
         if w.player.get("jailed_until", 0) >= w.day:
             return
         loc = w.player["location"]
+        from . import bonds
+
+        voucher = bonds.find_voucher(w)
+        if voucher:
+            fid = w.add_fact("vouch", {"guard": "zhao", "for": "player", "voucher": voucher}, place=loc, importance=3,
+                             causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao", voucher, "player"])
+            case.setdefault("cleared", []).append("player")
+            case["status"] = "open"
+            w.adjust_opinion("zhao", voucher, -3)
+            w.bump("vouched")
+            beat(w, "witness", f"趙捕頭攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」"
+                               f"話還沒說完，{w.name(voucher)}擠了過來：「趙捕頭，這人我擔保，真有什麼事，你來找我。」"
+                               f"趙捕頭盯著你們看了半晌，把鐵尺收了回去。", fid)
+            return
         days = w.rng.randint(2, 3)
         w.player["jailed_until"] = w.day + days
         w.player["location"] = "yamen"
@@ -785,7 +815,13 @@ def do_arrest(w: World, case_id: str, suspect: str):
         if n["status"] != "normal":
             case["status"] = "open"
             return
+        from . import bonds
+
+        # 熟人被抓（或你聽過風聲的人）：可能剛好在你眼前被帶走
+        if not player_here(w, n["location"]) and bonds.draw_here(w, (suspect,), "arrest"):
+            pass
         loc = n["location"]
+        bonds.note_burst(w, (suspect,), "arrest", loc)
         n["status"] = "jailed"
         n["jail_until"] = w.day + (w.rng.randint(5, 8) if case["type"] == "smuggling" else w.rng.randint(3, 5))
         w.transfer(suspect, "zhao", 20)

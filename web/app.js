@@ -443,14 +443,17 @@
     // 人物
     const pb = $("#tab-people");
     pb.replaceChildren();
+    if (v.standing) pb.append(el("p", "standing", `鎮上的人看你：${v.standing.stage}` + (v.standing.since ? `（第${v.standing.since}日起）` : "")));
     if (!v.people.length) pb.append(el("p", "empty", "你還沒跟誰說過話。"));
     const ul = el("ul", "plist");
     for (const p of v.people) {
       const li = el("li");
       const nm = el("div", "nm", `${p.name}　`);
       nm.append(el("span", "sub", p.role));
+      if (p.level) nm.append(el("span", "lv", p.level));
       if (p.status) nm.append(el("span", "st", p.status));
       li.append(nm, el("div", "sub", `${p.familiarity}，${p.attitude}` + (p.last_seen ? `；上次見到是第${p.last_seen.day}日，在${p.last_seen.place}` : "")));
+      if (p.level_change) li.append(el("div", "sub trend", p.level_change));
       if (p.change) li.append(el("div", "sub trend", p.change));
       ul.append(li);
     }

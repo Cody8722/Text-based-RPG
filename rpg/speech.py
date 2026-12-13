@@ -89,10 +89,16 @@ def namer(w, speaker: str | None, listener: str = "player"):
         if speaker and ref == speaker:
             return "我"
         if ref == "player":
-            return "你" if listener == "player" else "那個外地人"
+            return "你" if listener == "player" else _called(w)
         return w.name(ref)
 
     return n
+
+
+def _called(w) -> str:
+    from . import bonds
+
+    return bonds.player_called(w)
 
 
 # ---------------------------------------------------------------- 故事
@@ -218,6 +224,8 @@ SPOKEN = {
     "dog_bite": ["{who}{when}被野狗咬傷了腿"],
     "letter": ["{who}{when}收到一封外地寄來的信"],
     "clue": ["在{place}找到{what}，看起來跟{suspect}有關"],
+    "invited": ["{host}{when}請{guest}到家裡吃了頓飯"],
+    "vouch": ["{guard}{when}要帶走{for}，是{voucher}出面作的保", "{when}{voucher}替{for}作了保，{guard}才沒把人帶走"],
 }
 
 

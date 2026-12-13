@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views, vocation
+from . import act, behaviors, bonds, dialogue, rapport, reactions, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -238,6 +238,8 @@ def pending_actions(w: World) -> list[dict]:
             out.append(act_("pend:partial", f"先把身上的{p['money']}文全給他", "pending"))
         out.append(act_("pend:beg", "求他再寬限幾天", "pending"))
         out.append(act_("pend:fight", "跟他動手", "pending"))
+    else:
+        out += bonds.pending_actions(w, pd, act_)
     return out
 
 
@@ -272,6 +274,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     kind, _, arg = action_id.partition(":")
     p = w.player
     partner = p.get("talking_to")   # 這一回合開始時正在說話的人：談話結束了，你還是感覺得到他剛才的態度
+    # 這一步牽涉到的人，以及你自己知道的「你剛才做了什麼」（人物頁寫交情變化的原因用）
+    involved = bonds.involved_in(w.pending) if kind == "pend" else ({arg} if kind == "talk" else set())
+    why = bonds.why_of(action_id)
     see_faces(w)
     if kind == "do":
         act.do(w, text or "", llm)
@@ -320,9 +325,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     elif kind == "inventory":
         sim.beat(w, "system", f"你身上有{p['inventory'].get('medicine', 0)}帖藥。")
     see_faces(w)
-    partners = {x for x in (partner, p.get("talking_to")) if x}
+    partners = {x for x in (partner, p.get("talking_to")) if x} | involved
     after_action(w)
-    rapport.after_action(w, partners)
+    rapport.after_action(w, partners, why=why)
     return list(w.feed)
 
 
@@ -724,6 +729,8 @@ def resolve_pending(w: World, choice: str):
         resolve_theft_seen(w, pd, choice)
     elif pd["kind"] == "player_threat":
         resolve_player_threat(w, pd, choice)
+    else:
+        bonds.resolve(w, pd, choice)
 
 
 def resolve_beating(w: World, pd: dict, choice: str):
