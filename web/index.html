@@ -17,6 +17,18 @@
     <div id="start-buttons" class="start-buttons">
       <button id="btn-continue" class="big" hidden>繼續上次的旅程</button>
       <button id="btn-new" class="big">開始新的旅程</button>
+      <div id="slot-list" class="slot-list" hidden></div>
+    </div>
+    <div id="slot-pick" hidden>
+      <p class="pick-hint">這段旅程要記在哪裡？</p>
+      <div id="slot-cards" class="slot-cards"></div>
+      <div id="overwrite-confirm" class="confirm" role="alertdialog" aria-labelledby="overwrite-text" hidden>
+        <p id="overwrite-text"></p>
+        <p class="pick-note">舊的存檔會先自動備份一份（存檔資料夾裡的 backups），需要時可以找回來。</p>
+        <button id="overwrite-yes" class="big danger">覆蓋，開始新的旅程</button>
+        <button id="overwrite-no" class="link">取消</button>
+      </div>
+      <button id="slot-back" class="link">返回</button>
     </div>
     <div id="bg-pick" hidden>
       <p class="pick-hint">你是誰？</p>
@@ -30,6 +42,11 @@
       <textarea id="talent" maxlength="400" rows="4"
         placeholder="寫下任何你相信自己身上有的東西：前世的職業、帶來的物品、特殊的體質、奇怪的經歷……"></textarea>
       <p class="pick-note">你可以寫下任何你相信的事。它在這個世界裡實際是什麼樣子，由這個世界決定。</p>
+      <details class="seed-box">
+        <summary>世界種子<small>（選填）</small></summary>
+        <input id="seed" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="留空就隨機抽一個世界">
+        <p class="pick-note">同一個種子、同樣的出身與本事，會走進同一個開局的鎮子。遇到怪事想回報時，附上種子就能重現。</p>
+      </details>
       <button id="char-go" class="big">走進青石鎮</button>
       <button id="char-back" class="link">返回</button>
     </div>
@@ -43,8 +60,16 @@
     <div class="clock" id="clock"></div>
     <div class="where" id="where"></div>
     <div class="me" id="me"></div>
+    <button class="menu-btn" id="menu-btn" aria-haspopup="dialog" aria-controls="menu">選單</button>
     <button class="drawer-btn" id="drawer-btn" aria-label="開啟側欄">見聞</button>
   </header>
+  <div id="menu" class="menu" role="dialog" aria-label="選單" hidden>
+    <div class="stat"><span>存檔</span><span id="menu-slot"></span></div>
+    <div class="stat"><span>世界種子</span><span><b id="menu-seed"></b> <button id="menu-copy" class="mini">複製</button></span></div>
+    <p class="pick-note">每做一件事都會自動存檔。回報問題時附上世界種子和開局時的選擇（出身、本事、天賦），就能重現開局的鎮子。</p>
+    <button id="menu-home" class="mini">回到開始畫面</button>
+    <button id="menu-close" class="link">關閉</button>
+  </div>
   <main class="layout">
     <section class="story-col">
       <div class="story" id="story" aria-live="polite"></div>

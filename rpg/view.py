@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import player as player_mod
-from . import mind, speech
+from . import mind, rapport, speech
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -73,6 +73,7 @@ def journal(w, limit: int = 400) -> list[dict]:
             "text": (speech.story_text(w, facts, timed=False, owner="_journal") + "。") if len(facts) > 1
             else T.fact_text(w, latest),
             "source": src_label(w, info["src"]),
+            **({"doubt": True} if any(w.player["knows"].get(f["id"], {}).get("doubt") for f in facts) else {}),
             "people": people,
             "pin": bool(mk.get("pin")),
             "mark": mk.get("mark"),
@@ -159,7 +160,8 @@ def people(w) -> list[dict]:
             "key": nid,
             "name": n["call"],
             "role": n["role"],
-            "attitude": T.attitude_word(mind.shown_attitude(w, nid)),   # 看得到的是對方表現出來的樣子
+            # 你記得的交情：熟識是你自己來往的次數；態度是你上次親眼感覺到的樣子（人不在眼前，印象就停在那時）
+            **rapport.shown(w, nid),
             "last_seen": ({"day": w.display_day(seen["day"]), "place": LOCATIONS[seen["place"]]["name"]} if seen else None),
             "status": status,
         })
@@ -204,7 +206,7 @@ def present(w) -> list[dict]:
             "key": nid,
             "name": n["call"] if known else None,
             "label": n["call"] if known else f"一個{n['role']}",
-            "look": T.demeanor(w, n),
+            "look": "睡著了" if player_mod.asleep(w, nid) else T.demeanor(w, n),
             "appearance": n["appearance"],
         })
     return out
@@ -248,6 +250,7 @@ def build(w, beats: list[dict] | None = None) -> dict:
     return {
         "day": w.display_day(w.day),
         "period": PERIODS[w.period],
+        "period_progress": player_mod.period_progress(w),
         "night": night,
         "weather": w.weather,
         "location": {"key": loc, "name": LOCATIONS[loc]["name"], "desc": LOCATIONS[loc]["night" if night else "day"],
@@ -256,7 +259,8 @@ def build(w, beats: list[dict] | None = None) -> dict:
         "player": player_panel(w),
         "conversation": convo,
         "pending": pending,
-        "actions": actions,
+        "actions": [{**a, **({"time": t} if (t := player_mod.time_label(player_mod.action_ticks(a["id"]))) else {})}
+                    for a in actions],
         "journal": journal(w),
         "people": people(w),
         "deeds": [T.fact_text(w, w.facts[f]) for f in reversed(p["deeds"][-30:]) if f in w.facts],

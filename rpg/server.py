@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import devtools
-from .game import Game
+from .game import Game, SlotOccupied
 from .player import ActionError
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -64,7 +64,10 @@ def make_handler(game: Game, debug: bool):
                     return self._static(u.path[len("/static/"):])
                 if u.path == "/api/status":
                     return self._send(200, {"has_save": game.has_save(), "llm": game.narrator.enabled,
-                                            "debug": debug, "in_game": game.world is not None})
+                                            "debug": debug, "in_game": game.world is not None,
+                                            "slots": game.slots(), "latest": game.latest_slot()})
+                if u.path == "/api/slots":
+                    return self._send(200, {"slots": game.slots(), "latest": game.latest_slot()})
                 if u.path == "/api/backgrounds":
                     return self._send(200, {"choices": game.offer(), "skills": game.skill_pool()})
                 if u.path == "/api/view":
@@ -83,7 +86,6 @@ def make_handler(game: Game, debug: bool):
             try:
                 body = self._json_body()
                 if u.path == "/api/new":
-                    seed = body.get("seed") if debug else None
                     bg = body.get("background")
                     if game.offered and bg not in game.offered:
                         raise ActionError("請從提供的出身裡選一個")
@@ -93,9 +95,17 @@ def make_handler(game: Game, debug: bool):
                         raise ActionError("技能最多選兩項")
                     if not isinstance(talent, str) or len(talent) > 400:
                         raise ActionError("天賦描述太長了（四百字以內）")
-                    return self._send(200, game.new(str(bg), seed if isinstance(seed, int) else None, skills, talent))
+                    slot = body.get("slot")
+                    if slot is not None and not isinstance(slot, int):
+                        raise ActionError("沒有這個存檔槽")
+                    overwrite = body.get("overwrite") is True     # 只有明確的 true 才算確認
+                    return self._send(200, game.new(str(bg), body.get("seed"), skills, talent, slot=slot,
+                                                    overwrite=overwrite))
                 if u.path == "/api/continue":
-                    return self._send(200, game.resume())
+                    slot = body.get("slot")
+                    if slot is not None and not isinstance(slot, int):
+                        raise ActionError("沒有這個存檔槽")
+                    return self._send(200, game.resume(slot))
                 if u.path == "/api/act":
                     aid = body.get("id")
                     text = body.get("text")
@@ -110,6 +120,8 @@ def make_handler(game: Game, debug: bool):
                     mark = body["mark"] if "mark" in body else "keep"
                     return self._send(200, game.mark_journal(body.get("key"), pin, mark))
                 return self._send(404, {"error": "not found"})
+            except SlotOccupied as e:
+                return self._send(409, {"error": str(e), "need_confirm": True})
             except ActionError as e:
                 return self._send(400, {"error": str(e)})
 

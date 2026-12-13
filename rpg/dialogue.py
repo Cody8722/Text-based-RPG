@@ -7,7 +7,8 @@
 
 from __future__ import annotations
 
-from . import behaviors, sim, speech
+from . import behaviors, mind, rapport, sim, speech
+from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
 
@@ -94,19 +95,26 @@ def known_jailed(w) -> list[str]:
     return out
 
 
+ASK_LIMIT = 6        # 一次最多列幾個可以打聽的人
+TELL_LIMIT = 6       # 一次最多列幾件可以說出去的事
+ASK_RECENT_DAYS = 3  # 沒見過的人，要是最近幾天才聽說的，才會想到要打聽
+
+
 def people_of_interest(w, exclude: str) -> list[str]:
+    """玩家此刻會想打聽的人：最近聽說的事裡的人在前，見過面的人在後；很久以前在別人嘴裡聽過一次的陌生人不列。"""
+    p = w.player
     seen = []
-    for fid in reversed(list(w.player["knows"])):
+    for fid in reversed(list(p["knows"])):
         f = w.facts.get(fid)
-        if not f:
+        if not f or p["knows"][fid].get("day", w.day) < w.day - ASK_RECENT_DAYS:
             continue
         for ref in f["roles"].values():
             if ref in w.npcs and ref != exclude and ref not in seen:
                 seen.append(ref)
-    for m in w.player["met"]:
+    for m in reversed(p["met"]):
         if m != exclude and m not in seen and m in w.npcs:
             seen.append(m)
-    return seen[:10]
+    return seen[:ASK_LIMIT]
 
 
 def talk_actions(w, nid) -> list[dict]:
@@ -123,7 +131,7 @@ def talk_actions(w, nid) -> list[dict]:
     tried = p.get("told_to", {}).get(nid, {})
     # 跟這個人說過（或被回「早知道了」）的事，除非後來又有新進展，否則不再列出
     stories = [fs for fs in stories if tried.get(speech.story_key(fs[-1]), 0) < len(fs)]
-    for fs in stories[:12]:
+    for fs in stories[:TELL_LIMIT]:
         label = speech.story_text(w, fs, timed=False, owner="_label")
         out.append(act(f"tell:{fs[-1]['id']}", (label[:38] + "……") if len(label) > 40 else label + "。", "tell"))
     if n["status"] == "normal":
@@ -140,7 +148,9 @@ def talk_actions(w, nid) -> list[dict]:
             out.append(act("give_med", f"把身上的藥給{w.name(nid)}", "money"))
     # 角色專屬
     if nid == w.properties["tavern"]["owner"] or nid in ("chenbo", "sun"):
-        if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3):
+        from . import vocation
+
+        if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3) and vocation.can_work(w):
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     if nid == "bai" and n["status"] == "normal":
         price = 22 if p["background"] == "herbalist" else sim.MEDICINE_PRICE
@@ -197,6 +207,7 @@ def start_talk(w, nid):
         p["met"].append(nid)
         n["met_player"] = True
         sim.beat(w, "action", f"{n['appearance']}這人是{n['call']}，{n['role']}。", None)
+    rapport.note_exchange(w, nid)
     t = tier(w, nid)
     greeted = p.setdefault("greeted", {})
     if not first and greeted.get(nid) == w.day:
@@ -249,6 +260,7 @@ def do_talk(w, action_id, text=None):
     if handler:
         convo = p.get("convo") or {}
         convo["turns"] = convo.get("turns", 0) + 1
+        rapport.note_exchange(w, nid)
         handler(w, nid, arg)
     if p.get("talking_to"):
         sim.advance(w, 1)
@@ -347,10 +359,10 @@ def state_line(w, nid) -> str | None:
     return None
 
 
-def share_one(w, nid, topic, lead=False) -> bool:
+def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic)
+    opts = behaviors.shareable(w, nid, "player", topic, types)
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -365,6 +377,7 @@ def share_one(w, nid, topic, lead=False) -> bool:
     key = speech.story_key(w.facts[fid])
     before = len(speech.story_facts(w, "player", key))
     shared = behaviors.tell(w, nid, "player", fid)
+    shaky = hesitation(w, nid, fid, shared)
     if shared == fid:
         for other, _ in opts:
             if other != fid and speech.story_key(w.facts[other]) == key:
@@ -373,10 +386,51 @@ def share_one(w, nid, topic, lead=False) -> bool:
     if skey != key:
         before = len([f for f in speech.story_facts(w, "player", skey) if f["id"] != shared])
     facts = [f for f in speech.story_facts(w, "player", skey) if f["id"] in w.npcs[nid]["knows"] or f["id"] == shared]
-    if skey not in told:
+    told_before = skey in told   # 這個人自己之前跟玩家講過這件事
+    if not told_before:
         told.append(skey)
-    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead))
+    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before))
+    if shaky:
+        notice_hesitation(w, nid, shared, shaky)
     return True
+
+
+# ---------------------------------------------------------------- 聽得出話裡的遲疑（察言觀色）
+HESITATION_LINES = {
+    "lie": ["說到這裡，{n}頓了一下，眼神往旁邊飄——你聽得出這話裡有遲疑。",
+            "{n}說得很快，像是怕你多問；你總覺得這話說得有點虛。"],
+    "guess": ["{n}說完自己也皺了皺眉——你聽得出，這話連說的人都拿不太準。",
+              "{n}的語氣含含糊糊的，你聽得出這多半是猜的。"],
+}
+NOTICE_PCT = {"lie": (0, 55, 85), "guess": (0, 30, 65)}   # 依察言觀色的深淺（1、2 以上）；0 就完全聽不出
+
+
+def hesitation(w, nid: str, asked: str, shared: str) -> str | None:
+    """這一次說出口的，對說的人自己而言有沒有底：
+    lie＝說的人知道不是這樣（當場把主角換成別人）；guess＝自己揣測的。只看說話的人自己的知識，不看真相。"""
+    f = w.facts.get(shared)
+    if not f:
+        return None
+    own = w.npcs[nid]["knows"].get(shared, {})
+    if shared != asked and f.get("rumor_of") and own.get("src") == "self" and not f["type"] == "accusation":
+        return "lie"
+    if f["type"] == "accusation" and f["data"].get("speculation") and f["roles"].get("accuser") == nid:
+        return "guess"
+    if f["type"] == "act":
+        mine = (w.npcs[nid]["knows"].get(shared) or {}).get("view") or {}
+        heard = (w.player["knows"].get(shared) or {}).get("view") or {}
+        if mine.get("actor") and heard.get("actor") and mine["actor"] != heard["actor"]:
+            return "lie"
+    return None
+
+
+def notice_hesitation(w, nid: str, fid: str, kind: str):
+    """玩家察言觀色的本事夠，就聽得出遲疑——只知道「有遲疑」，不知道真相是什麼；記在玩家自己的見聞錄裡。"""
+    lvl = min(2, mind.sense(w.player, "insight"))
+    if not lvl or not w.roll(NOTICE_PCT[kind][lvl]):
+        return
+    sim.beat(w, "action", speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]).format(n=w.name(nid)))
+    w.player["knows"][fid]["doubt"] = kind
 
 
 NOTHING_NEW = ["「最近？沒什麼新鮮的。」", "「該說的都說了，鎮上這幾天就這樣。」", "「我知道的，你大概也都聽過了。」",
@@ -593,13 +647,16 @@ def h_give_med(w, nid, _):
 
 
 def h_work(w, nid, _):
+    from . import vocation
+
+    vocation.spend_work(w)
     pay = w.rng.randint(6, 10)
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")
-    sim.beat(w, "action", f"你在{w.name(nid)}那兒幫了兩個時辰的忙，{chores}，拿到{pay}文。")
+    sim.beat(w, "action", f"你在{w.name(nid)}那兒幫了一個時辰的忙，{chores}，拿到{pay}文。")
     w.player["talking_to"] = None
-    sim.advance(w, 2)
+    sim.advance(w, COST["work"])
 
 
 def h_buy_med(w, nid, _):
@@ -630,7 +687,7 @@ def h_train(w, nid, _):
     msg = "你覺得出拳比以前穩了。" if after - before >= 0.3 else "練到後來，你覺得自己好像卡在某個地方，怎麼都過不去。"
     sim.beat(w, "action", f"鐵師傅讓你扎馬步、打木樁，一個時辰下來，汗水濕透了衣裳。{msg}")
     w.player["talking_to"] = None
-    sim.advance(w, 2)
+    sim.advance(w, COST["train"])
 
 
 def h_borrow(w, nid, amt):

@@ -15,10 +15,11 @@ import unittest
 
 from support import FakeOllama, new_world
 
-from rpg import intent, mind
+from rpg import intent, mind, sim
 from rpg import player as player_mod
 from rpg.content.locations import LOCATIONS
 from rpg.game import Game, intro_beats
+from rpg.savefile import SAVE_VERSION
 from rpg.narrator import (EVENT_WORDS, NAME_INDEX, TIME_ALLOWED, TIME_WORDS, WEATHER_CONTRADICTS, Narrator, check, ngrams,
                           scene_grams)
 
@@ -161,18 +162,16 @@ class StorytellerAddsNothingTests(unittest.TestCase):
 class OnStageAndDialogueTests(unittest.TestCase):
     def test_someone_who_left_during_the_action_was_still_there(self):
         """實測：「環顧四周」花了時間，時辰一變，片段裡的人照作息走了；說書人的情境不能說他不在場。"""
-        from tests_llm import scenarios
-
-        told = None
-        for step, (w, aid, beats) in enumerate(scenarios.iterate(scenarios.BY_NAME["arrive_then_stay"])):
-            ctx = Narrator.build_context(w, beats, told)
-            if ctx:
-                told = Narrator.environment(w)
-            if step == 7:
-                break
-        call = w.npcs["wu"]["call"]
+        w, _ = opening()
+        here = w.player["location"]
+        nid = next(i for i in w.present_npcs(here))
+        call = w.npcs[nid]["call"]
+        w.feed = []
+        sim.beat(w, "action", f"你環顧四周。{call}站在一旁。")   # 片段發生的當下他在場
+        beats = list(w.feed)
+        w.npcs[nid]["location"] = None                          # 動作花了時間，他照作息走了
+        ctx = Narrator.build_context(w, beats, Narrator.environment(w))
         self.assertIn(call, ctx["template"])
-        self.assertNotEqual(w.npcs["wu"]["location"], w.player["location"], "the scenario still has the person leave")
         self.assertIn(call, ctx["on_stage"])
         self.assertNotIn(call, ctx["absent"])
         system, user = Narrator.prompts(ctx)
@@ -356,7 +355,9 @@ class AutosaveTests(unittest.TestCase):
         self.assertTrue(raw.startswith('{\n  "'), "indented with two spaces")
         self.assertNotIn("\\u", raw, "Chinese is written as-is, not escaped")
         self.assertTrue(any("一" <= ch <= "鿿" for ch in raw))
-        self.assertEqual(json.loads(raw), g.world.to_dict(), "same data as the world")
+        saved = json.loads(raw)
+        self.assertEqual(saved["version"], SAVE_VERSION)
+        self.assertEqual(saved["world"], g.world.to_dict(), "same data as the world")
         loaded = g.load()
         self.assertEqual(loaded.to_dict(), g.world.to_dict())
         # 讀回來之後繼續玩，跟沒存讀檔的世界走得一模一樣
