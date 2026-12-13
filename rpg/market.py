@@ -561,10 +561,12 @@ def mark_daily(w):
         return
     if not w.roll_logged("heir_pickpocket", pct, fresh=fresh, money=p["money"]):
         return
-    thieves = [nid for nid, n in w.npcs.items() if w.free(nid) and n["traits"]["honesty"] <= 4 and not n.get("bedridden")]
-    if not thieves:
+    from .behaviors import thief_weight
+
+    t = w.pick_weighted([(nid, thief_weight(n)) for nid, n in sorted(w.npcs.items())
+                         if w.free(nid) and not n.get("bedridden")])     # 老實人也可能，只是份量很小
+    if not t:
         return
-    t = w.rng.choice(sorted(thieves))
     got = w.transfer("player", t, max(8, p["money"] // 6))
     fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place="market", data={"amount": got},
                      secrecy="secret", importance=3, known_by=[t])

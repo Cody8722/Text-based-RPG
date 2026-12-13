@@ -30,6 +30,7 @@ BACKGROUNDS = {
 }
 
 INN_PRICE = 12
+TEMPLE_THEFT_PCT = 35   # 睡廟簷下、身邊有手腳不乾淨的人時，錢袋被摸走的機率（只剩老實人時夾到 3%）
 DRINK_PRICE = 5
 
 
@@ -622,9 +623,13 @@ def do_sleep(w: World, inn: bool):
             # 廟簷下睡不安穩：身子只養得回七八成，要真正緩過來得睡床；夜裡風涼，身子太好的也會被磨掉一點
             heal = min(heal, market.TEMPLE_CAP - p["health"])
         # 睡在廟裡，錢袋可能被摸走
-        thieves = [i for i in w.present_npcs("temple") if w.npcs[i]["traits"]["honesty"] <= 3]
-        if thieves and p["money"] >= 10 and w.roll(35):
-            t = w.rng.choice(thieves)
+        # 有手腳不乾淨的人在就容易出事；只剩老實人也不是絕對不會（夾在 3% 以上）
+        from .behaviors import thief_weight
+
+        here = list(w.present_npcs("temple"))
+        rough = any(w.npcs[i]["traits"]["honesty"] <= 3 for i in here)
+        if here and p["money"] >= 10 and w.roll_logged("temple_theft", TEMPLE_THEFT_PCT if rough else 0, rough=rough):
+            t = w.pick_weighted([(i, thief_weight(w.npcs[i])) for i in sorted(here)])
             got = w.transfer("player", t, max(5, p["money"] // 3))
             fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place="temple", data={"amount": got},
                              secrecy="secret", importance=3, known_by=[t])

@@ -407,15 +407,24 @@ def r_medicine(w, n):
 
 
 # ---------------- 偷 ----------------
+HONEST_STEAL_W = 0.15   # 沒有真正老實的人：再老實的人走投無路，也有很小的機會動手（2026-12 作者決定）
+
+
+def thief_weight(n) -> float:
+    """從一群人裡挑出手的那個：越不老實越可能；老實人的份量很小，但不是零。"""
+    h = tr(n, "honesty")
+    return float(5 - h) if h <= 4 else 0.05
+
+
 def w_steal(w, n):
     h = tr(n, "honesty") + min(0, stance.lean(n, "law")) / 3     # 被冤枉過的人：「反正官府也不講理」
     nd = sim.unmet_need(n)
     desperate = nd is not None or n["money"] < 5 or n.get("hungry_days", 0) >= 2
-    if h >= 7 or not desperate:
-        return 0
-    if h >= 5 and n["stress"] < 85:
+    if not desperate:
         return 0
     night = 2 if w.period in NIGHT_PERIODS else 0.6
+    if h >= 7 or (h >= 5 and n["stress"] < 85):
+        return HONEST_STEAL_W * night
     return (7 - h) * 1.3 * night * (1 + n["stress"] / 100)
 
 

@@ -365,6 +365,32 @@ class HeirTests(unittest.TestCase):
         self.assertGreater(market.daily_cost(h), player_mod.DAILY_COST)
 
 
+class HonestThiefTests(unittest.TestCase):
+    """沒有真正老實的人（2026-12 作者決定）：老實人走投無路也可能偷，只是機會很小。"""
+
+    def test_a_desperate_honest_person_might_steal(self):
+        from rpg import behaviors
+
+        w = new_world(5, "drifter")
+        nid = next(i for i, n in sorted(w.npcs.items()) if n["traits"]["honesty"] >= 8)
+        n = w.npcs[nid]
+        n["money"] = 0
+        honest = behaviors.w_steal(w, n)
+        self.assertGreater(honest, 0, "even the most honest can be driven to it")
+        n["traits"]["honesty"] = 2
+        self.assertGreater(behaviors.w_steal(w, n), honest * 10, "but far less often than a dishonest one")
+        n["money"] = 500
+        n["traits"]["honesty"] = 9
+        self.assertEqual(behaviors.w_steal(w, n), 0, "nobody steals for no reason")
+
+    def test_thief_weight_is_never_zero(self):
+        from rpg import behaviors
+
+        w = new_world(5, "drifter")
+        for n in w.npcs.values():
+            self.assertGreater(behaviors.thief_weight(n), 0)
+
+
 class ShockTests(unittest.TestCase):
     def run_days(self, seed, days):
         w = new_world(seed, "drifter", ())
