@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, dialogue, reactions, sim, speech, views
+from . import act, behaviors, dialogue, rapport, reactions, sim, speech, views
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -202,6 +202,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     w.player["turn"] += 1
     kind, _, arg = action_id.partition(":")
     p = w.player
+    partner = p.get("talking_to")   # 這一回合開始時正在說話的人：談話結束了，你還是感覺得到他剛才的態度
     see_faces(w)
     if kind == "do":
         act.do(w, text or "", llm)
@@ -246,7 +247,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     elif kind == "inventory":
         sim.beat(w, "system", f"你身上有{p['inventory'].get('medicine', 0)}帖藥。")
     see_faces(w)
+    partners = {x for x in (partner, p.get("talking_to")) if x}
     after_action(w)
+    rapport.after_action(w, partners)
     return list(w.feed)
 
 
