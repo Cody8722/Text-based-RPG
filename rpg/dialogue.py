@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import behaviors, sim, speech
+from . import behaviors, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -205,6 +205,7 @@ def start_talk(w, nid):
         p["met"].append(nid)
         n["met_player"] = True
         sim.beat(w, "action", f"{n['appearance']}這人是{n['call']}，{n['role']}。", None)
+    rapport.note_exchange(w, nid)
     t = tier(w, nid)
     greeted = p.setdefault("greeted", {})
     if not first and greeted.get(nid) == w.day:
@@ -257,6 +258,7 @@ def do_talk(w, action_id, text=None):
     if handler:
         convo = p.get("convo") or {}
         convo["turns"] = convo.get("turns", 0) + 1
+        rapport.note_exchange(w, nid)
         handler(w, nid, arg)
     if p.get("talking_to"):
         sim.advance(w, 1)

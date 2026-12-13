@@ -336,7 +336,8 @@
       const nm = el("div", "nm", `${p.name}　`);
       nm.append(el("span", "sub", p.role));
       if (p.status) nm.append(el("span", "st", p.status));
-      li.append(nm, el("div", "sub", p.attitude + (p.last_seen ? `；上次見到是第${p.last_seen.day}日，在${p.last_seen.place}` : "")));
+      li.append(nm, el("div", "sub", `${p.familiarity}，${p.attitude}` + (p.last_seen ? `；上次見到是第${p.last_seen.day}日，在${p.last_seen.place}` : "")));
+      if (p.change) li.append(el("div", "sub trend", p.change));
       ul.append(li);
     }
     pb.append(ul);
