@@ -57,15 +57,38 @@ UNLOCK_LINES = {
 }
 
 
-def level_from(talks: int, days: int, op: int) -> int:
+# 光聊天聊不成知交：這兩階還要有幾天真的一起經歷過事（幫過忙、出過手、看過病、到家裡吃過飯……；
+# 每個人每天最多算一次，見 SHARED_KINDS／SHARED_PEND）
+SHARED_NEED = {4: 2, 5: 4}
+SHARED_KINDS = {"give", "lend", "give_med", "work", "pay_for", "bail", "bribe_release", "train", "diagnose", "cure"}
+SHARED_PEND = {"pend:stop", "pend:pay", "pend:talk", "pend:shout", "pend:give", "pend:lend", "pend:partial",
+               "pend:comfort", "pend:accept"}
+
+
+def level_from(talks: int, days: int, op: int, shared: int = 0) -> int:
     for lv, _, _, floor in reversed(COLD_LEVELS):
         if op <= floor:
             return lv
     best = 0
     for i, (_, _, d, t, o) in enumerate(LEVELS):
-        if days >= d and talks >= t and op >= o:
+        if days >= d and talks >= t and op >= o and shared >= SHARED_NEED.get(i, 0):
             best = i
     return best
+
+
+def shared_targets(w, action_id: str, partner: str | None) -> set[str]:
+    """這一步算不算跟誰「一起經歷了一件事」（在動作執行前呼叫：要讀分岔裡誰是受了你幫助的人）。"""
+    kind, _, arg = action_id.partition(":")
+    if kind == "pend":
+        if action_id not in SHARED_PEND or not w.pending:
+            return set()
+        pd = w.pending
+        return {pd[k] for k in ("victim", "who", "host") if isinstance(pd.get(k), str) and pd[k] in w.npcs}
+    if kind in ("diagnose", "cure"):
+        return {arg} if arg in w.npcs else set()
+    if kind in SHARED_KINDS and partner:
+        return {partner}
+    return set()
 
 
 def level_name(lv: int) -> str:
@@ -74,17 +97,17 @@ def level_name(lv: int) -> str:
     return LEVELS[lv][1]
 
 
-def history(w, nid: str) -> tuple[int, int]:
+def history(w, nid: str) -> tuple[int, int, int]:
     a = rapport.acquaint(w.player).get(nid)
-    return (a["talks"], a["days"]) if a else (0, 0)
+    return (a["talks"], a["days"], len(a.get("shared", []))) if a else (0, 0, 0)
 
 
 def level(w, nid: str) -> int:
     """NPC 這一側的交情（NPC 的決定都讀這個）：共同的來往紀錄＋他心裡對你的態度。"""
     if nid not in w.npcs:
         return 0
-    talks, days = history(w, nid)
-    lv = level_from(talks, days, w.opinion(nid, "player"))
+    talks, days, shared = history(w, nid)
+    lv = level_from(talks, days, w.opinion(nid, "player"), shared)
     if w.npcs[nid]["blame"].get("player", 0) >= GRUDGE_BLAME:
         lv = min(lv, -2)
     return lv

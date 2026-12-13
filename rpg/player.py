@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, market, rapport, reactions, sim, speech, views, vocation
+from . import act, behaviors, bonds, dialogue, market, rapport, reactions, scene, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, RAIN_TOUCH, SCENE_TOUCH
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -241,12 +241,12 @@ def pending_actions(w: World) -> list[dict]:
     p = w.player
     out = []
     if pd["kind"] == "beating":
-        out.append(act_("pend:stop", "出手阻止", "pending"))
+        out.append(act_("pend:stop", scene.stop_label(w, pd), "pending"))
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
         if ln and ln["status"] == "open" and p["money"] >= ln["due_amount"]:
             out.append(act_("pend:pay", f"替{w.name(pd['victim'])}把債還了（{ln['due_amount']}文）", "pending"))
         out.append(act_("pend:talk", "上前好言相勸", "pending"))
-        out.append(act_("pend:watch", "袖手旁觀", "pending"))
+        out.append(act_("pend:watch", scene.watch_label(w, pd), "pending"))
     elif pd["kind"] == "theft_seen":
         out.append(act_("pend:shout", "大喊一聲，當場揭穿", "pending"))
         out.append(act_("pend:silent", "裝作沒看見", "pending"))
@@ -297,6 +297,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     # 這一步牽涉到的人，以及你自己知道的「你剛才做了什麼」（人物頁寫交情變化的原因用）
     involved = bonds.involved_in(w.pending) if kind == "pend" else ({arg} if kind == "talk" else set())
     why = bonds.why_of(action_id)
+    shared = bonds.shared_targets(w, action_id, partner)   # 真的一起經歷了一件事的人（不是光聊天）
     see_faces(w)
     if kind == "do":
         act.do(w, text or "", llm)
@@ -354,6 +355,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         sim.beat(w, "system", f"你身上有{p['inventory'].get('medicine', 0)}帖藥。")
     see_faces(w)
     partners = {x for x in (partner, p.get("talking_to")) if x} | involved
+    for nid in shared:
+        rapport.note_shared(w, nid)
     after_action(w)
     rapport.after_action(w, partners, why=why)
     return list(w.feed)

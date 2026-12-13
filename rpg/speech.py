@@ -132,7 +132,7 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('accused')}"
     if t == "case_solved":
         return f"crime:{r.get('thief')}"
-    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial"):
+    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial", "inquiry_dropped"):
         return f"claims:{r.get('accuser')}"
     if t == "prying":
         return f"prying:{r.get('pryer')}:{r.get('about')}"
@@ -259,6 +259,7 @@ SPOKEN = {
     "false_accusation": ["{accuser}跟捕頭說偷{victim}錢的是{accused}，結果賊另有其人", "{accused}是冤枉的——{accuser}當初在捕頭面前指錯了人"],
     "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
     "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
+    "inquiry_dropped": ["{accuser}跟捕頭指認{accused}偷了{victim}的錢，捕頭查過，查無實據"],
     "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
     "promise": ["{promiser}答應了{promisee}，{what}"],
     "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
@@ -545,7 +546,7 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
 GOOD_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine"}
 MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue",
                # 以下由各自的模組在見面時提起（accuse.remark、promises.remark、prying.remark）
-               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying",
+               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying", "inquiry_dropped",
                "promise", "promise_kept", "promise_broken"}
 
 DEED_LOOK = {

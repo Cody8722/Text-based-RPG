@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-from . import mind, sim
+from . import mind, sim, speech
 
 MED = {"medicine_trad", "medicine_modern", "herbal"}
 
@@ -226,8 +226,39 @@ RIVAL_LINES = {
 }
 
 
+RIVAL_SORE = 2        # 反應過了還接著搶：每多一天，同行對你的看法再掉這麼多
+RIVAL_COOL_DAYS = 7   # 最後一次搶生意之後幾天內，同行見了你臉上不會太熱絡
+RIVAL_SHOWN_CAP = 14  # 那幾天裡臉上最多「還算客氣」
+RIVAL_REMARK = {
+    "cut": ["{n}淡淡地說：「市集上那攤子，生意不錯吧？」", "{n}笑得有點勉強：「又來啦。最近市集上的病人，可都往你那兒跑。」"],
+    "badmouth": ["{n}頭也不抬：「走方郎中又來了？我這兒不缺看病的。」", "{n}哼了一聲：「搶生意搶到我門口來了。」"],
+}
+
+
 def rivals(w) -> dict:
     return w.flags.setdefault("_rivals", {})
+
+
+def sore_rival(w, nid: str) -> str | None:
+    """同行跟你較上勁了，而且你最近還在搶他的生意：回傳他的反應（cut／badmouth），否則 None。"""
+    r = w.flags.get("_rivals", {}).get(nid)
+    if not r or r.get("stage") not in ("cut", "badmouth"):
+        return None
+    if not r.get("days") or w.day - max(r["days"]) > RIVAL_COOL_DAYS:
+        return None
+    return r["stage"]
+
+
+def rival_remark(w, nid: str) -> str | None:
+    """見面時，跟你較上勁的同行一天提一次（措辭用文字亂數，不改狀態以外的東西）。"""
+    stage = sore_rival(w, nid)
+    if not stage:
+        return None
+    done = w.player.setdefault("remarked", {}).setdefault(nid, {})
+    if done.get("rival_day") == w.day:
+        return None
+    done["rival_day"] = w.day
+    return speech.pick(w, nid, RIVAL_REMARK[stage]).format(n=w.name(nid))
 
 
 def note_competition(w, domain: str, pay: int):
@@ -242,6 +273,10 @@ def note_competition(w, domain: str, pay: int):
         recent = [d for d in r["days"] if d > w.day - 7]
         if len(recent) >= RIVAL_DAYS and not r["stage"] and w.free(nid):
             react(w, nid, domain)
+        elif r["stage"] in ("cut", "badmouth") and r.get("sore_day") != w.day:
+            # 反應過了還接著搶：每多搶一天，心裡的疙瘩就大一點
+            r["sore_day"] = w.day
+            w.adjust_opinion(nid, "player", -RIVAL_SORE)
 
 
 def react(w, nid: str, domain: str):
@@ -257,10 +292,10 @@ def react(w, nid: str, domain: str):
     elif tr["kind"] >= 6:
         stage = "cut"
         r["cut_until"] = w.day + 7
-        w.adjust_opinion(nid, "player", -6)
+        w.adjust_opinion(nid, "player", -10)
     else:
         stage = "badmouth"
-        w.adjust_opinion(nid, "player", -12)
+        w.adjust_opinion(nid, "player", -15)
         add_rep(w, "med", -2)
     r["stage"] = stage
     r["say"] = stage
