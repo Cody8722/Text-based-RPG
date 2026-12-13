@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from . import behaviors, mind, reactions
 from .content import text as T
-from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import DRIFTER_GIVEN, DRIFTER_ROLES, DRIFTER_SURNAMES
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World, make_npc
 
@@ -16,6 +16,7 @@ MEDICINE_PRICE = 30
 DOCTOR_FEE = 15
 MAX_MED_STOCK = 6
 MISCHIEF_CHANCE = 3   # %，每天
+DEEP_NIGHT_PERIOD = 5
 
 
 # ---------------- 對玩家的輸出片段 ----------------
@@ -68,7 +69,22 @@ def witnesses_at(w: World, place: str, exclude=(), notice_pct: float = 100) -> l
 
 
 # ---------------- 作息 ----------------
+def bed(n: dict) -> str:
+    """一個人夜裡、病倒時待的地方。家就是露天攤位的人（擺在市集、街邊），收了攤回巷子裡的住處睡——
+    不會睡在攤子上。"""
+    home = n.get("home")
+    return SLEEP_QUARTERS if home in OPEN_AIR else home
+
+
 def npc_location(w: World, n: dict, period: int) -> str | None:
+    loc = _npc_location(w, n, period)
+    if loc is not None and loc == n.get("home") and loc in OPEN_AIR and (
+            period == DEEP_NIGHT_PERIOD or n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
+        return bed(n)
+    return loc
+
+
+def _npc_location(w: World, n: dict, period: int) -> str | None:
     if n["status"] == "jailed":
         return "yamen"
     if n["status"] != "normal":
@@ -128,17 +144,23 @@ def period_tick(w: World):
     ambient(w)
 
 
+AMBIENT_COOLDOWN = 6   # 天：同一句路人景象隔這麼多天才會再出現
+
+
 def ambient(w: World):
     loc = w.player["location"]
     if loc is None or w.player.get("jailed_until", 0) >= w.day:   # 關在拘房裡看不到外頭
         return
+    if w.player.get("sleeping"):   # 睡著的人看不到路人小事
+        return
     from . import speech
+    from .content.locations import ambient_pool
 
     if loc in LOCATIONS and speech.chance(w, "_amb", 25):   # 純文字：不消耗 world.rng
-
-        pool = LOCATIONS[loc]["ambient"]
-        line = speech.pick(w, f"_amb:{loc}", pool, optional=True, keep=max(1, len(pool) - 1))
-        if line:   # 剛出現過的路人景象不馬上重演
+        pool = ambient_pool(loc, w.period in NIGHT_PERIODS, w.weather)
+        # 寧可不說也不重複：同一句隔好幾天才再出現
+        line = speech.pick_cooled(w, f"_amb:{loc}", pool, AMBIENT_COOLDOWN)
+        if line:
             beat(w, "ambient", line)
 
 
@@ -188,6 +210,10 @@ def day_start(w: World):
     health_daily(w)
     update_needs(w)
     discover_thefts(w)
+    from . import accuse, promises
+
+    accuse.daily(w)
+    promises.daily(w)
     investigate(w)
     trader(w)
     from . import market
@@ -623,7 +649,7 @@ def health_daily(w: World):
                 w.hurt(nid, n.get("decay", 3))
                 if n["health"] < 30 and not n.get("worse_noted"):
                     n["worse_noted"] = True
-                    fid = w.add_fact("worse", {"who": nid}, place=n["home"], secrecy="private", importance=3,
+                    fid = w.add_fact("worse", {"who": nid}, place=bed(n), secrecy="private", importance=3,
                                      known_by=[nid] + w.family_of(nid) + ["bai"])
             if n["health"] >= 40:
                 n["worse_noted"] = False
@@ -654,7 +680,7 @@ def health_daily(w: World):
             w.hurt(nid, 25)
             # 病有成因：一個真實存在、診察得到的病灶（好了就會消失）
             mind.add_thing(w, "inflamed", host=nid, origin="ill")
-            w.add_fact("ill", {"who": nid}, place=n["home"], secrecy="public", importance=2,
+            w.add_fact("ill", {"who": nid}, place=bed(n), secrecy="public", importance=2,
                        known_by=[nid] + w.family_of(nid))
     things_daily(w)
     # 暗中的資助者：每隔幾天替病人買藥
@@ -813,6 +839,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
                 w.adjust_opinion(suspect, "zhao", -40)
     case["status"] = "closed"
     case["arrested"] = suspect
+    from . import accuse
+
+    accuse.on_arrest(w, case, suspect, fid)
 
 
 # ---------------- 行商 ----------------

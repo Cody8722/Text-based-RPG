@@ -84,8 +84,9 @@ class MoneyIsExplainedTests(unittest.TestCase):
         w.feed = []
         sim.advance_to_next_dawn(w)
         texts = [b["text"] for b in w.feed if b["kind"] == "system"]
-        self.assertEqual(w.player["money"], before - player_mod.DAILY_COST)
-        self.assertTrue(any(f"{player_mod.DAILY_COST}文" in t and str(w.player["money"]) in t for t in texts), texts)
+        spent = before - w.player["money"]      # 基本是 DAILY_COST；鎮上米價漲了（market 的鎮外衝擊）就多一點
+        self.assertGreaterEqual(spent, player_mod.DAILY_COST)
+        self.assertTrue(any(f"{spent}文" in t and str(w.player["money"]) in t for t in texts), texts)
 
     def test_running_low_is_warned_and_the_opening_mentions_it(self):
         w = opening()
@@ -116,14 +117,17 @@ class TalkFeelsLikePeopleTests(unittest.TestCase):
 
     def test_the_ask_and_tell_lists_stay_short(self):
         """回饋：跟誰說話都是一整排打聽所有人、轉述所有傳聞。"""
-        w = opening()
         import random
 
         from support import random_play
 
-        random_play(w, 120, random.Random(3))
-        w.pending = None
-        nid = next((i for i in w.present_npcs(w.player["location"]) if not player_mod.asleep(w, i)), None)
+        for r in range(3, 9):     # 玩到最後身邊有醒著的人才量得到；換幾個隨機玩法，總有一局有人
+            w = opening()
+            random_play(w, 120, random.Random(r))
+            w.pending = None
+            nid = next((i for i in w.present_npcs(w.player["location"]) if not player_mod.asleep(w, i)), None)
+            if nid is not None:
+                break
         if nid is None:
             self.skipTest("nobody awake here in this seed")
         acts = dialogue.talk_actions(w, nid)

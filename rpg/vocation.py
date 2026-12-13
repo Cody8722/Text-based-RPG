@@ -60,10 +60,28 @@ def spend_work(w):
     w.player["worked"] = {"day": w.day, "n": worked_today(w) + 1}
 
 
+# 出身裡哪幾門是「吃飯的手藝」：郎中本來就靠看病賣藥過活、貨郎靠買賣、書生靠筆墨。
+# 其他出身帶來的見識只是見過、聽過（少爺從小看家裡做生意，懂得看人有沒有錢，卻不會站在攤子後面招呼客人）——
+# 夠聊行話、估人家底，不夠擺攤。
+BACKGROUND_CRAFTS = {"herbalist": {"herbal", "medicine_trad"}, "peddler": {"trade"}, "scholar": {"lore"}}
+
+
+def craft_domains(e: dict) -> set[str]:
+    """拿得出手、能換錢的手藝：選的技能、出身本行、天賦裁定後帶來的學識。"""
+    from .content.nature import SKILLS
+
+    out = set(BACKGROUND_CRAFTS.get(e.get("background"), ()))
+    for s in e.get("skills", []):
+        out |= set(SKILLS.get(s, {}).get("domains", []))
+    for rec in e.get("talents", []):
+        out |= set(rec.get("granted", {}).get("domains", []))
+    return out & domains(e)
+
+
 def stall_trades(w) -> list[str]:
-    """玩家實際會、而且能在市集換錢的那幾門（同一種說法只列一次）。"""
+    """玩家實際會、而且能在市集換錢的那幾門（同一種說法只列一次）。只算真正的手藝（craft_domains）。"""
     seen, out = set(), []
-    for d in sorted(domains(w.player)):
+    for d in sorted(craft_domains(w.player)):
         if d in STALL and STALL[d][0] not in seen:
             seen.add(STALL[d][0])
             out.append(d)
@@ -114,6 +132,9 @@ def do_stall(w, domain: str):
     else:
         sim.beat(w, "action", "你在市集守了一個時辰，" + ("雨下個不停，" if w.weather == "雨" else "") + "沒有人上門。" + color)
     market.note_competition(w, domain, pay)
+    from .player import footprint
+
+    footprint(w, f"頭一回{label}，" + (f"收了{pay}文。" if pay else "那天沒有人上門。"), key=f"stall:{domain}")
     w.add_fact("player_work", {"who": "player"}, place=loc, secrecy="public", importance=1,
                witnesses=sim.witnesses_at(w, loc, exclude=("player",)), log=False)
     for nid in present:

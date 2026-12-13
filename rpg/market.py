@@ -335,6 +335,15 @@ def price_note(why: list[str]) -> str:
     return "；".join(PRICE_REASONS[k] for k in why if k in PRICE_REASONS)
 
 
+def price_say(price: int, why: list[str]) -> str:
+    """賣藥的人交藥時順口說的價錢與原因（玩家是聽賣藥的人說的，所以知道）。"""
+    if not why:
+        return f"「一帖{price}文。藥材都是行商從外地運來的，價錢就是這樣。」"
+    if why == ["peer"]:
+        return f"「都是行醫的，照本錢算你{price}文就好。」"
+    return f"「一帖{price}文。{price_note(why)}。」"
+
+
 # ---------------------------------------------------------------- 窮的牙齒
 TEMPLE_CAP = 80        # 睡廟簷下，身子最多養回這麼多（流浪漢在哪都睡得著，不受限）
 CREDIT_OPINION = 30    # 店家對你的好感到這裡，才肯讓你賒一頓飯

@@ -217,7 +217,9 @@ def scene_grams(place: str) -> set[str]:
 
 
 def ambient_grams(place: str) -> set[str]:
-    return set().union(*(ngrams(x) for x in LOCATIONS[place].get("ambient", []))) if place in LOCATIONS else set()
+    from .content.locations import all_ambient
+
+    return set().union(*(ngrams(x) for x in all_ambient(place))) if place in LOCATIONS else set()
 
 
 def fresh_grams(said: str, template: str, pool: set[str]) -> set[str]:

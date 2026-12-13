@@ -8,7 +8,7 @@ LLM 完全不參與這一層。
 
 from __future__ import annotations
 
-from . import mind, sim, views
+from . import mind, sim, stance, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
 
@@ -59,7 +59,7 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
         if f["type"] == "need" and f["roles"].get("who") == teller:
             continue  # 自己的難處不會拿來閒聊，要問才說
         culprit = w.culprit_of(f)
-        if culprit == teller or f["roles"].get("borrower") == teller or f["roles"].get("lover") == teller:
+        if culprit == teller or teller in (f["roles"].get("borrower"), f["roles"].get("lover"), f["roles"].get("promiser")):
             continue
         if listener in f["roles"].values() and f["type"] not in ("help_money", "debt_paid_by"):
             continue
@@ -74,8 +74,8 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
         elif sec == "private":
             if trust < 15 and tr(t, "gossip") < 7:
                 continue
-        # 誰的事：講自己喜歡的人的壞話比較少
-        if culprit and w.opinion(teller, culprit) >= 50:
+        # 誰的事：自己喜歡的人的壞話不會主動拿出來講；被問到了才說（而且會說輕一點，見 tell）
+        if culprit and w.opinion(teller, culprit) >= 50 and topic != culprit:
             continue
         age = w.day - f["day"]
         weight = f["importance"] ** 2 + max(0, 5 - age) * 0.6 + (2 if info["src"] == "witness" else 0)
@@ -107,6 +107,9 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
             t["knows"].setdefault(rid, {"day": w.day, "src": "self"})   # 走樣的版本是講的人自己說出口的
             w.learn(listener, rid, teller)
             return rid
+    slanted = slant(w, teller, listener, fid)
+    if slanted:
+        return slanted
     if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, lo=0, hi=60):
         suspect = usual_suspect(w, teller, f)
         if suspect:
@@ -123,6 +126,28 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
             return aid
     w.learn(listener, fid, teller, view=views.retell(w, teller, listener, fid))
     return fid
+
+
+def slant(w, teller: str, listener: str, fid: str) -> str | None:
+    """傳話的人跟當事人有利害，就往對自己有利的方向說：欠他錢、跟他有仇的說重，受過他恩惠、跟他交好的說輕，
+    想巴結有權勢的替他開脫（stance.py）。說歪的版本是一條新的傳聞事實，講的人自己記得是自己這麼說的。"""
+    f = w.facts[fid]
+    subject = stance.subject_of(f)
+    st = stance.stance(w, teller, subject)
+    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), lo=0, hi=80):
+        return None
+    how = stance.direction(*st)
+    if f["data"].get("slant") == how and f["data"].get("amount") is None:
+        return None      # 已經是同一個方向的說法，又沒有數字可以再加減：照原樣講
+    rid = w.add_fact(f["type"], f["roles"], place=f["place"], data=stance.slanted_data(w, f, how),
+                     secrecy=f["secrecy"], importance=f["importance"], truth=False,
+                     rumor_of=w.root_fact(fid)["id"], log=False)
+    w.facts[rid]["data"]["slant_why"] = st[1]
+    w.bump("rumor_slanted")
+    w.bump(f"rumor_slanted:{how}:{st[1]}")
+    w.npcs[teller]["knows"].setdefault(rid, {"day": w.day, "src": "self"})
+    w.learn(listener, rid, teller)
+    return rid
 
 
 def usual_suspect(w, teller: str, report: dict) -> str | None:
@@ -183,7 +208,7 @@ def w_speculate(w, n):
         return 0
     if not open_reports(w, n):
         return 0
-    return (tr(n, "gossip") + (10 - tr(n, "honesty"))) / 10
+    return (tr(n, "gossip") + (10 - tr(n, "honesty"))) / 10 * (1 + max(0, stance.lean(n, "wary")) / 4)
 
 
 def r_speculate(w, n):
@@ -262,11 +287,22 @@ def w_borrow(w, n):
     return 6 + n["stress"] / 10
 
 
+def generosity(l: dict) -> float:
+    """肯不肯借錢、幫人：天性（kind）加上經歷（被幫過的人更肯，被偷過、被倒過帳的人更不肯）。"""
+    return tr(l, "kind") + stance.lean(l, "open") / 2 - max(0, stance.lean(l, "wary")) / 3
+
+
+def lend_chance(w, lender: str, borrower: str) -> float:
+    l = w.npcs[lender]
+    return generosity(l) * 8 + w.opinion(lender, borrower) / 2
+
+
 def find_lender(w, n, amount):
     best = []
     for lid, l in w.npcs.items():
         if lid == n["id"] or l["status"] != "normal" or lid == "qian" or l.get("bedridden") or lid in n.get("family", []):
             continue
+        # 借錢的人只看得到對方的交情與家底，看不到對方心裡改了什麼——開口了才知道肯不肯
         if w.opinion(n["id"], lid) >= 25 and w.opinion(lid, n["id"]) >= 35 and \
                 mind.perceived_wealth(w, n["id"], lid) >= amount + 30 and tr(l, "kind") >= 5:
             best.append((lid, w.opinion(lid, n["id"]) + tr(l, "kind") * 5))
@@ -282,7 +318,10 @@ def r_borrow(w, n):
     n["borrowed_day"] = w.day
     causes = [n.get("need_fact", {}).get(f"need:{nd['type']}")] + n.get("losses", [])[-1:]
     lender = find_lender(w, n, amount)
-    if lender and w.roll(tr(w.npcs[lender], "kind") * 8 + w.opinion(lender, n["id"]) / 2):
+    if lender and not w.roll(lend_chance(w, lender, n["id"])):
+        refused(w, lender, n, causes)
+        lender = None
+    if lender:
         interest = 10 if lender == "su" else 0
         days = w.rng.randint(6, 10)
         place = n["location"]
@@ -307,7 +346,29 @@ def r_borrow(w, n):
     w.add_loan(lender, n["id"], amount, days, interest, secured=secured, cause=causes[0], fact_id=fid)
     if lender != "qian":
         w.adjust_opinion(n["id"], lender, 15)
+        why = stance.last_reason(w.npcs[lender], "open", +1)
+        if why and stance.lean(w.npcs[lender], "open") >= 2:
+            w.facts[fid]["data"]["because"] = why["why"]     # 「自己落難時也有人幫過」
+            if why["fact"] in w.facts:
+                w.facts[fid]["causes"].append(why["fact"])
     sim.emit(w, fid, place)
+
+
+def refused(w, lender: str, n: dict, causes):
+    """開口借錢被回絕。如果是經歷讓這個人變得不肯借（被偷過、借出去的錢打了水漂），
+    就留下一條事實：當事人知道，旁人可能看到——傳開了，大家就知道這個人為什麼變了。"""
+    l = w.npcs[lender]
+    why = None
+    if tr(l, "kind") * 8 + w.opinion(lender, n["id"]) / 2 > lend_chance(w, lender, n["id"]):
+        why = stance.last_reason(l, "wary", +1) or stance.last_reason(l, "open", -1)
+    if not why:
+        return
+    fid = w.add_fact("loan_refused", {"lender": lender, "borrower": n["id"]}, place=l["location"],
+                     data={"because": why["why"]}, secrecy="private", importance=2,
+                     causes=[why["fact"]] + [c for c in causes if c][:1], known_by=[lender, n["id"]],
+                     witnesses=sim.witnesses_at(w, l["location"], exclude=(lender, n["id"]), notice_pct=40))
+    w.bump("loan_refused")
+    sim.emit(w, fid, l["location"])
 
 
 # ---------------- 買藥／看大夫 ----------------
@@ -343,7 +404,7 @@ def r_medicine(w, n):
 
 # ---------------- 偷 ----------------
 def w_steal(w, n):
-    h = tr(n, "honesty")
+    h = tr(n, "honesty") + min(0, stance.lean(n, "law")) / 3     # 被冤枉過的人：「反正官府也不講理」
     nd = sim.unmet_need(n)
     desperate = nd is not None or n["money"] < 5 or n.get("hungry_days", 0) >= 2
     if h >= 7 or not desperate:
@@ -383,6 +444,8 @@ def r_steal(w, n):
     n["location"] = place
     owner_here = victim == "player" or (w.free(victim) and w.npcs[victim]["location"] == place)
     alert = 30 if owner_here and w.period != 5 else 0
+    if victim != "player" and owner_here:
+        alert += max(0, stance.lean(w.npcs[victim], "wary")) * 3   # 被偷過的人錢看得緊
     if place == "den":
         alert += 25   # 賭坊裡總有幾雙眼睛盯著錢
     success = w.roll(60 - alert + (5 - tr(n, "honesty")) * 2)
@@ -415,7 +478,7 @@ def r_steal(w, n):
 
 # ---------------- 接濟 ----------------
 def w_help(w, n):
-    if tr(n, "kind") < 5 or w.day - n.get("last_help_day", -99) < 5:
+    if generosity(n) < 5 or w.day - n.get("last_help_day", -99) < 5:
         return 0
     best = 0
     for fid in n["knows"]:
@@ -427,7 +490,7 @@ def w_help(w, n):
             continue
         op = w.opinion(n["id"], who)
         if op >= 35 and n["money"] >= 50:
-            best = max(best, (tr(n, "kind") - 3) * op / 80)
+            best = max(best, (generosity(n) - 3) * op / 80)
     return best
 
 
@@ -457,8 +520,10 @@ def r_help(w, n):
         w.add_fact("found_purse", {"who": who}, data={"amount": got}, secrecy="private", importance=2,
                    causes=[hid], known_by=[who], log=False)
     else:
+        why = stance.last_reason(n, "open", +1) if stance.lean(n, "open") >= 2 else None
         hid = w.add_fact("help_money", {"giver": n["id"], "receiver": who}, place=w.npcs[who]["location"],
-                         data={"amount": got}, secrecy="private", importance=3, causes=[fid], known_by=[n["id"], who])
+                         data={"amount": got, **({"because": why["why"]} if why else {})}, secrecy="private",
+                         importance=3, causes=[fid] + ([why["fact"]] if why else []), known_by=[n["id"], who])
         sim.emit(w, hid, w.npcs[who]["location"])
     w.stress(who, -15)
     w.bump("help")
@@ -571,7 +636,8 @@ def w_report(w, n):
     culprit = mind.believed_actor(w, n["id"], fid)
     fear = 4 if culprit in ("qian", "liu6", w.flags.get("collector2")) and tr(n, "courage") < 6 else 0
     near = 2 if n["location"] in ("yamen", "street", w.npcs["zhao"]["location"]) else 0.6
-    return max(0, (tr(n, "honesty") - 3 + n["blame"].get(culprit, 0) / 20 - fear) * near)
+    trust_law = stance.lean(n, "law") * 0.8          # 被冤枉過的人不想再跟官府打交道
+    return max(0, (tr(n, "honesty") - 3 + n["blame"].get(culprit, 0) / 20 - fear + trust_law) * near)
 
 
 def r_report(w, n):
