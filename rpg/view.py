@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import player as player_mod
-from . import mind, rapport, speech
+from . import mind, rapport, speech, talents
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -169,6 +169,17 @@ def people(w) -> list[dict]:
     return out
 
 
+def deeds(w, limit: int = 40) -> list[dict]:
+    """足跡：你做過的事（世界記下的事實）＋你自己記得的幾個里程碑（頭一回擺攤、跟誰熟了），新的在前，附日子。"""
+    p = w.player
+    out = [(w.facts[f]["day"], i, T.fact_text(w, w.facts[f])) for i, f in enumerate(p["deeds"]) if f in w.facts]
+    n = len(out)
+    out += [(fp["day"], n + i, fp["text"]) for i, fp in enumerate(p.get("footprints", []))]
+    # 同一天裡照做的先後：事實依加入順序，里程碑依記下的回合（跟事實的回合交錯時，以日子為主）
+    out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [{"day": w.display_day(d), "text": t} for d, _, t in out[:limit]]
+
+
 def self_view(w) -> dict:
     """玩家對自己與身邊事物的理解——全部是玩家腦中的版本：自己的說法、自己的推測、自己對東西的叫法。
     不放：天賦實際被裁定成什麼、能力的真實強度、東西的真實身分。"""
@@ -191,6 +202,8 @@ def self_view(w) -> dict:
     return {
         "skills": [SKILLS[s]["name"] for s in p.get("skills", [])],
         "talent": p.get("talent_text", ""),
+        # 世界認不出的那幾句：明說只是來歷（裁定出來的真實效果仍然不放）
+        "talent_background": talents.unrecognized_claims(p),
         "observations": obs,
         "notes": [n["text"] for n in m.get("notes", [])[-8:]],
     }
@@ -264,7 +277,7 @@ def build(w, beats: list[dict] | None = None) -> dict:
                     for a in actions],
         "journal": journal(w),
         "people": people(w),
-        "deeds": [T.fact_text(w, w.facts[f]) for f in reversed(p["deeds"][-30:]) if f in w.facts],
+        "deeds": deeds(w),
         "self": self_view(w),
         "beats": [{"kind": b["kind"], "text": b["text"], **({"speaker": w.name(b["speaker"])} if b.get("speaker") else {})}
                   for b in (beats or [])],

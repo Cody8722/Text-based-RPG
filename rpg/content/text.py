@@ -59,6 +59,13 @@ def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player
 
 
 # ---------------- 事實 → 一句話（見聞錄、傳話、算命都用它） ----------------
+# 藥價的原因：選項上的短註（label）與賣藥的人說的話（say，{n}＝價錢）。代號由 sim.medicine_quote 給
+MED_PRICE_WHY = {
+    "base": {"label": "", "say": "「一帖{n}文。藥材都是行商從外地運來的，價錢就是這樣。」"},
+    "peer": {"label": "同行照本錢算", "say": "「都是行醫的，照本錢算你{n}文就好。」"},
+}
+
+
 def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
     out = _fact_text(w, f, speaker=speaker, listener=listener)
     tail = slant_tail(f) + because_tail(w, f, speaker=speaker, listener=listener)
