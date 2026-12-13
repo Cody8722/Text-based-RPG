@@ -190,6 +190,9 @@ def day_start(w: World):
     discover_thefts(w)
     investigate(w)
     trader(w)
+    from . import market
+
+    market.daily(w)
     mischief(w)
     drifters(w)
     for n in w.npcs.values():
@@ -826,6 +829,7 @@ def trader(w: World):
         hu["status"] = "normal"
         hu["leave_day"] = w.day + 2
         w.medicine_stock = min(MAX_MED_STOCK, w.medicine_stock + w.rng.randint(3, 5))
+        w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
         hu["money"] += 100
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])

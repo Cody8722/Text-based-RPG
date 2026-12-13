@@ -153,9 +153,12 @@ def talk_actions(w, nid) -> list[dict]:
         if w.opinion(nid, "player") >= 10 and w.period in (1, 2, 3) and vocation.can_work(w):
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     if nid == "bai" and n["status"] == "normal":
-        price = 22 if p["background"] == "herbalist" else sim.MEDICINE_PRICE
+        from . import market
+
+        price, why = market.medicine_price(w)
         if p["money"] >= price:
-            out.append(act("buy_med", f"買一帖藥（{price}文）" + ("" if w.medicine_stock > 0 else "——好像斷貨了"), "role"))
+            note = market.price_note(why) if w.medicine_stock > 0 else "好像斷貨了"
+            out.append(act("buy_med", f"買一帖藥（{price}文）" + (f"——{note}" if note else ""), "role"))
         if p["health"] < 80 and p["money"] >= sim.DOCTOR_FEE:
             out.append(act("doctor_self", f"請白大夫看看你的傷（{sim.DOCTOR_FEE}文）", "role"))
     if nid == "tie" and n["status"] == "normal" and p["money"] >= 10 and w.period in (0, 1, 2, 3):
@@ -649,8 +652,10 @@ def h_give_med(w, nid, _):
 def h_work(w, nid, _):
     from . import vocation
 
+    from . import market
+
     vocation.spend_work(w)
-    pay = w.rng.randint(6, 10)
+    pay = int(w.rng.randint(6, 10) * market.vigor(w))     # 餓著、身子虛，做得慢，拿得也少
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")
@@ -663,7 +668,9 @@ def h_buy_med(w, nid, _):
     if w.medicine_stock <= 0:
         say(w, nid, f"{w.name(nid)}搖搖頭：「藥材斷了，得等行商來。」")
         return
-    price = 22 if w.player["background"] == "herbalist" else sim.MEDICINE_PRICE
+    from . import market
+
+    price, _ = market.medicine_price(w)
     w.transfer("player", "bai", price)
     w.medicine_stock -= 1
     w.player["inventory"]["medicine"] = w.player["inventory"].get("medicine", 0) + 1

@@ -150,6 +150,10 @@ def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") 
         knower = speaker or listener
         info = (w.ent(knower)["knows"].get(f["id"]) if knower == "player" or knower in w.npcs else None) or {}
         return views.render(w, f, info.get("view"), speaker=speaker, listener=listener) + "。"
+    if t == "trade_rivalry":
+        return f"{g('rival')}嫌{g('who')}在市集擺攤{d.get('trade', '')}，搶了自己的生意。"
+    if t == "charity":
+        return f"{g('giver')}在土地廟前熬粥，分給逃難來的人。"
     if t == "player_work":
         return f"{g('who')}在{_loc(f['place'])}幹了一陣活。"
     return f"（{t}）"

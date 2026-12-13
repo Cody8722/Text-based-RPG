@@ -7,7 +7,7 @@ import unittest
 
 from support import new_world
 
-from rpg import econ, sim, view, vocation
+from rpg import econ, market, sim, view, vocation
 from rpg import player as player_mod
 from rpg.game import intro_beats
 from rpg.world import TICKS_PER_DAY, TICKS_PER_PERIOD
@@ -110,7 +110,7 @@ class WorkIsTiringTests(unittest.TestCase):
         self.assertIn("work", ids(w), "with strength left, the same person does offer chores")
 
     def test_stall_pay_is_whole_customers(self):
-        """擺攤的收入只來自擲骰決定的客人數 × 價錢；下雨上門的人少。"""
+        """擺攤的收入只來自擲骰決定的客人數 × 價錢（生意好時每位多一文）；客流的浮動見 test_market。"""
         for seed in range(1, 9):
             w = opening(seed=seed, bg="scholar")
             at(w, "market", 1)
@@ -118,8 +118,8 @@ class WorkIsTiringTests(unittest.TestCase):
             player_mod.perform(w, "stall:lore")
             gained = w.player["money"] - before
             price = vocation.STALL["lore"][2]
-            self.assertEqual(gained % price, 0)
-            self.assertLessEqual(gained, price * (vocation.STALL_PASSERS + 3))
+            self.assertTrue(gained % price == 0 or gained % (price + 1) == 0, gained)
+            self.assertLessEqual(gained, (price + 1) * (vocation.STALL_PASSERS + 3 + market.REP_MAX // 3))
 
 
 class HealerTests(unittest.TestCase):
