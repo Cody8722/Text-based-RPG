@@ -95,7 +95,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     t = w.npcs[teller]
     culprit = w.culprit_of(f)
     if culprit and f["type"] in ("theft", "fight", "debt_beating", "caught_stealing", "theft_report") and \
-            w.roll((10 - tr(t, "honesty")) * 4, lo=0, hi=60):
+            w.roll((10 - tr(t, "honesty")) * 4, hi=60):   # 再老實的人也有 3% 會說歪
         # 替罪的人不能是這件事裡本來就有的人（不然會傳成「某某偷了自己的錢」）
         disliked = [(o, -v) for o, v in t["opinions"].items() if v <= -25 and o in w.npcs
                     and o not in f["roles"].values() and w.npcs[o]["status"] in ("normal", "jailed")]
@@ -114,7 +114,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     slanted = slant(w, teller, listener, fid)
     if slanted:
         return slanted
-    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, lo=0, hi=60):
+    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, hi=60):
         suspect = usual_suspect(w, teller, f)
         if suspect:
             # 街坊揣測：「八成是某某幹的」——這是一條新的、真假未定的指控
@@ -138,7 +138,7 @@ def slant(w, teller: str, listener: str, fid: str) -> str | None:
     f = w.facts[fid]
     subject = stance.subject_of(f)
     st = stance.stance(w, teller, subject)
-    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), lo=0, hi=80):
+    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), hi=80):
         return None
     how = stance.direction(*st)
     if f["data"].get("slant") == how and f["data"].get("amount") is None:
@@ -584,9 +584,6 @@ def r_fight(w, n):
     reason = "報仇" if n["blame"].get(target, 0) >= 50 else ""
     from . import bonds
 
-    # 熟人跟人起衝突：可能剛好鬧在你眼前（白盒機率，記在 _arc_log）
-    if not sim.player_here(w, loc) and bonds.draw_here(w, (n["id"], target), "fight"):
-        loc = w.player["location"]
     bonds.note_burst(w, (n["id"], target), "fight", loc)
     if sim.player_here(w, loc):
         sim.open_pending_beating(w, n["id"], target, loc, None, mode="fight", reason=reason)
@@ -682,12 +679,17 @@ def r_flee(w, n):
     seen = ["laohe"] if via == "boat" else (["wu"] if w.free("wu") else [])
     from . import bonds
 
-    # 認識你的人（或你聽過風聲的人）要走：可能臨走前經過你身邊（白盒機率，記在 _arc_log）
-    farewell = bonds.draw_here(w, (n["id"],), "fled")
-    bonds.note_burst(w, (n["id"],), "fled", w.player["location"] if farewell else None)
-    if farewell:
+    # 人在哪裡走，就在哪裡走：玩家剛好在碼頭／城門才看得到；不在場的，事後從別人那裡聽說。
+    place = "dock" if via == "boat" else "gate"
+    here = w.player.get("arrived", True) and sim.player_here(w, place)
+    bonds.note_burst(w, (n["id"],), "fled", place)
+    if here:
         seen = seen + ["player"]
-        sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
+        if n["id"] in w.player["met"] and bonds.level(w, n["id"]) >= 1:
+            sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
+        else:
+            who = w.name(n["id"]) if n["id"] in w.player["met"] else n["role"]
+            sim.beat(w, "witness", f"一個背著小包袱的{who}低著頭從你身邊走過，頭也不回地出了鎮。")
     n["status"] = "fled"
     n["location"] = None
     fid = w.add_fact("fled", {"who": n["id"]}, place="dock" if via == "boat" else "gate", data={"via": via},

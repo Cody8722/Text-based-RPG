@@ -171,7 +171,16 @@ class StallMarketTests(unittest.TestCase):
     def test_word_of_mouth_grows_with_steady_work(self):
         w = opening(seed=3, bg="scholar")
         lines = []
-        odds0 = market.stall_odds(w, "lore", vocation.STALL["lore"][3])
+
+        def calm_odds():      # 只比口碑：需求固定（行商、鎮外衝擊什麼時候來都是擲骰的）
+            orig = market.demand
+            market.demand = lambda w_, d: (1.0, [])
+            try:
+                return market.stall_odds(w, "lore", vocation.STALL["lore"][3])
+            finally:
+                market.demand = orig
+
+        odds0 = calm_odds()
         for _ in range(5):
             w.weather = "晴"
             at(w, "market", 1)
@@ -180,7 +189,7 @@ class StallMarketTests(unittest.TestCase):
         self.assertGreaterEqual(market.reputation(w, "lore"), 3)
         self.assertTrue(any(t in lines for t in market.REP_LINES.values()), "regulars are mentioned once word spreads")
         w.weather = "晴"
-        odds1 = market.stall_odds(w, "lore", vocation.STALL["lore"][3])
+        odds1 = calm_odds()
         self.assertGreater(odds1["pct"] + odds1["extra"] * 10, odds0["pct"] + odds0["extra"] * 10)
         # 不擺就慢慢淡掉
         for _ in range(8):
@@ -367,12 +376,16 @@ class ShockTests(unittest.TestCase):
                 starts.append(w.day)
         return w, starts
 
-    def test_shocks_come_every_five_to_seven_days(self):
-        for seed in (1, 2, 3):
-            w, starts = self.run_days(seed, 30)
+    def test_shocks_come_about_every_five_to_seven_days_but_never_on_a_fixed_day(self):
+        gaps = []
+        for seed in range(1, 11):
+            w, starts = self.run_days(seed, 40)
             self.assertGreaterEqual(len(starts), 4, starts)
-            gaps = [b - a for a, b in zip(starts, starts[1:])]
-            self.assertTrue(all(5 <= g <= 7 for g in gaps), gaps)
+            gaps += [b - a for a, b in zip(starts, starts[1:])]
+        self.assertGreaterEqual(min(gaps), market.SHOCK_GAP[0], gaps)
+        mean = sum(gaps) / len(gaps)
+        self.assertTrue(5 <= mean <= 7, (mean, gaps))
+        self.assertGreater(max(gaps), market.SHOCK_GAP[1], "past the due day it is still a roll, so some come late")
 
     def force(self, kind, bg="herbalist"):
         w = opening(bg=bg)
@@ -382,7 +395,10 @@ class ShockTests(unittest.TestCase):
         market.SHOCKS = {kind: orig[kind]}
         try:
             feed_before = len(w.feed)
-            dawn(w)
+            for _ in range(15):      # 到期之後每天擲骰，等它來
+                dawn(w)
+                if market.active_shock(w):
+                    break
         finally:
             market.SHOCKS = orig
         self.assertEqual(market.active_shock(w)["kind"], kind)
@@ -432,7 +448,10 @@ class ShockTests(unittest.TestCase):
         orig = market.SHOCKS
         market.SHOCKS = {"cold_wave": orig["cold_wave"]}
         try:
-            dawn(w)
+            for _ in range(15):
+                dawn(w)
+                if market.active_shock(w):
+                    break
         finally:
             market.SHOCKS = orig
         self.assertGreaterEqual(len(market.sick_people(w)), 2)

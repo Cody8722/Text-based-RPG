@@ -5,7 +5,7 @@
 - 搶同行的生意：玩家看病收的錢，是同行少看的病人——清晨從同行的進帳扣掉一半（`daily`）。
   連著幾天，同行會有反應：照自己的性子與對玩家的看法，來談合作、讓價、或在背後說話（`note_competition`）。
 - 藥價（`medicine_price`）回傳價錢與原因代號；`PRICE_REASONS` 是賣藥的人會怎麼說（玩家是聽賣藥的人說的，所以知道）。
-- 鎮外衝擊（`shocks_daily`）：大約每五到七天一次，持續兩三天；同時改變物價、鎮上的人、玩家能做的事。
+- 鎮外衝擊（`shocks_daily`）：隔幾天之後每天擲骰，平均大約每五到七天一次，持續兩三天；同時改變物價、鎮上的人、玩家能做的事。
 - 窮的牙齒：挨餓、露宿讓人虛，虛了做活打折扣（`vigor`）；翻身的路：熟人賒一頓飯、有人看不下去塞錢、碼頭零工。
 - 出身的壓力：帶著一大筆錢進鎮的人吃不慣粗茶淡飯（頭幾天花得多），也容易被人盯上（`mark_daily`）。
 """
@@ -592,7 +592,8 @@ SHOCKS = {
                   "start": "這幾天忽冷忽熱，鎮上不少人著了風寒，咳嗽聲此起彼落",
                   "end": "天氣穩了下來，街上咳嗽的人少了。"},
 }
-SHOCK_GAP = (5, 7)      # 一次衝擊開始到下一次開始，隔幾天
+SHOCK_GAP = (4, 6)      # 一次衝擊開始之後，至少隔幾天才可能有下一次
+SHOCK_DUE_PCT = 60      # 到期之後每天擲一次要不要來（不排定哪一天一定來；平均間隔約跟舊的五到七天一樣）
 
 
 def active_shock(w) -> dict | None:
@@ -623,7 +624,7 @@ def shocks_daily(w):
     if active_shock(w):
         during(w, w.flags["_shock"])
         return
-    if w.day < w.flags["_shock_next"]:
+    if w.day < w.flags["_shock_next"] or not w.roll(SHOCK_DUE_PCT):
         return
     kind = w.rng.choice(sorted(k for k in SHOCKS if not (sh and sh["kind"] == k)))
     lo, hi = SHOCKS[kind]["days"]

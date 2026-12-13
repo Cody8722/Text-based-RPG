@@ -134,7 +134,7 @@ class LevelTests(unittest.TestCase):
                 visit()
                 if a in {x["id"] for x in player_mod.available_actions(w)}:
                     beats += player_mod.perform(w, a)
-            if w.player.get("talking_to"):
+            if w.player.get("talking_to") and "end_talk" in {x["id"] for x in player_mod.available_actions(w)}:
                 beats += player_mod.perform(w, "end_talk")
             while w.pending:
                 seen.append(dict(w.pending))
@@ -332,30 +332,45 @@ class BranchTests(unittest.TestCase):
             costs.append(before - w.opinion(nid, "player"))
         self.assertGreater(costs[1], costs[0])
 
-    def test_strangers_are_never_pulled_to_you_and_the_dice_are_untouched(self):
-        w = new_world(63, "drifter")
-        w.player["location"] = "market"
-        a, b = townsfolk(w, 2, 63)
-        w.npcs[a]["location"] = w.npcs[b]["location"] = "dock"
-        state = w.rng.getstate()
-        self.assertFalse(bonds.draw_here(w, (a, b), "fight"))
-        self.assertEqual(state, w.rng.getstate(), "no roll at all for people you do not know")
-        self.assertEqual(w.npcs[a]["location"], "dock")
-
-    def test_every_pull_is_logged_and_capped(self):
+    def test_nobody_is_moved_to_the_player(self):
+        """世界不替玩家挪人：熟人的事在他原本所在的地方發生（2026-12 作者決定）。"""
+        self.assertFalse(hasattr(bonds, "draw_here") or hasattr(bonds, "stir_feud"))
         w = new_world(64, "drifter")
         w.player["money"] = 200
         befriend(w, townsfolk(w, 4, 64), talks=30, days=7, op=70)
         social_days(w, 10, random.Random(64))
-        draws = [e for e in bonds.arc_log(w) if e["kind"] in ("draw", "seek", "invite", "meet", "tell_signal")]
-        self.assertTrue(draws)
-        for e in draws:
+        kinds = {e["kind"] for e in bonds.arc_log(w)}
+        self.assertFalse(kinds & {"draw", "meet"}, kinds)
+
+    def test_every_roll_about_the_player_is_logged_and_capped(self):
+        w = new_world(64, "drifter")
+        w.player["money"] = 200
+        befriend(w, townsfolk(w, 4, 64), talks=30, days=7, op=70)
+        social_days(w, 10, random.Random(64))
+        rolls = [e for e in bonds.arc_log(w) if e["kind"] in ("seek", "invite", "tell_signal")]
+        self.assertTrue(rolls)
+        for e in rolls:
             self.assertIn("hit", e)
-            self.assertLessEqual(e["pct"], max(bonds.DRAW_CAP, 50))
+            self.assertLessEqual(e["pct"], 50)
+
+    def test_a_friend_fleeing_is_seen_only_by_someone_actually_there(self):
+        from rpg import behaviors
+
+        for at_gate in (False, True):
+            w = new_world(65, "drifter")
+            nid = townsfolk(w, 1, 65)[0]
+            befriend(w, [nid], talks=30, days=7, op=70)
+            w.player["location"] = "gate" if at_gate else "market"
+            n = w.npcs[nid]
+            n["money"] = 0          # 走城門，不搭船
+            behaviors.r_flee(w, n)
+            fid = next(f for f in reversed(list(w.facts)) if w.facts[f]["type"] == "fled" and w.facts[f]["roles"]["who"] == nid)
+            self.assertEqual(w.facts[fid]["place"], "gate")
+            self.assertEqual(fid in w.player["knows"], at_gate, "only a player standing at the gate sees them go")
 
 
 class ArcTests(unittest.TestCase):
-    """第 12 條：偵測敘事壓力、事前放出風聲；長局裡至少有一條在玩家在場時爆發，且玩家事前聽過風聲。"""
+    """第 12 條：偵測敘事壓力、事前放出風聲；長局裡至少有一條在玩家事前聽過風聲之後爆發（在哪裡爆發照世界原本的作息）。"""
 
     def test_a_growing_feud_becomes_a_rumor_people_pass_around(self):
         w = new_world(71, "drifter")
@@ -378,20 +393,17 @@ class ArcTests(unittest.TestCase):
         bonds.update_arcs(w)
         self.assertEqual(sum(1 for f in w.facts.values() if f["type"] == "tension" and f["roles"].get("a") in (a, b)), 1)
 
-    def test_long_games_see_an_arc_break_in_front_of_a_forewarned_player(self):
+    def test_long_games_see_an_arc_break_after_the_player_was_forewarned(self):
         hits = []
         for seed in range(1, 13):
             w = new_world(seed, "drifter")
             w.player["money"] = 300
             social_days(w, 30, random.Random(seed))
             for e in bonds.arc_log(w):
-                if e["kind"] == "burst" and e["present"] and e["signal_known"]:
-                    arc = bonds.arcs(w).get(e["arc"])
-                    sig = arc and arc.get("signal")
-                    if sig:
-                        self.assertLessEqual(w.player["knows"][sig]["day"], e["day"], "the warning came first")
-                    hits.append((seed, e["arc"], e["what"]))
-        self.assertTrue(hits, "in long games at least one arc breaks where a forewarned player can see it")
+                if e["kind"] == "burst" and e["signal_known"] and e.get("signal") in w.player["knows"]:
+                    self.assertLessEqual(w.player["knows"][e["signal"]]["day"], e["day"], "the warning came first")
+                    hits.append((seed, e["arc"], e["what"], e["present"]))
+        self.assertTrue(hits, "in long games at least one arc breaks after a forewarned player heard the rumor")
 
     def test_idle_worlds_are_untouched_by_the_nudges(self):
         """玩家誰也不認識、待在客棧不動：沒有任何一次「拉到你眼前」的擲骰。"""
