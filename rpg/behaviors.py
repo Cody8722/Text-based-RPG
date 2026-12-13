@@ -89,8 +89,9 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     culprit = w.culprit_of(f)
     if culprit and f["type"] in ("theft", "fight", "debt_beating", "caught_stealing", "theft_report") and \
             w.roll((10 - tr(t, "honesty")) * 4, lo=0, hi=60):
-        disliked = [(o, -v) for o, v in t["opinions"].items() if v <= -25 and o in w.npcs and o != culprit
-                    and w.npcs[o]["status"] in ("normal", "jailed")]
+        # 替罪的人不能是這件事裡本來就有的人（不然會傳成「某某偷了自己的錢」）
+        disliked = [(o, -v) for o, v in t["opinions"].items() if v <= -25 and o in w.npcs
+                    and o not in f["roles"].values() and w.npcs[o]["status"] in ("normal", "jailed")]
         if disliked:
             scapegoat = max(disliked, key=lambda kv: kv[1])[0]
             roles = dict(f["roles"])
