@@ -6,7 +6,12 @@
 
 from __future__ import annotations
 
+from . import stance
+
 HARM_TYPES = {"theft", "caught_stealing", "debt_beating", "fight", "accusation", "death"}
+# 玩家說出口的話與承諾的後果：各自的模組處理（accuse.py、prying.py、promises.py）
+CONSEQUENCE_TYPES = {"denial", "wild_accusations", "accusation_upheld", "false_accusation", "case_solved",
+                     "prying", "promise", "promise_kept", "promise_broken"}
 
 
 def _victim_of(f):
@@ -72,10 +77,24 @@ def on_learn(w, who: str, fid: str, src: str):
     f = w.facts[fid]
     t, r = f["type"], f["roles"]
     if who == "player":
+        from . import verdicts
+
+        verdicts.on_player_learn(w, fid)
         return
     n = w.npcs[who]
+    stance.experience(w, who, fid)     # 切身的經歷會改寫一個人往後的傾向（被偷過的人變多疑……）
     if t == "act":
         return on_learn_act(w, who, fid, src)
+    if t in CONSEQUENCE_TYPES or (t == "accusation" and r.get("accuser") == "player"):
+        from . import accuse, promises, prying
+
+        if accuse.react(w, who, fid) or prying.react(w, who, fid) or promises.react(w, who, fid):
+            if t != "accusation":
+                return
+            # 玩家的指認：當事人與在乎他的人已經反應完；捕頭照樣把它掛到案子上
+            if who == "zhao":
+                _attach_case(w, who, f, fid)
+            return
 
     culprit = w.culprit_of(f)
     victim = _victim_of(f)
@@ -89,6 +108,11 @@ def on_learn(w, who: str, fid: str, src: str):
             # 指控的可信度取決於聽的人信不信得過指控的人
             trust = w.opinion(who, r.get("accuser")) if r.get("accuser") not in (None, "player") else 10
             hit = hit // 2 if trust < 20 else hit
+        slant = f["data"].get("slant")      # 聽到的是說重了還是說輕了的版本：照自己聽到的版本反應
+        if slant == "harsh":
+            hit += 4
+        elif slant in ("soft", "shield"):
+            hit //= 2
         w.adjust_opinion(who, culprit, -hit)
         if care >= 60:
             add = 70 if t == "death" else 45 if victim == who else 30
@@ -158,7 +182,15 @@ def on_learn(w, who: str, fid: str, src: str):
             n["to_report"].append(fid)
 
     # 捕頭聽到跟犯罪有關的事，掛到案件上（案件只看他「知道」什麼）
-    if who == "zhao" and t in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight", "accusation", "clue"):
+    if who == "zhao":
+        _attach_case(w, who, f, fid)
+
+
+def _attach_case(w, who, f, fid):
+    victim = _victim_of(f)
+    if f["type"] == "accusation":
+        victim = f["roles"].get("victim")
+    if f["type"] in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight", "accusation", "clue"):
         root = w.root_fact(fid)
         crime_id = f["data"].get("crime") or root["id"]
         if crime_id in w.facts:

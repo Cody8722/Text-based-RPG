@@ -7,7 +7,7 @@ import unittest
 
 from support import new_world
 
-from rpg import econ, sim, view, vocation
+from rpg import econ, market, sim, view, vocation
 from rpg import player as player_mod
 from rpg.game import intro_beats
 from rpg.world import TICKS_PER_DAY, TICKS_PER_PERIOD
@@ -110,7 +110,7 @@ class WorkIsTiringTests(unittest.TestCase):
         self.assertIn("work", ids(w), "with strength left, the same person does offer chores")
 
     def test_stall_pay_is_whole_customers(self):
-        """擺攤的收入只來自擲骰決定的客人數 × 價錢；下雨上門的人少。"""
+        """擺攤的收入只來自擲骰決定的客人數 × 價錢（生意好時每位多一文）；客流的浮動見 test_market。"""
         for seed in range(1, 9):
             w = opening(seed=seed, bg="scholar")
             at(w, "market", 1)
@@ -118,8 +118,8 @@ class WorkIsTiringTests(unittest.TestCase):
             player_mod.perform(w, "stall:lore")
             gained = w.player["money"] - before
             price = vocation.STALL["lore"][2]
-            self.assertEqual(gained % price, 0)
-            self.assertLessEqual(gained, price * (vocation.STALL_PASSERS + 3))
+            self.assertTrue(gained % price == 0 or gained % (price + 1) == 0, gained)
+            self.assertLessEqual(gained, (price + 1) * (vocation.STALL_PASSERS + 3 + market.REP_MAX // 3))
 
 
 class HealerTests(unittest.TestCase):
@@ -134,17 +134,22 @@ class HealerTests(unittest.TestCase):
         return nid
 
     def test_herbalist_background_can_treat_and_gets_a_fee(self):
-        w = opening(bg="herbalist")
-        at(w, "market", 1)
-        nid = self.sick_patient(w)
-        self.assertIn(f"diagnose:{nid}", ids(w))
-        self.assertIn(f"cure:{nid}", ids(w), "a travelling herbalist can treat people without picking a skill")
-        before, health = w.player["money"], w.npcs[nid]["health"]
-        player_mod.perform(w, f"cure:{nid}")
-        fee = w.player["money"] - before
-        self.assertGreater(w.npcs[nid]["health"], health)
-        self.assertTrue(0 < fee <= vocation.FEE_CAP, fee)
-        self.assertNotIn(f"cure:{nid}", ids(w), "one treatment per patient per day")
+        # 施治本身有可靠度（偶爾使不出來），所以看幾個種子裡至少有治好、收到診金的
+        worked = 0
+        for seed in range(5, 11):
+            w = opening(seed=seed, bg="herbalist")
+            at(w, "market", 1)
+            nid = self.sick_patient(w)
+            self.assertIn(f"diagnose:{nid}", ids(w))
+            self.assertIn(f"cure:{nid}", ids(w), "a travelling herbalist can treat people without picking a skill")
+            before, health = w.player["money"], w.npcs[nid]["health"]
+            player_mod.perform(w, f"cure:{nid}")
+            fee = w.player["money"] - before
+            self.assertNotIn(f"cure:{nid}", ids(w), "one treatment per patient per day")
+            if w.npcs[nid]["health"] > health:
+                worked += 1
+                self.assertTrue(0 < fee <= vocation.FEE_CAP, fee)
+        self.assertGreaterEqual(worked, 3)
 
     def test_no_fee_for_treating_someone_who_is_fine(self):
         w = opening(bg="herbalist")

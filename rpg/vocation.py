@@ -60,10 +60,28 @@ def spend_work(w):
     w.player["worked"] = {"day": w.day, "n": worked_today(w) + 1}
 
 
+# 出身裡哪幾門是「吃飯的手藝」：郎中本來就靠看病賣藥過活、貨郎靠買賣、書生靠筆墨。
+# 其他出身帶來的見識只是見過、聽過（少爺從小看家裡做生意，懂得看人有沒有錢，卻不會站在攤子後面招呼客人）——
+# 夠聊行話、估人家底，不夠擺攤。
+BACKGROUND_CRAFTS = {"herbalist": {"herbal", "medicine_trad"}, "peddler": {"trade"}, "scholar": {"lore"}}
+
+
+def craft_domains(e: dict) -> set[str]:
+    """拿得出手、能換錢的手藝：選的技能、出身本行、天賦裁定後帶來的學識。"""
+    from .content.nature import SKILLS
+
+    out = set(BACKGROUND_CRAFTS.get(e.get("background"), ()))
+    for s in e.get("skills", []):
+        out |= set(SKILLS.get(s, {}).get("domains", []))
+    for rec in e.get("talents", []):
+        out |= set(rec.get("granted", {}).get("domains", []))
+    return out & domains(e)
+
+
 def stall_trades(w) -> list[str]:
-    """玩家實際會、而且能在市集換錢的那幾門（同一種說法只列一次）。"""
+    """玩家實際會、而且能在市集換錢的那幾門（同一種說法只列一次）。只算真正的手藝（craft_domains）。"""
     seen, out = set(), []
-    for d in sorted(domains(w.player)):
+    for d in sorted(craft_domains(w.player)):
         if d in STALL and STALL[d][0] not in seen:
             seen.add(STALL[d][0])
             out.append(d)
@@ -87,23 +105,36 @@ def work_actions(w) -> list[dict]:
 
 
 def do_stall(w, domain: str):
-    """擺一個時辰的攤：每個可能上門的人各擲一次骰（下雨人少），上門的照價付錢。全是白盒規則。"""
-    from . import sim
+    """擺一個時辰的攤。客流＝需求 × 口碑 × 競爭 × 力氣（`market.stall_odds`），每個可能上門的人各擲一次骰；全是白盒規則。
+    看病的攤子還可能有鎮上認得的病人找上門（`market.named_patient`）。"""
+    from . import market, sim
     from .world import COST
 
     label, done, price, pct = STALL[domain]
     loc = "market"
     present = [n for n in w.present_npcs(loc) if w.npcs[n]["status"] == "normal"]
-    if w.weather == "雨":
-        pct //= 2
-    customers = sum(1 for _ in range(STALL_PASSERS + min(3, len(present))) if w.roll(pct))
-    pay = customers * price
+    odds = market.stall_odds(w, domain, pct)
     spend_work(w)
+    market.note_stall(w)
+    patient = market.named_patient(w, domain)
+    if patient:
+        market.see_patient(w, patient, domain)
+    customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
+    each = price + (1 if odds["demand"] >= 1.5 else 0)     # 生意好的時候，價錢也硬氣些
+    pay = customers * each
+    color = market.stall_color(w, domain, odds)
     if pay:
         w.add_money("player", pay)
-        sim.beat(w, "action", f"你{label}。一個時辰下來，{done}，收了{pay}文。")
+        sim.beat(w, "action", f"你{label}。一個時辰下來，{done}，收了{pay}文。{color}")
+        line = market.add_rep(w, market.family(domain), 1)
+        if line:
+            sim.beat(w, "action", market.REP_LINES[line])
     else:
-        sim.beat(w, "action", "你在市集守了一個時辰，" + ("雨下個不停，" if w.weather == "雨" else "") + "沒有人上門。")
+        sim.beat(w, "action", "你在市集守了一個時辰，" + ("雨下個不停，" if w.weather == "雨" else "") + "沒有人上門。" + color)
+    market.note_competition(w, domain, pay)
+    from .player import footprint
+
+    footprint(w, f"頭一回{label}，" + (f"收了{pay}文。" if pay else "那天沒有人上門。"), key=f"stall:{domain}")
     w.add_fact("player_work", {"who": "player"}, place=loc, secrecy="public", importance=1,
                witnesses=sim.witnesses_at(w, loc, exclude=("player",)), log=False)
     for nid in present:

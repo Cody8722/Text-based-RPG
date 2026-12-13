@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, rapport, reactions, sim, speech, views, vocation
+from . import act, behaviors, bonds, dialogue, market, rapport, reactions, sim, speech, views, vocation
 from .content import text as T
-from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .content.locations import LOCATIONS, NIGHT_PERIODS, RAIN_TOUCH, SCENE_TOUCH
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 BACKGROUNDS = {
@@ -23,7 +23,8 @@ BACKGROUNDS = {
     "herbalist": {"name": "遊方郎中", "money": 45, "prowess": 4.0,
                   "desc": "略懂醫術，背著一個藥箱四處行醫。看得出人的病，藥材在你手裡能多撐幾天。"},
     "heir": {"name": "離家的少爺", "money": 130, "prowess": 3.0,
-             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。"},
+             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。",
+             "upkeep": (3, 7)},   # 吃不慣粗茶淡飯：頭七天每天多花這麼多（market.daily_cost）；錢多也容易被盯上
     "drifter": {"name": "流浪漢", "money": 15, "prowess": 5.0,
                 "desc": "沒有家，也沒有要去的地方。在哪裡都睡得著，街頭巷尾的人反而跟你比較親。"},
 }
@@ -75,10 +76,25 @@ def jailed(w: World) -> bool:
     return w.player.get("jailed_until", 0) >= w.day
 
 
+def footprint(w: World, text: str, key: str | None = None):
+    """足跡頁的一筆：玩家自己做過、值得記下的事（頭一回擺攤、跟誰熟了……）。
+    這只是玩家這一側的履歷，不是世界的事實，不會被任何人讀到、也不影響規則。key 有給的話只記第一次。"""
+    p = w.player
+    if key:
+        firsts = p.setdefault("firsts", [])
+        if key in firsts:
+            return
+        firsts.append(key)
+    p.setdefault("footprints", []).append({"day": w.day, "turn": p["turn"], "text": text})
+
+
 def deed(w: World, fid: str):
     w.player["deeds"].append(fid)
     if fid not in w.player["knows"]:
         w.player["knows"][fid] = {"day": w.day, "src": "self"}
+    from . import promises
+
+    promises.on_deed(w, fid)
 
 
 # ---------------- 可做的事 ----------------
@@ -93,8 +109,9 @@ def act_(aid, label, group, hint=None):
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
                "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
-               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"]}
-TALK_TICKS = {"end_talk": 0, "work": COST["work"], "train": COST["train"]}
+               "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
+               "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"]}
+TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 
 
 def action_ticks(aid: str):
@@ -139,7 +156,7 @@ NIGHT_HOME_ACTIVITY = ["關了門，在裡頭收拾", "點著一盞小燈，準�
 def asleep(w: World, nid: str) -> bool:
     """深夜待在自己家（家就是店面、攤位的人也一樣）的人已經睡了：看得到，叫不起來聊天。"""
     n = w.npcs[nid]
-    return (w.period == DEEP_NIGHT and n["status"] == "normal" and n["location"] == n.get("home")
+    return (w.period == DEEP_NIGHT and n["status"] == "normal" and n["location"] == sim.bed(n)
             and n["location"] not in NIGHT_VENUES)
 
 
@@ -200,16 +217,19 @@ def available_actions(w: World) -> list[dict]:
         for bet in (10, 30):
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
-    if p.get("hungry_days") and p["money"] >= DAILY_COST and loc in EAT_PLACES and (
+    meal = market.meal_price(w)
+    if p.get("hungry_days") and p["money"] >= meal and loc in EAT_PLACES and (
             loc != "market" or w.period not in NIGHT_PERIODS):
-        out.append(act_("eat", f"{EAT_PLACES[loc]}（{DAILY_COST}文）", "here"))
-    if loc == "inn" and p["money"] >= INN_PRICE:
-        out.append(act_("rest_inn", f"要一間房，睡到天亮（{INN_PRICE}文）", "here"))
+        out.append(act_("eat", f"{EAT_PLACES[loc]}（{meal}文）", "here"))
+    out += market.poverty_actions(w)
+    inn = market.inn_price(w)
+    if loc == "inn" and p["money"] >= inn:
+        out.append(act_("rest_inn", f"要一間房，睡到天亮（{inn}文）", "here"))
     if loc == "temple":
         out.append(act_("sleep_temple", "在廟簷下將就睡一晚", "here"))
     if loc == "gate":
         out.append(act_("notices", "看看告示牌上貼了什麼", "here"))
-    if loc in ("market", "tavern", "inn", "pharmacy") and p["money"] < 40 and p.get("watched", {}).get(loc, -1) < w.clock:
+    if p["money"] < 40 and p.get("watched", {}).get(loc, -1) < w.clock and steal_victim(w, loc):
         out.append(act_("steal", "趁人不注意，摸點錢", "here", hint="risky"))
     if p["inventory"].get("medicine", 0) > 0:
         out.append(act_("inventory", f"身上帶著{p['inventory']['medicine']}帖藥", "self", hint="info"))
@@ -303,6 +323,14 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_drink(w)
     elif kind == "eat":
         do_eat(w)
+    elif kind == "eat_credit":
+        market.eat_credit(w, arg)
+    elif kind == "pay_tab":
+        market.pay_tab(w, arg)
+    elif kind == "gruel":
+        market.gruel(w)
+    elif kind == "convoy":
+        market.convoy(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
     elif kind == "rest_inn":
@@ -345,6 +373,8 @@ def after_action(w: World):
             sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)))
     for nid in w.present_npcs(p["location"]):
         p["last_seen"][nid] = {"day": w.day, "place": p["location"]}
+    market.after_action(w)
+    market.maybe_alms(w)
     check_collapse(w)
 
 
@@ -353,9 +383,10 @@ def spread_town_news(w: World):
 
     玩家這邊以「故事」為單位：同一個人一天裡出了三件事，清晨只聽到一段街談；
     一早最多聽兩段，其餘的默默記進見聞錄。"""
-    from . import reactions
+    from . import reactions, verdicts
 
     items = w.flags.get("_town_news", [])
+    learned = []
     keep = []
     heard: dict[str, int] = {}
     for fid in items:
@@ -372,12 +403,15 @@ def spread_town_news(w: World):
                 if key not in heard:
                     heard[key] = len(speech.story_facts(w, "player", key))
                 w.player["knows"][fid] = {"day": w.day, "src": "town"}
+                learned.append(fid)
         else:
             keep.append(fid)
     w.flags["_town_news"] = keep
     stories = [(k, speech.story_facts(w, "player", k), before) for k, before in heard.items()]
     for line in speech.dawn_digest(w, stories):
         sim.beat(w, "news", line)
+    for fid in learned:       # 先聽到消息，再回頭想起先前的說法（見聞錄的已證實／已推翻）
+        verdicts.on_player_learn(w, fid)
 
 
 def check_release(w: World):
@@ -397,7 +431,7 @@ def check_collapse(w: World):
     p["talking_to"] = None
     w.pending = None
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
-    sim.advance_to_next_dawn(w)
+    sleep_through(w)
     p["location"] = "pharmacy"
     p["health"] = 35
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。白大夫說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
@@ -420,7 +454,8 @@ def do_move(w: World, dest: str):
     last = visits.get(dest)
     if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != night:
         desc = LOCATIONS[dest]["night" if night else "day"]
-        sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}", scene="establish")
+        touch = speech.pick(w, "_touch", RAIN_TOUCH if w.weather == "雨" else SCENE_TOUCH[w.period])
+        sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
     visits[dest] = [w.clock, night]
@@ -428,13 +463,18 @@ def do_move(w: World, dest: str):
 
 def do_look(w: World):
     """四處看看：每個人在做什麼（依身分、地點、時辰），外表看得出的異樣才特別提；
-    剛看過、人也沒變，就只說一句沒什麼變化。"""
+    剛看過、人也沒變，就只說一句沒什麼變化。
+    先讓時間走完再描寫：看這一圈的工夫裡有人照作息來去，寫出來的就是看完那一刻眼前的人，
+    跟畫面上的在場名單一致（跨過時辰交界時尤其重要）。"""
     p = w.player
     loc = p["location"]
+    sim.advance(w, COST["look"])
+    if w.pending or p["location"] != loc:
+        return
     here = w.present_npcs(loc)
     snap = [loc, w.period, sorted(here), [T.demeanor(w, w.npcs[i]) for i in sorted(here)]]
     if p.get("last_look") == snap:
-        sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME))
+        sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
         lines = [look_line(w, nid) for nid in here]
         if lines:
@@ -443,7 +483,6 @@ def do_look(w: World):
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_EMPTY))
     p["last_look"] = snap
     find_clue(w, loc)
-    sim.advance(w, COST["look"])
 
 
 def look_line(w: World, nid: str) -> str:
@@ -495,6 +534,11 @@ DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的�
 def do_work_dock(w: World):
     base, per, luck = DOCK_PAY
     pay = int(base + prowess(w) * per + w.rng.randint(0, luck))
+    sh = market.active_shock(w)
+    if sh and sh["kind"] == "refugees":
+        pay -= 2      # 逃難來的人搶著扛，工錢壓低了
+    weak = market.weak(w)
+    pay = int(pay * market.vigor(w))
     if w.weather == "雨":
         pay //= 2
     vocation.spend_work(w)
@@ -502,7 +546,9 @@ def do_work_dock(w: World):
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
-    sim.beat(w, "action", f"你跟著苦力們扛了兩個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。")
+    sim.beat(w, "action", f"你跟著苦力們扛了兩個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。"
+             + ("你手腳發軟，扛得比別人慢，工頭少算了你一些。" if weak else ""))
+    footprint(w, f"頭一回在河埠頭扛貨，換來{pay}文。", key="work:dock")
     for nid in w.present_npcs("dock"):
         w.adjust_opinion(nid, "player", 2)
     sim.advance(w, COST["work"])
@@ -553,16 +599,28 @@ def do_gamble(w: World, bet: int):
     sim.advance(w, COST["gamble"])
 
 
+def sleep_through(w: World):
+    """睡到天亮。睡著的這段時間看不到路人小事（`sim.ambient` 讀 sleeping）；這個標記不會留進存檔。"""
+    w.player["sleeping"] = True
+    try:
+        sim.advance_to_next_dawn(w)
+    finally:
+        w.player.pop("sleeping", None)
+
+
 def do_sleep(w: World, inn: bool):
     p = w.player
     if inn:
-        w.transfer("player", w.properties["inn"]["owner"], INN_PRICE)
+        w.transfer("player", w.properties["inn"]["owner"], market.inn_price(w))
         p["lodging_until"] = w.day + 1
         sim.beat(w, "action", "孫記客棧的床板硬是硬了點，被子倒是曬過的。你一躺下就睡著了。")
         heal = 25
     else:
         sim.beat(w, "action", "你縮在土地廟的屋簷下，聽著風聲和別人的鼾聲，半睡半醒地熬到天亮。")
         heal = 15 if p["background"] == "drifter" else 8
+        if p["background"] != "drifter":
+            # 廟簷下睡不安穩：身子只養得回七八成，要真正緩過來得睡床；夜裡風涼，身子太好的也會被磨掉一點
+            heal = min(heal, market.TEMPLE_CAP - p["health"])
         # 睡在廟裡，錢袋可能被摸走
         thieves = [i for i in w.present_npcs("temple") if w.npcs[i]["traits"]["honesty"] <= 3]
         if thieves and p["money"] >= 10 and w.roll(35):
@@ -572,7 +630,7 @@ def do_sleep(w: World, inn: bool):
                              secrecy="secret", importance=3, known_by=[t])
             w.flags.setdefault("_undiscovered", []).append(fid)
     p["talking_to"] = None
-    sim.advance_to_next_dawn(w)
+    sleep_through(w)
     if w.pending:
         return
     if p.get("hungry_days"):
@@ -580,8 +638,19 @@ def do_sleep(w: World, inn: bool):
         w.hurt("player", HUNGRY_NIGHT)
         sim.beat(w, "system", "空著肚子睡了一夜，醒來餓得更厲害，渾身沒力。得先找地方吃點東西。")
         check_collapse(w)
+    elif heal < 0:
+        w.hurt("player", min(3, -heal))
+        n = p.get("rough_n", 0)
+        p["rough_n"] = n + 1
+        if n % 3 == 0:     # 說一次就懂了，不必每晚都講
+            sim.beat(w, "system", speech.pick(w, "_rough", ROUGH_NIGHT))
     else:
         w.heal("player", heal)
+
+
+ROUGH_NIGHT = ["廟簷下夜風透骨，醒來腰痠背痛，身子沒睡床那麼緩得過來。",
+               "石板地又冷又硬，你翻來覆去睡不沉，天亮時脖子都僵了。",
+               "半夜被凍醒了好幾回，起身時膝蓋一陣痠。"]
 
 
 def do_notices(w: World):
@@ -620,11 +689,25 @@ HIRING_NOTICE = ("告示牌角落釘著一張被雨打皺的紅紙：「河埠�
                  "旁邊有人用炭筆補了一行歪歪扭扭的字：「有手藝的，市集上擺張桌子就能做買賣。」")
 
 
+STEAL_PLACES = ("market", "tavern", "inn", "pharmacy")
+
+
+def steal_victim(w: World, loc: str) -> str | None:
+    """這裡有沒有下手的對象：店家、攤販的錢匣。入夜以後，不做夜裡生意的地方東西都收走了——
+    除非主人就在眼前（睡著也算），否則沒得偷，也就不給這個選項。"""
+    if loc not in STEAL_PLACES:
+        return None
+    owners = [pr["owner"] for pr in w.properties.values() if pr["place"] == loc and pr["owner"] in w.npcs]
+    victim = next((o for o in owners if w.npcs[o]["status"] != "dead" and w.money(o) >= 10), None)
+    if victim and w.period in NIGHT_PERIODS and loc not in NIGHT_VENUES and victim not in w.present_npcs(loc):
+        return None
+    return victim
+
+
 def do_steal(w: World):
     p = w.player
     loc = p["location"]
-    owners = [pr["owner"] for pr in w.properties.values() if pr["place"] == loc and pr["owner"] in w.npcs]
-    victim = next((o for o in owners if w.npcs[o]["status"] != "dead" and w.money(o) >= 10), None)
+    victim = steal_victim(w, loc)
     if not victim:
         sim.beat(w, "action", "你看了一圈，沒找到下手的機會。")
         sim.advance(w, COST["steal"])
@@ -690,10 +773,11 @@ EAT_HEAL = 6
 def do_eat(w: World):
     """餓了就得吃飯：付一頓飯錢，不再算挨餓；吃飽了才慢慢緩過來。"""
     p = w.player
-    w.add_money("player", -DAILY_COST)
+    price = market.meal_price(w)
+    w.add_money("player", -price)
     p["hungry_days"] = 0
     w.heal("player", EAT_HEAL)
-    sim.beat(w, "action", f"你花了{DAILY_COST}文，狼吞虎嚥地吃完，總算緩過一口氣。")
+    sim.beat(w, "action", f"你花了{price}文，狼吞虎嚥地吃完，總算緩過一口氣。")
     sim.advance(w, COST["eat"])
 
 
@@ -701,20 +785,26 @@ def player_daily(w: World):
     p = w.player
     if jailed(w) or not p.get("arrived", True):
         return
-    if p["money"] >= DAILY_COST:
-        p["money"] -= DAILY_COST
+    cost = market.daily_cost(w)
+    if p["money"] < cost:
+        cost = market.meal_price(w)    # 講究不起了，就跟大家一樣吃
+    if p["money"] >= cost:
+        p["money"] -= cost
         p["hungry_days"] = 0
         # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
-        note = f"新的一天。吃飯、雜用花掉了{DAILY_COST}文，身上還剩{p['money']}文。"
-        if p["money"] < DAILY_COST * 3:
+        note = f"新的一天。吃飯、雜用花掉了{cost}文，身上還剩{p['money']}文。"
+        if cost > market.meal_price(w):
+            note += "粗茶淡飯實在咽不下去，你多花了些錢吃得像樣一點。"
+        if p["money"] < cost * 3:
             note += "照這樣下去，撐不了幾天了。"
         sim.beat(w, "system", note)
     else:
         p["hungry_days"] += 1
         w.hurt("player", 8)
         sim.beat(w, "system", HUNGER[min(p["hungry_days"], len(HUNGER)) - 1])
-    if w.player["health"] < 100 and not p.get("hungry_days"):
-        w.heal("player", 3)
+    cap = 100 if p["background"] == "drifter" or p.get("lodging_until", 0) >= w.day else market.TEMPLE_CAP
+    if p["health"] < cap and not p.get("hungry_days"):
+        w.heal("player", min(3, cap - p["health"]))
 
 
 # ---------------- 介入（玩家在場時的分岔點） ----------------
@@ -885,6 +975,7 @@ WAIT_TEXT = ["你找了個地方站著，看著來來往往的人。", "你倚�
 LEAVE_TEXT = ["{n}說還有事要忙，先走了。", "{n}看了看天色，匆匆走了。", "{n}朝你點點頭，轉身走開了。", "{n}被人叫走了。"]
 LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡的人。"]
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]
+LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
 OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}

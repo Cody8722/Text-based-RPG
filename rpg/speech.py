@@ -65,6 +65,21 @@ def pick(w, owner: str, pool: list[str], optional: bool = False, keep: int = LIN
     return line
 
 
+def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
+    """以「天」為單位的記性：pool 裡 days 天內出現過的句子不再挑；全都在冷卻就回傳 None（寧可不說）。"""
+    if not pool:
+        return None
+    mem = w.player.setdefault("said_day", {}).setdefault(owner, {})
+    for x in [x for x, d in mem.items() if w.day - d >= days]:
+        del mem[x]          # 冷卻過了就忘掉，存檔不會一直長
+    fresh = [x for x in pool if x not in mem]
+    if not fresh:
+        return None
+    line = text_rng(w, owner).choice(fresh)
+    mem[line] = w.day
+    return line
+
+
 def cn(k: int) -> str:
     return "一兩三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好多"
 
@@ -103,12 +118,26 @@ def _called(w) -> str:
 
 # ---------------------------------------------------------------- 故事
 def story_key(f: dict) -> str:
-    """把一條事實歸到它所屬的故事。只看事實自己的角色——走樣的傳聞換了主角，就是另一個故事（聽的人也這麼以為）。"""
+    """把一條事實歸到它所屬的故事。只看事實自己的角色——走樣的傳聞換了主角，就是另一個故事（聽的人也這麼以為）。
+    被說重、說輕的版本（data["slant"]）也自成一條：同一件事的另一種說法，見聞錄並排著讓玩家自己比對。"""
+    base = _story_key(f)
+    return f"{base}|{f['id']}" if f["data"].get("slant") else base
+
+
+def _story_key(f: dict) -> str:
     t, r = f["type"], f["roles"]
     if t in ("theft", "caught_stealing"):
         return f"crime:{r.get('thief')}"
     if t == "accusation":
         return f"crime:{r.get('accused')}"
+    if t == "case_solved":
+        return f"crime:{r.get('thief')}"
+    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial"):
+        return f"claims:{r.get('accuser')}"
+    if t == "prying":
+        return f"prying:{r.get('pryer')}:{r.get('about')}"
+    if t in ("promise", "promise_kept", "promise_broken"):
+        return f"promise:{r.get('promiser')}:{r.get('promisee')}"
     if t == "arrest":
         return f"crime:{r.get('suspect')}"
     if t == "release":
@@ -143,7 +172,7 @@ def story_key(f: dict) -> str:
 
 
 def story_subject(key: str) -> str | None:
-    fam, _, rest = key.partition(":")
+    fam, _, rest = key.split("|")[0].partition(":")
     if fam in ("crime", "debt", "health", "gamble", "rent", "job"):
         return rest
     if fam == "loss":
@@ -195,6 +224,7 @@ SPOKEN = {
     "debt_transferred": ["{debtor}還不出錢，{lender}的債落到了保人{guarantor}頭上"],
     "loan": ["{borrower}欠{lender}{amt}文", "{borrower}跟{lender}借了{amt}文"],
     "loan_repaid": ["{borrower}{when}把欠{lender}的錢還清了"],
+    "loan_refused": ["{borrower}{when}開口跟{lender}借錢，碰了一鼻子灰", "{when}{borrower}去找{lender}借錢，{lender}沒肯借"],
     "debt_paid_by": ["{payer}{when}替{debtor}還清了欠{lender}的{amt}文", "{debtor}欠{lender}的錢，{when}是{payer}出面結的"],
     "debt_forgiven": ["{lender}{when}免了{borrower}的債"],
     "gamble_loss": ["{who}{when}在賭坊輸了{amt}文", "{when}{who}在賭桌上一口氣輸掉{amt}文"],
@@ -224,6 +254,15 @@ SPOKEN = {
     "dog_bite": ["{who}{when}被野狗咬傷了腿"],
     "letter": ["{who}{when}收到一封外地寄來的信"],
     "clue": ["在{place}找到{what}，看起來跟{suspect}有關"],
+    "case_solved": ["偷{victim}錢的{thief}{when}被抓了，贓款也搜了出來", "{victim}丟的錢{when}找回來了，賊是{thief}"],
+    "accusation_upheld": ["{victim}的錢是{accuser}跟捕頭指認{accused}才追回來的", "{accuser}當初咬定{accused}偷了{victim}的錢，還真說中了"],
+    "false_accusation": ["{accuser}跟捕頭說偷{victim}錢的是{accused}，結果賊另有其人", "{accused}是冤枉的——{accuser}當初在捕頭面前指錯了人"],
+    "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
+    "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
+    "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
+    "promise": ["{promiser}答應了{promisee}，{what}"],
+    "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
+    "promise_broken": ["{promiser}答應{promisee}的事，到頭來沒做到", "{promiser}說好的{what}，跟{promisee}食言了"],
     "invited": ["{host}{when}請{guest}到家裡吃了頓飯"],
     "vouch": ["{guard}{when}要帶走{for}，是{voucher}出面作的保", "{when}{voucher}替{for}作了保，{guard}才沒把人帶走"],
 }
@@ -259,7 +298,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     })
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
     try:
-        return _Safe().format(tpl, **vals)
+        return _Safe().format(tpl, **vals) + T.slant_tail(f) + T.because_tail(w, f, speaker=speaker, listener=listener)
     except (KeyError, IndexError, ValueError):
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
 
@@ -282,6 +321,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     caught = [f for f in steals if f["type"] == "caught_stealing"]
     accs = [f for f in facts if f["type"] == "accusation"]
     arrests = [f for f in facts if f["type"] == "arrest"]
+    solved = [f for f in facts if f["type"] == "case_solved"]
     outs = [f for f in facts if f["type"] in ("release", "bribe")]
     parts = []
     if len(steals) == 1:
@@ -327,6 +367,11 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
     elif outs:
         parts.append(spoken(w, outs[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
+    if solved:
+        if arrests or parts:
+            parts.append(f"{n(solved[-1]['roles'].get('victim'))}的錢也從身上搜回來了")
+        else:
+            parts.append(spoken(w, solved[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
     return "；".join(p for p in parts if p)
 
 
@@ -498,7 +543,10 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
 
 # ---------------------------------------------------------------- NPC 提起你做過的事
 GOOD_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine"}
-MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue"}
+MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue",
+               # 以下由各自的模組在見面時提起（accuse.remark、promises.remark、prying.remark）
+               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying",
+               "promise", "promise_kept", "promise_broken"}
 
 DEED_LOOK = {
     "bad": ["打量你的眼神多了幾分提防", "的語氣冷了幾分", "往後退了半步", "上下打量了你一眼"],
