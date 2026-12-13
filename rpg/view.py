@@ -41,8 +41,9 @@ def event_signature(f: dict) -> tuple | None:
     if f["type"] not in VERSIONED:
         return None
     others = tuple(sorted((k, v) for k, v in f["roles"].items() if k not in DOER_ROLES))
-    # 說出口聽得到的細節：多少錢、為了什麼（「報仇」之類）；誰贏誰輸、誰做的不算
-    return (f["type"], f["place"], others, f["data"].get("amount"), f["data"].get("reason"))
+    # 說出口聽得到的細節：為了什麼（「報仇」之類）；誰贏誰輸、誰做的不算。
+    # 錢數也不算：傳話的人會把數目說大說小（stance.py），同一件事的幾個版本錢數常常對不上
+    return (f["type"], f["place"], others, f["data"].get("reason"))
 
 
 def journal_marks(w, create: bool = False) -> dict:

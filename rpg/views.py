@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from . import mind
+from . import mind, stance
 from .content.nature import CONCEPTS, SAME_THING
 
 VISIBLE_TO_ALL = {"collapse", "bleed", "heat_wave"}
@@ -120,6 +120,10 @@ def retell(w, teller: str, listener: str, fid: str) -> dict | None:
         t = w.npcs[teller]
         if t["traits"]["gossip"] >= 6 and w.roll(t["traits"]["gossip"] * 7, lo=0, hi=80):
             lv["exag"] = min(3, lv.get("exag", 0) + 1)
+        # 跟做的人有利害：欠他錢、有仇的說重一點；受過他恩惠、想巴結他的說輕一點（stance.py）
+        st = stance.stance(w, teller, lv.get("actor")) if lv.get("actor") else None
+        if st and w.roll(stance.slant_chance(w, teller, st[0]), lo=0, hi=80):
+            lv["exag"] = min(3, lv.get("exag", 0) + 1) if st[0] > 0 else max(0, lv.get("exag", 0) - 1)
         if lv.get("actor") and t["traits"]["honesty"] <= 4 and w.roll((10 - t["traits"]["honesty"]) * 4, lo=0, hi=40):
             disliked = [o for o, v in t["opinions"].items() if v <= -25 and o in w.npcs and o != lv["actor"]
                         and w.npcs[o]["status"] in ("normal", "jailed")]

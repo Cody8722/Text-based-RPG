@@ -348,7 +348,7 @@ def h_chat(w, nid, _):
     if p["background"] in ("peddler", "drifter") and first_today:
         gain += 1
     w.adjust_opinion(nid, "player", gain)
-    line = state_line(w, nid)
+    line = state_line(w, nid) or outlook_line(w, nid)
     if line:
         say(w, nid, f"{w.name(nid)}：{line}")
     elif n.get("voice_key") in CHATTER and w.opinion(nid, "player") > -25:
@@ -374,6 +374,26 @@ def state_line(w, nid) -> str | None:
     if n["stress"] >= 75:
         return speech.pick(w, nid, ["「最近煩心事多，你別見怪。」", "「唉……」一聲長嘆，好像有話卡在喉嚨裡。"])
     return None
+
+
+# 經歷改寫了一個人之後，聊天時會說出來的話（只說自己的事；同一句不重複，說完就不再提）
+OUTLOOK_LINES = {
+    "robbed": ["「自從錢被人摸走，我現在看誰都像賊。」", "「上回丟了錢，如今錢袋都縫在衣服裡。」"],
+    "beaten": ["「挨過一回打，走夜路都得回頭看。」"],
+    "helped": ["「落難那陣子有人拉了我一把，這份情我記著。往後誰有難處，我也不會裝沒看見。」"],
+    "wronged": ["「被人平白冤枉過一回，才知道人言可畏。」"],
+    "jailed_wrong": ["「我什麼也沒做，就在拘房裡蹲了幾天。官府？哼。」", "「報官？上回冤枉人的時候，可沒見誰手軟。」"],
+    "burned": ["「借出去的錢，人一跑就沒了。往後誰再開口，我得多想想。」"],
+    "repaid": ["「借錢給人，人家也守信還了。這鎮上還是有講信用的人。」"],
+}
+
+
+def outlook_line(w, nid) -> str | None:
+    n = w.npcs[nid]
+    recent = [e for e in n.get("outlook_log", []) if w.day - e["day"] <= 10 and e["why"] in OUTLOOK_LINES and e["change"]]
+    if not recent or w.opinion(nid, "player") < 0 or not speech.chance(w, nid, 45):
+        return None
+    return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
 def share_one(w, nid, topic, lead=False, types=None) -> bool:

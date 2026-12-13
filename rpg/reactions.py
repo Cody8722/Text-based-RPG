@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from . import stance
+
 HARM_TYPES = {"theft", "caught_stealing", "debt_beating", "fight", "accusation", "death"}
 
 
@@ -74,6 +76,7 @@ def on_learn(w, who: str, fid: str, src: str):
     if who == "player":
         return
     n = w.npcs[who]
+    stance.experience(w, who, fid)     # 切身的經歷會改寫一個人往後的傾向（被偷過的人變多疑……）
     if t == "act":
         return on_learn_act(w, who, fid, src)
 
@@ -89,6 +92,11 @@ def on_learn(w, who: str, fid: str, src: str):
             # 指控的可信度取決於聽的人信不信得過指控的人
             trust = w.opinion(who, r.get("accuser")) if r.get("accuser") not in (None, "player") else 10
             hit = hit // 2 if trust < 20 else hit
+        slant = f["data"].get("slant")      # 聽到的是說重了還是說輕了的版本：照自己聽到的版本反應
+        if slant == "harsh":
+            hit += 4
+        elif slant in ("soft", "shield"):
+            hit //= 2
         w.adjust_opinion(who, culprit, -hit)
         if care >= 60:
             add = 70 if t == "death" else 45 if victim == who else 30

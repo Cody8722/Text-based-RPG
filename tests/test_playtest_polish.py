@@ -288,6 +288,11 @@ class TalentFeedbackTests(unittest.TestCase):
             w.player["met"] = [x for x in w.npcs if w.npcs[x]["status"] == "normal"]   # 認得鎮上的人，才問得到別人
             at(w, "market", 1)
             for nid in [x for x in w.present_npcs("market") if not player_mod.asleep(w, x)]:
+                if f"talk:{nid}" not in ids(w):      # 聊前一個人的時候時間過去了，這個人可能已經走了或有事找上門
+                    w.pending = None
+                    at(w, "market", 1)
+                    if f"talk:{nid}" not in ids(w):
+                        continue
                 player_mod.perform(w, f"talk:{nid}")
                 for _ in range(6):
                     asks = [i for i in ids(w) if i.startswith("ask_about:")] + [i for i in ids(w) if i == "ask_self"]
