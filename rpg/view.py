@@ -33,11 +33,21 @@ def src_label(w, src: str) -> str:
 # 走樣的傳聞換掉的正是做的人。這裡刻意不讀事實之間的隱藏關聯（傳聞指回哪一條原始事實），
 # 所以歸在一起的只是「聽起來是同一件事」，不代表哪一個版本是真的，也不保證一定是同一件
 # （同一個人在同一個地方被偷了一樣多的錢兩次，玩家本來就分不出來）。
-VERSIONED = ("theft", "caught_stealing", "fight", "debt_beating", "theft_report")
+VERSIONED = ("fight", "debt_beating")
 DOER_ROLES = ("thief", "attacker", "culprit", "accused")
 
 
+# 跟「誰丟了錢」有關的事：被偷、報失、當場逮到、有人指認、結案、否認……聽的人都知道說的是「某某丟錢那件事」，
+# 地點卻不一定一樣（指認常常是在別處說的），所以這幾類只看被偷的是誰。同一個人前後丟過兩回錢，
+# 玩家也會並排看到——只是並排，不代表是同一樁，更不代表哪一個說法是真的。
+LOSS_MATTERS = ("theft", "caught_stealing", "theft_report", "accusation", "case_solved",
+                "accusation_upheld", "false_accusation", "wild_accusations", "denial")
+
+
 def event_signature(f: dict) -> tuple | None:
+    if f["type"] in LOSS_MATTERS:
+        victim = f["roles"].get("victim") or f["data"].get("victim")
+        return ("loss", victim) if victim else None
     if f["type"] not in VERSIONED:
         return None
     others = tuple(sorted((k, v) for k, v in f["roles"].items() if k not in DOER_ROLES))
@@ -59,9 +69,11 @@ def journal(w, limit: int = 400) -> list[dict]:
     聽起來是同一件事、說法卻不同的幾條，帶同一個 group（只是並排，不標真假）。
     pin／mark 是玩家自己的記號（mark：believe 我信、doubt 我不信），只反映玩家的看法。"""
     marks = journal_marks(w)
+    pos = learned_order(w)
     out = []
     for facts in speech.stories_of(w, "player").values():
         latest = facts[-1]
+        key = entry_key(w, facts, pos)
         info = w.player["knows"][latest["id"]]
         people = sorted({w.name(r) for f in facts for r in f["roles"].values() if r in w.npcs})
         # 記號跟著這件事走：故事後來多了新的消息、換了代表的那一條，記號也不會掉
@@ -69,7 +81,7 @@ def journal(w, limit: int = 400) -> list[dict]:
         own.sort(key=lambda m: m.get("seq", 0))
         mk = own[-1] if own else {}
         out.append({
-            "key": facts[0]["id"],
+            "key": key,
             "day": w.display_day(latest["day"]),
             "text": (speech.story_text(w, facts, timed=False, owner="_journal") + "。") if len(facts) > 1
             else T.fact_text(w, latest),
@@ -112,9 +124,21 @@ def journal(w, limit: int = 400) -> list[dict]:
     return out
 
 
+def entry_key(w, facts: list[dict], pos: dict | None = None) -> str:
+    """見聞錄一條的 key：這件事裡玩家「最早聽到」的那一條。後來才聽說更早的事，故事的順序會變，
+    key 不能跟著變，不然前端（或玩家用 API）拿舊 key 回來找、做記號，就找不到這一條了。"""
+    pos = pos if pos is not None else learned_order(w)
+    return min(facts, key=lambda f: pos.get(f["id"], len(pos)))["id"]
+
+
+def learned_order(w) -> dict[str, int]:
+    return {fid: i for i, fid in enumerate(w.player["knows"])}
+
+
 def _journal_entry_facts(w, key: str) -> list[str] | None:
+    pos = learned_order(w)
     for facts in speech.stories_of(w, "player").values():
-        if facts[0]["id"] == key:
+        if entry_key(w, facts, pos) == key:
             return [f["id"] for f in facts]
     return None
 
