@@ -47,7 +47,8 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(r["view"]["beats"])
         days = set()
         for i in range(60):
-            acts = r["view"]["actions"]
+            # 只看一眼的選項（例如睡著的人）不花時間；跳過它們，免得步長剛好卡在同一個選項上原地打轉
+            acts = [a for a in r["view"]["actions"] if a.get("hint") != "info"]
             a = acts[(i * 7) % len(acts)]
             code, r = self.req("/api/act", {"id": a["id"]})
             self.assertEqual(code, 200, r)

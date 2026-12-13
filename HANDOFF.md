@@ -104,7 +104,8 @@ docs/reviews/     舊 MVP 的審查文件
 前端 POST /api/act {id}
  → player.perform：id 必須在「當下」available_actions 清單裡（前端無法發明動作）
  → 規則結算玩家這一步（白盒骰子 world.roll，夾在 3%～97%，沒有絕對的必然）
- → sim.advance：時間往前走；每個時辰 NPC 依權重行動；每天清晨跑每日規則
+ → sim.advance：時間往前走（一個時辰 6 格，每個動作花幾格見 `world.COST`，按鈕上標成「片刻」「半個時辰」…）；
+   每個時辰 NPC 依權重行動；每天清晨跑每日規則（包括玩家的生活費 `player.DAILY_COST`，會用一句話告訴玩家）
      · 發生的事 → world.add_fact（Python 產生的事實）→ 在場的人 learn → reactions 調整好感、記恨、報官
      · 玩家在場且需要決定時 → world.pending（時間凍結，只剩介入選項）
  → game.save（自動存檔）
@@ -216,6 +217,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 | `test_llm_harness.py` | 真模型整合測試的架構：情境確定且真的涵蓋宣稱的條件、契約檢查器抓得到每一類越界且不誤判模板、production 驗證器擋得住契約檢查器會抓的每一類、假模型故意越界時不會漏給玩家、沒有 Ollama 時明確 SKIP |
 | `test_server.py` | 真 HTTP：完整流程、壞請求、除錯端點預設關閉、靜態檔不能穿越目錄 |
 | `test_ui_e2e.py` + `ui_e2e.js` | 真瀏覽器：開局、選出身、移動、交談、快捷鍵、側欄、手機抽屜、說書人敘事出現且不卡住、頁面沒有 JS 錯誤、畫面沒有 HTML 實體原文 |
+| `test_playfeel.py` | 試玩回饋的回歸：一句話不會吃掉一整個時辰、每個動作標出要花多久、舊存檔換算、每天的生活費說得清楚、「還記得那件事嗎」只對聽過的人說、打聽與轉述清單收斂、深夜在家的人睡著了 |
 | `test_playtest_regressions.py` | 遊玩回饋的回歸：同地點不重畫場景、新地點可以建立場景、說書人不能加人／數字／事件／路人小事、不能多編台詞、片段當下在場的人算在場、時辰天氣不被改（原文本身在講的天氣除外）、解析器只接受候選 id（不補全）、詞表可靠時不呼叫 LLM、autosave 是縮排 JSON 且存讀一致 |
 
 ## 8. 如何 debug

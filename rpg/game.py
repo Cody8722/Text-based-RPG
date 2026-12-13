@@ -24,7 +24,7 @@ def intro_beats(w: World) -> list[dict]:
         {"kind": "intro", "text": "青石鎮"},
         {"kind": "intro", "text": f"你是一個{bg['name']}。{bg['desc']}"},
         *self_intro(w),
-        {"kind": "intro", "text": f"官道走到盡頭，斑駁的城門出現在眼前。你摸了摸錢袋，裡頭只剩{w.player['money']}文。"
+        {"kind": "intro", "text": f"官道走到盡頭，斑駁的城門出現在眼前。你摸了摸錢袋，裡頭只剩{w.player['money']}文——光是吃飯，一天就得花掉{player_mod.DAILY_COST}文。"
                                   "沒有人在等你，也沒有人知道你為什麼來——這個鎮子有它自己的日子要過。"},
         # 上一句已經寫了城門，這裡只補還沒說過的東西（不把同一個景再介紹一次）
         {"kind": "arrive", "text": "你來到鎮口。門邊的木牌上貼著幾張告示，有新有舊。", "scene": "establish"},
@@ -151,6 +151,7 @@ class Game:
         try:
             with open(self.save_path, encoding="utf-8") as f:
                 d = json.load(f)
+            d = World.migrate(d)
             if d.get("version") != SAVE_VERSION:
                 return None
             return World.from_dict(d)
