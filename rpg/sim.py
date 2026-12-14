@@ -1168,6 +1168,14 @@ def drifters(w: World):
         spawn_drifter(w)
 
 
+MARK_PARTS = ("臉上", "疤")    # 同一處寫兩種特徵就打架（臉上的新疤配上滿臉雀斑、新疤配舊疤）
+
+
+def mark_clash(look: str, mark: str) -> bool:
+    """外貌特徵跟身分本來的樣子寫到同一處：一個人臉上不會同時是「新疤」又「長滿雀斑」。"""
+    return any(part in look and part in mark for part in MARK_PARTS)
+
+
 def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     w.drifter_seq += 1
     nid = f"d{w.drifter_seq}"
@@ -1181,7 +1189,9 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     name = w.rng.choice(names) if names else f"{w.rng.choice(DRIFTER_SURNAMES)}{given[0]}{w.drifter_seq}"
     # 外貌：身分的樣子＋一個自己的特徵（盡量跟同身分的人不一樣）
     seen = {m.get("appearance", "") for m in w.npcs.values() if m.get("role") == role}
-    marks = [mk for mk in DRIFTER_MARKS if not any(mk in a for a in seen)] or DRIFTER_MARKS
+    # 不跟身分本來的樣子打架：身分已經寫了臉上的疤，就不再配「臉上長滿雀斑」「眉毛上有一道舊疤」
+    fit = [mk for mk in DRIFTER_MARKS if not mark_clash(look, mk)]
+    marks = [mk for mk in fit if not any(mk in a for a in seen)] or fit
     look = f"{look}{w.rng.choice(marks)}。"
     base = {"kind": 5, "greed": 5, "temper": 5, "courage": 5, "honesty": 5, "gossip": 4, "pride": 5, "vice": 3}
     base.update(traits)

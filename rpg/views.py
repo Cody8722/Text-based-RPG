@@ -205,10 +205,13 @@ def render(w, f: dict, view: dict | None, speaker: str | None = None, listener: 
     else:
         head = f"{who}用{method}對{thing_ref}下了手" if thing else f"{who}用{method}對付{host}"
     tails = []
+    # 同一句裡第二次提到同一個不認得的人：不再把「一個臥病的婦人」整串重說一遍，改叫「對方」
+    again = "對方" if host.startswith("一個") or host.startswith("有人") else host
+    again_ref = f"{again}的{thing}" if thing else f"{again}的身子"
     for eff in v.get("effects", []):
         pool = EFFECT_TEXT.get(eff)
         if pool:
-            tails.append(pool[exag].format(thing=thing_ref if thing else "那東西", host=host))
+            tails.append(pool[exag].format(thing=again_ref if thing else "那東西", host=again))
     if any(e in ("thing_cracked", "thing_shattered") for e in v.get("effects", [])) and thing:
         head = f"{who}用{method}"
     return head + ("，" + "，".join(tails) if tails else "")
