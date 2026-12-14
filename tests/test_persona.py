@@ -61,8 +61,8 @@ class LimitsTests(unittest.TestCase):
             self.assertLess(s, 0.5)
         self.assertEqual(limits.behavior_scale(w, "aniu", "fight"), 1.0)
 
-    def test_a_child_cannot_hurt_a_grown_up(self):
-        w = self.w
+    def child_wins(self, hurt_roll: bool):
+        w = new_world(5, "drifter")
         adult = "tie"
         for x in ("xiaohu", adult):
             w.npcs[x]["location"] = "street"
@@ -70,25 +70,61 @@ class LimitsTests(unittest.TestCase):
         w.npcs["xiaohu"]["health"] = 100
         orig = behaviors.strength
         behaviors.strength = lambda w_, ref: 99 if ref == "xiaohu" else 1      # 這一架小虎佔了上風
+        w.roll = lambda *a, **k: hurt_roll                                       # 打不打得傷人那一骰
         try:
             fid, winner = behaviors.resolve_fight(w, "xiaohu", adult, "street")
         finally:
             behaviors.strength = orig
+            del w.roll
         self.assertEqual(winner, "xiaohu")
+        return w, adult, before, w.facts[fid]
+
+    def test_a_child_usually_only_wriggles_free(self):
+        w, adult, before, f = self.child_wins(False)
         self.assertEqual(w.npcs[adult]["health"], before)
         self.assertNotEqual(w.npcs[adult]["condition"], "injured")
-        f = w.facts[fid]
         self.assertTrue(f["data"].get("escaped"))
-        text = T.fact_text(w, f)
-        self.assertNotIn("打傷", text)
+        self.assertNotIn("打傷", T.fact_text(w, f))
         self.assertNotIn("打傷", speech.spoken(w, f))
+
+    def test_a_child_can_rarely_hurt_a_grown_up(self):
+        """Cody 選 B（2026-12-14）：不寫死，擲骰；機率很低但不是零。"""
+        w, adult, before, f = self.child_wins(True)
+        self.assertLess(w.npcs[adult]["health"], before)
+        self.assertFalse(f["data"].get("escaped"))
+        self.assertTrue(f["data"].get("long_shot"))
+        self.assertGreaterEqual(limits.CHILD_HURT_PCT, 3)
+        self.assertLess(limits.CHILD_HURT_PCT, 30)
 
     def test_grown_ups_still_hurt_each_other(self):
         w = self.w
+        state = w.rng.getstate()
         self.assertTrue(limits.overpowers(w, "tie", "aniu"))
         self.assertTrue(limits.overpowers(w, "tie", "xiaohu"))
-        self.assertFalse(limits.overpowers(w, "xiaohu", "tie"))
-        self.assertFalse(limits.overpowers(w, "xiaohu", "player"))
+        self.assertEqual(state, w.rng.getstate(), "only a child beating an adult rolls the extra die")
+        self.assertTrue(limits.long_shot_fight(w, "xiaohu", "tie"))
+        self.assertTrue(limits.long_shot_fight(w, "xiaohu", "player"))
+        hits = sum(limits.overpowers(w, "xiaohu", "tie") for _ in range(2000))
+        self.assertTrue(0 < hits < 400, hits)
+
+    def test_a_child_may_rarely_lend_money(self):
+        w = self.w
+        n = w.npcs["aniu"]
+        w.npcs["xiaohu"]["money"] = 500
+        w.npcs["xiaohu"]["traits"]["kind"] = 9
+        for o in list(w.npcs):
+            if o != "xiaohu":
+                w.npcs[o]["status"] = "away"
+        n["status"] = "normal"
+        w.npcs["xiaohu"]["opinions"]["aniu"] = 90
+        n["opinions"]["xiaohu"] = 90
+        from rpg import mind
+        orig = mind.perceived_wealth
+        mind.perceived_wealth = lambda w_, a, b: 500      # 大家知道這孩子撿到過一大筆錢
+        try:
+            self.assertEqual(behaviors.find_lender(w, n, 20), "xiaohu", "a child is no longer ruled out")
+        finally:
+            mind.perceived_wealth = orig
 
     def test_child_is_weaker(self):
         w = self.w
