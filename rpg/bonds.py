@@ -288,7 +288,7 @@ WHY = {
     "pend:shout": "你當場喊破", "pend:silent": "你裝作沒看見",
     "pend:give": "你出錢幫了忙", "pend:lend": "你借錢幫了忙", "pend:partial": "你把身上的錢都給了", "pend:refuse": "你沒幫這個忙", "pend:comfort": "你陪對方說了會兒話",
     "pend:accept": "你到對方家裡吃了頓飯", "pend:decline": "你婉謝了邀請",
-    "ask_loan": "你開口跟對方借錢", "repay_own": "你把欠的錢還了", "borrow": "你跟對方借了錢",
+    "ask_loan": "你開口跟對方借錢", "repay_own": "你把欠的錢還了", "ease": "你寬限了還錢的日子", "borrow": "你跟對方借了錢",
 }
 # 只會讓交情變冷的事：交情變好時不拿它們當原因
 COOLING_WHY = {WHY["collect"], WHY["pend:watch"], WHY["pend:silent"], WHY["pend:refuse"], WHY["pend:decline"],
@@ -525,8 +525,7 @@ def resolve_plea(w, pd: dict, choice: str):
             fid = w.add_fact("loan", {"lender": "player", "borrower": nid}, place=pd["place"],
                              data={"amount": got, "due": w.day + 7}, secrecy="private", importance=2, causes=[pd["fact"]],
                              known_by=[nid])
-            w.add_loan("player", nid, got, 7, 0, fact_id=fid)
-            w.adjust_opinion(nid, "player", 8)
+            w.add_loan("player", nid, got, 7, 0, fact_id=fid)    # 借出去當下不加好感：還了或寬限了才算（sim.loan_thanks）
             sim.beat(w, "action", f"你數了{got}文借給{w.name(nid)}。「七天，七天之內一定還你。」", fid)
         deed(w, fid)
         w.stress(nid, -12)
