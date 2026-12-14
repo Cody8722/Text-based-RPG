@@ -184,6 +184,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player")
         return f"{g('accuser')}跟捕頭說偷{g('victim')}錢的是{g('accused')}，結果賊另有其人——{g('accused')}是被冤枉的。"
     if t == "wild_accusations":
         return f"{g('accuser')}為了{g('victim')}丟錢的事，一連在捕頭面前指認了{cn_num(d.get('count', 3))}個人。"
+    if t == "inquiry_dropped":
+        return f"{g('accuser')}跟捕頭指認{g('accused')}偷了{g('victim')}的錢，捕頭查過，查無實據。"
     if t == "denial":
         return f"{g('who')}逢人就說，是{g('accuser')}在捕頭面前冤枉了自己。"
     if t == "prying":

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import accuse, behaviors, bonds, mind, promises, prying, rapport, sim, speech
+from . import accuse, behaviors, bonds, market, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -44,6 +44,7 @@ def rebuff(w, nid):
     """對你沒好感的人，問什麼都碰釘子；碰到第三次，對方就不理你了。"""
     c = w.player.get("convo") or {}
     c["rebuffs"] = c.get("rebuffs", 0) + 1
+    rapport.brushed_off(w, nid, "rebuff")
     if c["rebuffs"] >= 3:
         wear_out(w, nid)
     else:
@@ -257,7 +258,7 @@ def start_talk(w, nid):
     greeted[nid] = w.day
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
-    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid)
+    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
     else:
@@ -285,6 +286,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
     sim.beat(w, "action", speech.pick(w, nid, WEARY).format(n=w.name(nid)))
+    rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
     w.player["talking_to"] = None

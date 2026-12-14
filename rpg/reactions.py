@@ -11,7 +11,7 @@ from . import stance
 HARM_TYPES = {"theft", "caught_stealing", "debt_beating", "fight", "accusation", "death"}
 # 玩家說出口的話與承諾的後果：各自的模組處理（accuse.py、prying.py、promises.py）
 CONSEQUENCE_TYPES = {"denial", "wild_accusations", "accusation_upheld", "false_accusation", "case_solved",
-                     "prying", "promise", "promise_kept", "promise_broken"}
+                     "prying", "promise", "promise_kept", "promise_broken", "inquiry_dropped"}
 
 
 def _victim_of(f):
@@ -256,6 +256,10 @@ def suspicion(w, case: dict) -> dict[str, int]:
                 pts = 19 + max(-10, min(15, trust // 3))   # 街坊閒話，捕頭只信三分
             else:
                 pts = 30 + max(-20, min(30, trust // 2))
+                if accuser == "player":   # 一再改口：後來說的話分量更輕
+                    from .accuse import SHIFT_WEIGHT
+
+                    pts -= SHIFT_WEIGHT * f["data"].get("shift", 0)
         elif f["type"] == "clue":
             pts = 35
         else:

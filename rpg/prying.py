@@ -55,6 +55,9 @@ def on_ask(w, nid: str, ref: str) -> str:
         mood = "stonewall"
         w.adjust_opinion(nid, "player", -3)
         _say(w, nid, speech.pick(w, nid, STONEWALL).format(n=w.name(nid)))
+        from . import rapport
+
+        rapport.brushed_off(w, nid, "stonewall")     # 跟其他拒答一樣留痕：對方臉色、你的人物頁
     elif asked_here >= ASK_SAME_NPC:
         mood = "question"
         w.adjust_opinion(nid, "player", -2)
