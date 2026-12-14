@@ -240,7 +240,9 @@ def _available_actions(w: World) -> list[dict]:
     if loc == "yamen":
         for nid, n in w.npcs.items():
             if n["status"] == "jailed":
-                out.append(act_(f"talk:{nid}", f"隔著木柵跟{w.name(nid)}說話", "people"))
+                # 叫法照玩家認得的：見過或聽過名字才叫名字，不然只說是關著的哪種人（「認得」規則）
+                who = w.name(nid) if nid in p["met"] or nid in T.heard_names(w) else f"關著的{n['role']}"
+                out.append(act_(f"talk:{nid}", f"隔著木柵跟{who}說話", "people"))
     for nb in LOCATIONS[loc]["neighbors"]:
         opens = LOCATIONS[nb].get("open")
         if opens and w.period not in opens:

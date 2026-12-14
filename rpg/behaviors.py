@@ -90,11 +90,20 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
     return out
 
 
+def believed_culprit(w, teller: str, fid: str) -> str | None:
+    """講的人自己以為是誰下的手（Cody 2026-12-14 選 A：只能從自己相信的版本去扭曲，不看真相）。
+    自己的版本裡沒有人（不知道是誰）、或只知道是個認不出臉的外地人，就說不出是誰，也就換不了人。"""
+    who = mind.believed_actor(w, teller, fid)
+    if who == "player" and not views.knows_face(w, teller, "player"):
+        return None
+    return who
+
+
 def tell(w, teller: str, listener: str, fid: str) -> str:
     """teller 把 fid 告訴 listener；嘴不牢又不老實的人可能把主角換成自己討厭的人。回傳實際傳出去的 fid。"""
     f = w.facts[fid]
     t = w.npcs[teller]
-    culprit = w.culprit_of(f)
+    culprit = believed_culprit(w, teller, fid)
     if culprit and f["type"] in ("theft", "fight", "debt_beating", "caught_stealing", "theft_report") and \
             w.roll((10 - tr(t, "honesty")) * 4, hi=60):   # 再老實的人也有 3% 會說歪
         # 替罪的人不能是這件事裡本來就有的人（不然會傳成「某某偷了自己的錢」）
