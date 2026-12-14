@@ -580,6 +580,18 @@ def involves_player(n: dict, f: dict) -> bool:
     return "player" in f["roles"].values()
 
 
+def own_harm(n: dict, f: dict) -> bool:
+    """n 自己（照 n 自己知道的版本）對玩家下的手。"""
+    if f["type"] not in HARM_TYPES or f["roles"].get("victim") != "player":
+        return False
+    v = (n["knows"].get(f["id"]) or {}).get("view")
+    actor = v.get("actor") if v is not None else (f["roles"].get("thief") or f["roles"].get("attacker"))
+    return actor == n["id"]
+
+
+HARM_TYPES = ("theft", "caught_stealing", "fight", "debt_beating")
+
+
 def deed_remark(w, nid) -> str | None:
     """nid 聽說過玩家做的事時，見面會提起。每個故事只提一次（故事有新進展才會再提），
     不是每個人都會提——當事人、在場的人、捕快一定會，其他人看性子。回傳整句台詞或 None。"""
@@ -591,6 +603,9 @@ def deed_remark(w, nid) -> str | None:
         # 玩家自己告訴他的事，他不會再拿來對玩家說一遍
         mine = [f for f in facts if involves_player(n, f) and f["type"] not in MINOR_TYPES
                 and n["knows"].get(f["id"], {}).get("src") != "player"]
+        # 自己對玩家下的手（偷你的錢、打你）不會順口跟你提；要說出口是另一回事（confess.py，世界層擲骰）
+        if any(own_harm(n, f) for f in mine):
+            continue
         if not mine or mine[-1]["day"] < w.day - 8 or remarked.get(key, 0) >= len(mine):
             continue
         score = (max(f["importance"] for f in mine), mine[-1]["day"])

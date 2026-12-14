@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import accuse, behaviors, bonds, market, mind, promises, prying, rapport, sim, speech
+from . import accuse, behaviors, bonds, confess, market, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -258,7 +258,8 @@ def start_talk(w, nid):
     greeted[nid] = w.day
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
-    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
+    # 偷了你錢的人：平常不提，偶爾當面招認（世界層擲骰，招認了玩家就知道是他；見 confess.py）
+    line = confess.confession(w, nid) or accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
     else:
