@@ -42,22 +42,32 @@ def emit(w: World, fid: str, place: str | None):
     f = w.facts[fid]
     if place and w.player["location"] == place and fid in w.player["knows"]:
         tpl = (T.WITNESS.get(f["type"] + "_run") if f["data"].get("ran") else None) or T.WITNESS.get(f["type"])
-        if tpl:
-            beat(w, "witness", fmt(w, w.rng.choice(tpl), f), fid)
-        else:
-            beat(w, "witness", T.fact_text(w, f, as_seen=True), fid)
+        # 這裡原本就抽一次世界亂數挑句子（歷史包袱）；接場面的時候照樣抽，世界走向才跟原本一模一樣
+        text = fmt(w, w.rng.choice(tpl), f) if tpl else None
+        from . import scene
+
+        follow = scene.follow_text(w, f, place)
+        if follow is not None:
+            # 玩家剛在這裡看完開場、做了決定：只寫接下來怎麼了，不把開場再講一遍（""＝玩家自己那句已經交代了）
+            if follow:
+                beat(w, "witness", follow, fid)
+            return
+        beat(w, "witness", text or T.fact_text(w, f, as_seen=True), fid)
     elif place and w.player["location"] and f["type"] in T.DISTANT and place in LOCATIONS.get(w.player["location"], {}).get("neighbors", []):
         beat(w, "distant", T.DISTANT[f["type"]], None)
 
 
-def fmt(w: World, tpl: str, f: dict) -> str:
-    """玩家親眼看到的那一句：認識的人叫名字，不認識的只說身分（同一個人第二次出現叫「那個某某」）。"""
-    names = T.seen_names(w, f["roles"])
+def fmt(w: World, tpl: str, f: dict, names: dict | None = None) -> str:
+    """玩家親眼看到的那一句：認識的人叫名字，不認識的只說身分（同一個人第二次出現叫「那個某某」）。
+    names：呼叫的人已經決定好的叫法（key → (第一次, 之後)），例如場面開場交代過的人一律叫「那個某某」。"""
+    names = names or T.seen_names(w, f["roles"])
     data = {k: v for k, v in f["data"].items() if isinstance(v, (str, int))}
     seen: set[str] = set()
     out = []
     try:
         for lit, field, spec, conv in Formatter().parse(tpl):
+            if out and out[-1].endswith("的") and lit.startswith("的"):
+                lit = lit[1:]                    # 「替人收帳的」＋「的手」：只留一個「的」
             out.append(lit)
             if field is None:
                 continue

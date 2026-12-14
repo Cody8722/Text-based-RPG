@@ -337,7 +337,7 @@ def pending_actions(w: World) -> list[dict]:
         out.append(act_("pend:stop", scene.stop_label(w, pd), "pending"))
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
         if ln and ln["status"] == "open" and p["money"] >= ln["due_amount"]:
-            out.append(act_("pend:pay", f"替{T.seen_name(w, pd['victim']).replace('一個', '那個', 1)}把債還了（{ln['due_amount']}文）", "pending"))
+            out.append(act_("pend:pay", f"替{scene.again(w, pd['victim'])}把債還了（{ln['due_amount']}文）", "pending"))
         out.append(act_("pend:talk", "上前好言相勸", "pending"))
         out.append(act_("pend:watch", scene.watch_label(w, pd), "pending"))
     elif pd["kind"] == "theft_seen":
@@ -630,7 +630,8 @@ def do_look(w: World):
     if p.get("last_look") == snap:
         sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
-        lines = [look_line(w, nid) for nid in here]
+        calls = T.seen_names(w, {nid: nid for nid in here})     # 兩個不認識的人身分一樣，後一個叫「另一個某某」
+        lines = [look_line(w, nid, None if nid in w.player["met"] else calls[nid][0]) for nid in here]
         if lines:
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_OPEN) + "；".join(lines) + "。")
         else:
@@ -639,10 +640,10 @@ def do_look(w: World):
     find_clue(w, loc)
 
 
-def look_line(w: World, nid: str) -> str:
+def look_line(w: World, nid: str, who: str | None = None) -> str:
     p = w.player
     n = w.npcs[nid]
-    who = w.name(nid) if nid in p["met"] else f"一個{n['role']}"
+    who = who or (w.name(nid) if nid in p["met"] else f"一個{n['role']}")
     dem = T.demeanor(w, n)
     if n["status"] == "jailed":
         return f"{who}{dem}"
@@ -748,7 +749,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", speech.pick(w, "_overhear", OVERHEAR).format(n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
             return
 
 
@@ -1105,6 +1106,11 @@ def resolve_pending(w: World, choice: str):
         # 當事人已經被帶走、倒下或跑了：沒有人能再對你（或在你眼前）做這件事
         sim.beat(w, "action", f"{'、'.join(T.seen_name(w, x) for x in gone)}已經不在了，這件事也就沒了下文。")
         return
+    with scene.following(w, pd):        # 接著開場往下寫，不把開場再講一遍（只影響措辭）
+        _resolve_pending(w, pd, choice)
+
+
+def _resolve_pending(w: World, pd: dict, choice: str):
     if pd["kind"] == "beating":
         resolve_beating(w, pd, choice)
     elif pd["kind"] == "theft_seen":
@@ -1141,12 +1147,12 @@ def resolve_beating(w: World, pd: dict, choice: str):
                 w.adjust_opinion("qian", "player", -25)
                 ln["due_day"] = w.day + 1
             sore = "你自己的手臂也挨了一下，隱隱作痛。" if took >= 5 else ""      # 掉了血要交代（A9）
-            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
+            sim.beat(w, "action", f"你一把扣住{T.of(scene.again(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
             sim.emit(w, fid, loc)
             return
         dmg = w.rng.randint(20, 35)
         w.hurt("player", dmg)
-        sim.beat(w, "action", f"你衝上去，卻被{T.seen_name(w, a)}一肘撞在胸口，眼前一陣發黑。")
+        sim.beat(w, "action", f"你衝上去，卻被{scene.again(w, a)}一肘撞在胸口，眼前一陣發黑。")
         w.adjust_opinion(a, "player", -20)
         w.adjust_opinion(v, "player", 15)
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -1156,7 +1162,7 @@ def resolve_beating(w: World, pd: dict, choice: str):
         for x in sim.witnesses_at(w, loc, exclude=("player",)):
             w.learn(x, fid, "witness")
         w.adjust_opinion(a, "player", 5)
-        sim.beat(w, "action", f"你把錢數出來，遞到{T.seen_name(w, a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{T.seen_name(w, v)}愣愣地看著你。", fid)
+        sim.beat(w, "action", f"你把錢數出來，遞到{scene.again(w, a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{scene.again(w, v)}愣愣地看著你。", fid)
     elif choice == "talk":
         a_n = w.npcs[a]
         chance = 20 + w.opinion(a, "player") / 2 + a_n["traits"]["kind"] * 3 + (10 if w.player["background"] == "scholar" else 0)
@@ -1167,10 +1173,10 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 ln["due_day"] = w.day + 2
                 ln["stage"] = max(0, ln["stage"] - 1)
-            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{T.seen_name(w, a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
+            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{scene.again(w, a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
             sim.emit(w, fid, loc)
         else:
-            sim.beat(w, "action", f"{T.seen_name(w, a)}根本不聽你說話，一把把你推開。")
+            sim.beat(w, "action", f"{scene.again(w, a)}根本不聽你說話，一把把你推開。")
             _proceed(w, pd, ln, extra_witness=["player"])
     else:
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -1213,7 +1219,7 @@ def resolve_theft_seen(w: World, pd: dict, choice: str):
 def resolve_quarrel(w: World, pd: dict, choice: str):
     """當街吵架：勸開、幫其中一邊說話，或在一旁看著（照規則自己了結，可能動起手來）。"""
     a, b, loc, cause = pd["attacker"], pd["victim"], pd["place"], pd.get("cause")
-    (_, a2), (_, b2) = scene._pair(w, a, b)     # 兩個不認識的人身分一樣時，分得出是哪一個
+    a2, b2 = scene.again(w, a), scene.again(w, b)     # 照開場的叫法（兩個不認識的人身分一樣時，分得出是哪一個）
     nm = {a: a2, b: b2}
     if choice == "talk":
         chance = 25 + (w.opinion(a, "player") + w.opinion(b, "player")) / 4 + w.npcs[a]["traits"]["kind"] * 2 + \
