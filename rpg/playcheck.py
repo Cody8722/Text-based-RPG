@@ -23,7 +23,7 @@
 - A6 進帳來源：每一筆進帳記下來源（做活／有記錄的擲骰／其他）；不是做活也沒擲骰的來源一天超過做活上限就報錯；
   終局超過 700 文的局列出進帳來源；honest 每個出身用平均＋4σ（且多 100 文以上）抓異常局。
 - R2 自稱與身分對得上（試玩抓到、寫得成規則的「讀起來怪」）：NPC 台詞裡用第三人稱叫自己的名字；
-  人物的年紀、身體狀況跟他做的事對不上（孩子打傷大人、借錢給人、請人吃飯、討債；臥床的人請人到家吃飯、讓人賒帳、
+  人物的年紀、身體狀況跟他做的事對不上（孩子請人吃飯、討債、沒擲骰就打傷大人或借錢給人；臥床的人請人到家吃飯、讓人賒帳、
   說出「先欠著」「來家裡吃飯」這類做不到的話）。身分表見 `limits.py`。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
@@ -645,6 +645,10 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
         if not f.get("truth", True):
             continue
         r = f["roles"]
+        if f["data"].get("long_shot"):
+            # 孩子打傷大人、孩子借錢給人：規則允許、機率很低的擲骰（Cody 選 B）。不算違規，列在注意裡看次數
+            run.flag("note", "罕見的擲骰：孩子" + ("打傷大人" if f["type"] == "fight" else "借錢給人"), type=f["type"], day=f["day"])
+            continue
         for role in PERSONA_ROLES.get(f["type"], ()):
             who = r.get(role)
             if who in w.npcs and limits.kinds(w, who):
