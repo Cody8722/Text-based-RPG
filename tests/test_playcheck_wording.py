@@ -1,0 +1,72 @@
+"""playcheck R1：試玩抓到的「讀起來怪」寫成規則（Cody 2026-12-14 選 A），修好的不再跑回來。"""
+
+import unittest
+
+from support import new_world
+
+from rpg import playcheck as PC
+
+
+def run_on(w, beats, actions=(), journal=()):
+    run = PC.Run(1, "drifter", "random", 1)
+    v = {"actions": list(actions), "journal": list(journal)}
+    PC._check_wording(run, w, v, beats, "test")
+    return run.viol["R1"]
+
+
+def sp(text, kind="speech"):
+    return {"kind": kind, "text": text}
+
+
+class R1Tests(unittest.TestCase):
+    def setUp(self):
+        self.w = new_world(2)
+        self.w.player["met"] = list(self.w.npcs)
+
+    def test_quotes(self):
+        got = run_on(self.w, [sp("白大夫：「一帖38文。」「三碗水煎成一碗。」"), sp("白大夫：天晚了，正要歇下。"),
+                              sp("老王：「好。")])
+        self.assertIn("兩段引號黏在一起", got)
+        self.assertIn("說話沒有引號", got)
+        self.assertIn("引號沒有配對", got)
+
+    def test_doubled_and_missing_start(self):
+        got = run_on(self.w, [sp("你把劉六說好的說好的日子把錢還上的事告訴了他。", "action"),
+                              sp("你把石頭起就躺在床上起不來的事告訴了陳伯。", "action")])
+        self.assertIn("同一段字連著重複", got)
+        self.assertIn("「起就躺在床上」少了起點", got)
+        ok = run_on(self.w, [sp("一小包一小包地賣。", "action"), sp("石頭第3日起就躺在床上起不來。", "action"),
+                             sp("石頭前天起就躺在床上起不來。", "action")])
+        self.assertEqual(dict(ok), {})
+
+    def test_own_deed_as_warning(self):
+        got = run_on(self.w, [sp("孫掌櫃看了看你：「我聽說了，你仔細察看了我，之後怎麼樣就不清楚了。你自己小心點。」"),
+                              sp("老何看了看你：「我昨天請你到家裡吃了頓飯。你自己小心點。」")])
+        self.assertEqual(got["把玩家自己做的事當消息講給玩家"], 2)
+        ok = run_on(self.w, [sp("孫掌櫃看了看你：「我聽說了，你前天被人摸走5文，賊還沒抓到。錢袋可得看緊點。」")])
+        self.assertEqual(dict(ok), {})
+
+    def test_two_thieves_same_talk(self):
+        w = self.w
+        robbed = {f["roles"].get("victim") for f in w.facts.values() if f["type"] in ("theft", "accusation")}
+        vic = next(n for n in sorted(w.npcs) if n not in robbed and n not in ("su", "xiaohu", "ayue"))
+        name = w.npcs[vic]["call"]
+        w.add_fact("theft", {"thief": "xiaohu", "victim": vic}, place="dojo", data={"amount": 8}, log=False)
+        w.player["talking_to"] = "su"
+        run = PC.Run(1, "drifter", "random", 1)
+        for t in (f"蘇娘子：「好幾個人都說，{name}、你丟的錢跟小虎脫不了關係。」",
+                  f"蘇娘子：「好幾個人都說，{name}丟的錢跟阿月脫不了關係。」"):
+            PC._check_wording(run, w, {"actions": [], "journal": []}, [sp(t)], "ask_news")
+        self.assertIn("同一段對話把同一筆失竊說成兩個犯人", run.viol["R1"])
+
+    def test_tell_own_story(self):
+        w = self.w
+        fid = w.add_fact("theft_report", {"victim": "tie"}, place="dojo", data={"amount": 8}, log=False)
+        w.learn("player", fid, "town")
+        w.player["talking_to"] = "tie"
+        got = run_on(w, [], actions=[{"id": f"tell:{fid}", "label": "鐵師傅丟了8文。"}])
+        self.assertIn("把對方自己經歷的事列成「告訴他」", got)
+
+
+if __name__ == "__main__":
+    unittest.main()

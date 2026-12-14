@@ -23,6 +23,10 @@
 - A6 進帳來源：每一筆進帳記下來源（做活／有記錄的擲骰／其他）；不是做活也沒擲骰的來源一天超過做活上限就報錯；
   終局超過 700 文的局列出進帳來源；honest 每個出身用平均＋4σ（且多 100 文以上）抓異常局。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
+- R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
+  把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
+  同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
+  同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得。
 
 這是統計式的掃描：人名、錢、身體的字眼都是詞表比對，會有少量誤報。每條違規都附樣本，方便人看。
 """
@@ -42,9 +46,9 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
-                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見"}
+                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -326,6 +330,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                 for path, k in _walk_keys(v):
                     if k in INTERNAL_KEYS:
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
+            # ---- R1
+            _check_wording(run, w, v, beats, aid)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -378,6 +384,125 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             if not run.loop[need]:
                 run.flag("A5", f"一局下來沒有{need}", money=run.money)
     return run
+
+
+# ---------------------------------------------------------------- R1：閒話與轉告讀得通
+import re  # noqa: E402
+
+SORRY_TAILS = ("你自己小心點", "能躲就躲", "沒傷著哪吧", "錢袋可得看緊點")
+# 玩家自己做的事，被當成消息講回給玩家（「你仔細察看了我」「我昨天請你到家裡吃了頓飯」）
+OWN_DEED = re.compile(r"(?:^|[，。；—「])(?:我聽說了，|滿街都在說，|我親眼看見的，|那天我可就在旁邊——)?"
+                      r"(?:你(?:仔細察看了|用[^，。]{0,8}替|動手打了)|[^，。]{0,6}請你到家裡吃了頓飯)")
+DOUBLED = re.compile(r"((?!一)[\u4e00-\u9fff]{3,})\1")   # 「一小包一小包」這種疊字不算
+SPEECH_NO_QUOTE = re.compile(r"^[^「」：]{1,8}：[^「]")
+NO_START = re.compile(r"(?:^|[，。；「、])[^，。；「」]{1,4}起就躺在床上")
+STARTS = ("天", "日", "子", "幾天", "昨天", "前天")
+THEFT = [re.compile(p) for p in (
+    r"偷(?P<v>[^，。；「」—]{1,8}?)錢的(?:八成)?(?:就|也)?是(?P<t>[^，。；「」—]{1,5}?)(?:[，。；」]|$)",
+    r"(?P<v>[^，。；「」—]{1,16}?)丟的錢(?:八成)?是(?P<t>[^，。；「」—]{1,5}?)拿的",
+    r"(?P<v>[^，。；「」—]{1,16}?)(?:那筆錢|丟的錢)跟(?P<t>[^，。；「」—]{1,5}?)脫不了關係",
+    r"(?P<t>[^，。；「」—]{1,5}?)(?:今天|昨天|前天|前幾天|前陣子)?在[^，。]{1,6}?順走了(?P<v>[^，。；「」—]{1,8}?)\d+文",
+    r"(?P<v>[^，。；「」—]{1,8}?)(?:今天|昨天|前天|前幾天|前陣子)?在[^，。]{1,6}?丟的那\d+文，是(?P<t>[^，。；「」—]{1,5}?)拿的",
+)]
+WHEN_WORDS = ("今天", "昨天", "前天", "前幾天", "前陣子")
+
+
+def _call_to_id(w) -> dict:
+    out = {"你": "player", "我": None}
+    for nid, n in w.npcs.items():
+        out[n["call"]] = nid
+    return out
+
+
+def _single_theft_victims(w) -> set:
+    """這個世界裡只丟過一回錢的人（同一筆失竊才能拿來比對犯人；丟過好幾回的，說法不同可能是不同的幾回）。"""
+    roots = defaultdict(set)
+    loose = set()
+    for f in w.facts.values():
+        if f["type"] == "theft":
+            roots[f["roles"].get("victim")].add(w.root_fact(f["id"])["id"])
+        elif f["type"] == "accusation" and not f["data"].get("crime"):
+            loose.add(f["roles"].get("victim"))
+    return {v for v, rs in roots.items() if len(rs) == 1 and v not in loose}
+
+
+def _check_wording(run: Run, w, v, beats, aid: str):
+    from . import dialogue, speech
+
+    p = w.player
+    talking = p.get("talking_to")
+    # (a) 告訴對方他自己經歷的事
+    if talking:
+        for a in v["actions"]:
+            if a["id"].startswith("tell:") and a["id"][5:] in w.facts:
+                f = w.facts[a["id"][5:]]
+                story = speech.story_facts(w, "player", speech.story_key(f))
+                if story and all(dialogue.lived_through(w, talking, x) for x in story):
+                    run.flag("R1", "把對方自己經歷的事列成「告訴他」", label=a["label"], to=w.npcs[talking]["call"], day=w.day)
+    # 一段對話：換了談話對象（或不在談話）就重新記
+    convo = getattr(run, "_r1_convo", None)
+    if not talking or (convo and convo["nid"] != talking):
+        convo = None
+    if talking and convo is None:
+        convo = {"nid": talking, "said": {}}
+    run._r1_convo = convo
+    calls = _call_to_id(w)
+    single = None
+    for b in beats:
+        t = b["text"]
+        # (d) 引號與斷句
+        if t.count("「") != t.count("」"):
+            run.flag("R1", "引號沒有配對", text=t[:160], action=aid, day=w.day)
+        if "」「" in t:
+            run.flag("R1", "兩段引號黏在一起", text=t[:160], action=aid, day=w.day)
+        if b["kind"] == "speech" and SPEECH_NO_QUOTE.match(t):
+            run.flag("R1", "說話沒有引號", text=t[:160], action=aid, day=w.day)
+        if DOUBLED.search(t):
+            run.flag("R1", "同一段字連著重複", text=t[:160], action=aid, day=w.day)
+        for m in NO_START.finditer(t):
+            if not m.group(0).lstrip("，。；「、").startswith(tuple(f"{x}" for x in ("第",)) ) and \
+                    not any(m.group(0).rstrip("起就躺在床上").endswith(x) for x in STARTS):
+                run.flag("R1", "「起就躺在床上」少了起點", text=t[:160], action=aid, day=w.day)
+        if b["kind"] != "speech" or "「" not in t:
+            continue
+        quote = t.split("「", 1)[1]
+        # (b) 玩家自己做的平常事，被當成要小心的消息講回給玩家
+        if any(x in quote for x in SORRY_TAILS) and OWN_DEED.search("「" + quote):
+            run.flag("R1", "把玩家自己做的事當消息講給玩家", text=t[:160], action=aid, day=w.day)
+        # (c) 同一段對話、同一筆失竊、兩個犯人
+        if convo is None:
+            continue
+        if single is None:
+            single = _single_theft_victims(w)
+        for rx in THEFT:
+            for m in rx.finditer(quote):
+                thief = calls.get(m.group("t").strip())
+                for vname in m.group("v").replace("好幾家", "").split("、"):
+                    vname = vname.strip()
+                    for wd in WHEN_WORDS:
+                        vname = vname.replace(wd, "")
+                    vid = calls.get(vname, False) if vname != "我" else talking
+                    if not thief or vid is False or vid not in single:
+                        continue
+                    prev = convo["said"].setdefault(vid, thief)
+                    if prev != thief:
+                        run.flag("R1", "同一段對話把同一筆失竊說成兩個犯人", victim=vname,
+                                 thieves=[w.ent(prev).get("call", prev) if prev != "player" else "你",
+                                          w.ent(thief).get("call", thief) if thief != "player" else "你"],
+                                 text=t[:200], action=aid, day=w.day)
+                        convo["said"][vid] = thief
+    # (e) 見聞錄寫「某人」，這件事裡的人玩家其實都認得
+    if beats and w.day != getattr(run, "_r1_jday", None):
+        run._r1_jday = w.day
+        heard = T.heard_names(w)
+        for e in v.get("journal", []):
+            if "某人" not in str(e.get("text", "")) or e.get("key") not in w.facts:
+                continue
+            f = w.facts[e["key"]]
+            story = speech.story_facts(w, "player", speech.story_key(f)) or [f]
+            refs = {r for x in story for r in x["roles"].values()}
+            if all(r == "player" or r in p["met"] or r in heard for r in refs):
+                run.flag("R1", "見聞錄寫「某人」，但人玩家都認得", text=str(e.get("text"))[:160], day=w.day)
 
 
 def _owed_to_player(w) -> dict:
