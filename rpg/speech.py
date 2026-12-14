@@ -292,7 +292,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
         "cause": ("，" + d["cause_text"]) if d.get("cause_text") else "",
-        "property": d.get("property", "產業"),
+        "property": T._self_ref(w, d.get("property", "產業"), speaker),     # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
         "text": d.get("text", "有難處"),

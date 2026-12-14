@@ -110,6 +110,16 @@ class SelfReferenceTests(unittest.TestCase):
             self.assertIn("我", said)
         self.assertIn("老何", T.fact_text(w, f, speaker="chenbo"))
 
+    def test_own_stall_and_own_notice(self):
+        w = new_world(5, "drifter")
+        fid = w.add_fact("fire", {"owner": "su"}, place="market", data={"property": "蘇娘子的繡攤"}, log=False)
+        said = speech.spoken(w, w.facts[fid], speaker="su", owner="t")
+        self.assertNotIn("蘇娘子", said)
+        self.assertIn("蘇娘子", speech.spoken(w, w.facts[fid], speaker="wang", owner="t"))
+        self.assertEqual(T._self_ref(w, "我在老王酒館丟了錢", "wang"), "我在老王酒館丟了錢", "place names stay")
+        nid = w.add_fact("news", {}, data={"text": "馮員外貼出告示，下個月起鋪租加十文"}, log=False)
+        self.assertNotIn("馮員外", T.fact_text(w, w.facts[nid], speaker="feng"))
+
 
 class PlaycheckR1Tests(unittest.TestCase):
     def run_check(self, w, beats=(), actions=(), mark=None):
