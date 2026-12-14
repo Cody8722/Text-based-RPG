@@ -605,18 +605,55 @@ VERB_LABEL = {"examine": "仔細察看", "apply": "對它下手", "tap": "敲一
               "talk": "跟對方說話", "give": "給對方東西", "take": "拿走", "other": "試試看"}
 
 
+HEAL_DOMAINS = ("medicine_trad", "herbal")
+HEAL_MODALITIES = ("care", "chemical")
+
+
+def can_heal(w) -> bool:
+    """玩家實際上治得了人：懂醫藥（見識）、有裁定過的醫治本事，或身上帶著藥。"""
+    p = w.player
+    return any(d in mind.mind(p)["domains"] for d in HEAL_DOMAINS) or \
+        any(a["modality"] in HEAL_MODALITIES for a in p.get("abilities", [])) or p["inventory"].get("medicine", 0) > 0
+
+
+def doable(w, verb: str, target: dict) -> bool:
+    """這個動作對這個對象，玩家做得到嗎。說話只對人；醫治要懂醫藥或帶著藥；給東西要身上有東西。"""
+    if verb == "talk":
+        return target["kind"] == "person"
+    if verb == "treat":
+        return can_heal(w)
+    if verb == "give":
+        return target["kind"] == "person" and (w.player["money"] > 0 or bool(mind.things_of(w, "player", held=True)))
+    return True
+
+
+def said_verbs(text: str) -> list[str]:
+    """句子本身提到的動作（照 VERB_WORDS 的先後）。"""
+    hits = verb_hits(normalize(text or ""))
+    return [v for v, _ in VERB_WORDS if v in hits]
+
+
 def clarify(w, partial: dict, cands: dict) -> list[dict]:
-    """解析不完整時，給玩家幾個具體的選項（伺服器產生、伺服器驗證）。"""
+    """解析不完整時，給玩家幾個具體的選項（伺服器產生、伺服器驗證）。
+
+    只列「這句話提到的」而且「玩家做得到的」動作：沒提到醫治就不問要不要醫治，不懂醫藥也不列；
+    句子沒提到任何動作時，人只給「跟對方說話」，東西只給「仔細察看」——不拿固定的幾個動作去猜。"""
     opts = []
     if partial["verb"] in RISKY:
         return opts       # 動手、拿走、給東西不替玩家猜對象：說了誰就是誰，對不上就不做
-    verbs = [partial["verb"]] if partial["verb"] not in (None, "other") else ["examine", "talk", "treat"]
     # 只給身邊的人和東西：「你自己」「四周」不當成猜測的選項（不會冒出「對你自己下手」）
     targets = [c for c in cands["targets"] if c["kind"] in ("person", "thing")]
     if partial.get("target"):
         targets = [c for c in targets if c["id"] == partial["target"]]
-    for v in verbs:
-        for c in targets[:4]:
+    for c in targets[:4]:
+        if partial["verb"] not in (None, "other"):
+            verbs = [partial["verb"]]
+        else:
+            verbs = [v for v in said_verbs(partial.get("text") or "") if v not in RISKY] or \
+                (["talk"] if c["kind"] == "person" else ["examine"])
+        for v in verbs:
+            if not doable(w, v, c):
+                continue
             opts.append({**partial, "verb": v, "target": c["id"], "label": f"{VERB_LABEL.get(v, v)}：{c['label']}"})
             if len(opts) >= 4:
                 return opts

@@ -52,6 +52,10 @@ def do(w, text: str, llm=None):
         w.flags["_do_opts"] = []      # 說明白了要動手／拿／給，可是「他」已經不在眼前（或分不出是哪一位）：不改找旁邊的人
         sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。")
         return
+    if not it and not opts and intent_mod.first_verb(tv) == "treat" and not intent_mod.can_heal(w):
+        w.flags["_do_opts"] = []      # 想醫治，可是不懂醫藥、身上也沒藥：老實說，不列做不到的選項
+        sim.beat(w, "system", "你不懂醫藥，身上也沒有藥，一時不知道能怎麼治。")
+        return
     if not it:
         w.flags["_do_opts"] = opts
         if opts:
