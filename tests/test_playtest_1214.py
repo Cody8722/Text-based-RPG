@@ -133,7 +133,7 @@ class PendingSceneTests(unittest.TestCase):
     def test_acceptance_every_pending_has_a_scene_above_it(self):
         """驗收：玩下去遇到的每一個分岔，回傳的片段裡都有交代當事人的敘事。"""
         seen = 0
-        for seed in range(1, 41):
+        for seed in range(1, 81):       # 分岔本來就少見：樣本要夠大，換一輪世界亂數也還撞得到幾次
             w = opening(seed)
             rng = random.Random(seed)
             for _ in range(120):
@@ -262,6 +262,9 @@ class BrushOffTests(unittest.TestCase):
         self.nid, *self.refs = townsfolk(w)[:6]
         gather(w, "market", self.nid)
         meet(w, self.nid, talks=12, days=4, op=30)
+        for r in self.refs:          # 玩家剛聽說過這幾個人的事：打聽的選項夠多，不看這個種子世界剛好發生了什麼
+            fid = w.add_fact("gossip", {"subject": r}, place="street", importance=1)
+            w.player["knows"][fid] = {"day": w.day, "src": "town"}
 
     def talk(self):
         player_mod.perform(self.w, f"talk:{self.nid}")

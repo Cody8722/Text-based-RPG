@@ -282,7 +282,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
     n = namer(w, speaker, listener)
     pool = SPOKEN.get(f["type"])
-    if not pool:
+    if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
@@ -292,7 +292,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
         "cause": ("，" + d["cause_text"]) if d.get("cause_text") else "",
-        "property": d.get("property", "產業"),
+        "property": T._self_ref(w, d.get("property", "產業"), speaker),     # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
         "text": d.get("text", "有難處"),
