@@ -40,6 +40,7 @@ def ids(w):
 
 
 def dawn(w):
+    w.player["slept_for"] = w.day + 1    # 當作夜裡睡過了（熬夜的代價另有 test_sleep_time）
     sim.advance_to_next_dawn(w)
     w.pending = None
 
