@@ -32,8 +32,10 @@ def do(w, text: str, llm=None):
     if (soc := social(w, (text or "").strip()[:200])) is not None:
         return soc(w)
     reads, tv = intent_mod.read(w, text)      # 說得不明確的動手／拿走／給東西已經遮掉（「殺價」不是動手）
+    if not reads and (bye := leaving(w, t)) is not None:
+        return bye(w)
     if (cat := everyday_kind(tv)) is not None:
-        return offer_everyday(w, cat)
+        return offer_everyday(w, cat, t)
     if chore := tidy_up(t):
         w.flags["_do_opts"] = []
         return chore(w)
@@ -157,6 +159,8 @@ def route_existing(w, it, kind, ref):
     if verb == "talk" and kind == "person":
         if it.get("social"):
             return social_talk(w, ref, it)
+        if it.get("show"):
+            sim.beat(w, "action", f"你招呼{w.name(ref) if ref in p['met'] else '對方'}過來瞧瞧。")
         if p.get("talking_to") != ref:
             return dialogue.start_talk(w, ref)
         return dialogue.do_talk(w, "chat")
@@ -199,9 +203,10 @@ def examine(w, it, kind, ref):
     events = ("tapped",) if it["verb"] == "tap" else ()
     if kind == "person":
         n = w.npcs[ref]
-        contact = allows_contact(w, ref, "examine")
+        touch = it.get("touch", True)
+        contact = touch and allows_contact(w, ref, "examine")
         lines = [f"你打量{w.name(ref) if ref in p['met'] else '對方'}。" + outward(w, ref)]
-        if not contact:
+        if touch and not contact:
             lines.append(f"{w.name(ref)}往後一縮，不讓你碰。你只能遠遠看著。" if ref in p["met"] else "對方往後一縮，不讓你碰。")
         found = 0
         for t in mind.things_of(w, ref, held=False):
@@ -212,11 +217,14 @@ def examine(w, it, kind, ref):
             lines.append(observe_line(w, t["id"], noticed))
         if contact and not found:
             lines.append("你仔細察看了一遍，沒有發現什麼特別的。")
+        elif not touch and not found:
+            lines.append("遠遠看去，看不出什麼特別的。")
         record(w, "examine", ref, None, None, effects=[], contact=contact, magnitude=0)
         sim.beat(w, "action", "".join(lines))
     elif kind == "thing":
         t = w.things[ref]
-        reach = t["holder"] == "player" or t["host"] in (None, "player") or allows_contact(w, t["host"], "examine")
+        reach = t["holder"] == "player" or t["host"] in (None, "player") or \
+            it.get("touch", True) and allows_contact(w, t["host"], "examine")
         noticed = mind.noticeable(w, p, t, contact=reach, events=events)
         sim.beat(w, "action", observe_line(w, ref, noticed) if noticed else "你看不出什麼名堂。")
     else:
@@ -382,6 +390,24 @@ def mentions(w, text: str) -> list[dict]:
     return out
 
 
+def unknown_recipient(w, t: str) -> tuple[str, str] | None:
+    """要找、要轉告的對象是一個玩家還不認得（沒見過、沒聽過）的名字：(nid, 玩家說的名字)。
+    只看緊跟在「跟、告訴、轉告……」後面的名字，不從句子別處猜。"""
+    from .content import text as T
+
+    known = set(w.player["met"]) | T.heard_names(w)
+    for nid, n in sorted(w.npcs.items()):
+        if nid in known:
+            continue
+        for x in dict.fromkeys((n.get("name"), n.get("call"))):
+            if not x or len(x) < 2:
+                continue
+            i = t.find(x)
+            if i >= 0 and any(t[:i].endswith(lead) for lead in LEADS):
+                return nid, x
+    return None
+
+
 def _after(text: str, h: dict, words) -> bool:
     return any(text[:h["at"]].endswith(x) for x in words)
 
@@ -393,12 +419,24 @@ def social(w, text: str):
     tell = any(x in t for x in TELL_WORDS[:6]) or (any(x in t for x in TELL_WORDS) and any(x in t for x in TELL_WHAT)
                                                     and "說說" not in t)   # 「說說最近的事」是閒聊
     work = any(x in t for x in HELP_WORK) and any(x in t for x in ("幫", "替", "給", "搭"))
+    ms = mentions(w, t)
+    # 「幫／替＋眼前的人＋做件事」（顧攤、寫信、跑腿……）：替那個人幫手，不必是詞表上的活
+    work = work or any(h["how"] == "seen" and _after(t, h, ("幫", "替", "幫忙", "幫著")) for h in ms)
     if not (ask or tell or work):
         return None
+    if ask and not tell and not work and any(x in t for x in ("價", "怎麼賣", "多少錢", "便宜", "貴")):
+        return None      # 問價錢是講價、買東西，不是打聽消息
     if intent_mod.verb_hits(intent_mod.read(w, t)[1]) & {"strike", "treat", "apply", "give", "take"}:
         return None      # 句子裡有明確的「對人做什麼」：交給意圖解析
-    ms = mentions(w, t)
     to = next((h for h in ms if _after(t, h, LEADS) and not _after(t, h, ABOUT_LEADS)), None)
+    if to is None and (stranger := unknown_recipient(w, t)):
+        nid, word = stranger
+        if nid not in set(w.present_npcs(w.player["location"])):
+            def nobody(w):     # 說了一個名字要找、要轉告，可是玩家還不認得這個人：喊一聲，沒人應
+                w.flags["_do_opts"] = []
+                sim.beat(w, "system", f"你喊了一聲「{word}」，這裡沒有人應。")
+            return nobody
+        to = {"nid": nid, "how": "name", "word": word}
     about = next((h for h in ms if h is not to and (to is None or h["nid"] != to["nid"])
                   and (_after(t, h, ABOUT_LEADS) or ask)), None)
     if to is None and about is not None and not ask:
@@ -525,7 +563,10 @@ EVERYDAY_ORDER = [k for k, *_ in EVERYDAY]
 
 
 def everyday_kind(t: str) -> str | None:
-    if intent_mod.verb_hits(t) - {"examine", "move", "wait"}:
+    rest = intent_mod.verb_hits(t) - {"examine", "move", "wait"}
+    if rest == {"talk"} and any(x in t for x in next(e[1] for e in EVERYDAY if e[0] == "buy")):
+        return "buy"   # 問價錢、跟人講價：說話本身就是在買東西
+    if rest:
         return None    # 句子裡有明確的「對人做什麼」（醫治、動手、給東西……）：交給意圖解析
     for kind, words, _, _ in EVERYDAY:
         if any(x in t for x in words):
@@ -533,9 +574,37 @@ def everyday_kind(t: str) -> str | None:
     return None
 
 
-def offer_everyday(w, kind: str):
+# 跟眼前點了名的人講價、問價錢：對上那個人談話裡本來就有的買賣（買藥、買藥鋤藥簍）
+BUY_TALK = ("buy_med", "buy_tools")
+
+
+def named_here(w, t: str) -> str | None:
+    """句子裡點了名、就在眼前、玩家認得出來的那一位（只有一位時）。"""
+    seen = {h["nid"] for h in mentions(w, t) if h["how"] == "seen"}
+    return seen.pop() if len(seen) == 1 else None
+
+
+def buy_from(w, nid: str) -> bool:
+    from . import dialogue
+
+    p = w.player
+    acts = [a for a in dialogue.talk_actions(w, nid) if a["id"] in BUY_TALK]
+    if not acts:
+        return False
+    if p.get("talking_to") != nid:
+        dialogue.start_talk(w, nid)
+        if p.get("talking_to") != nid:
+            return True
+    w.flags["_do_opts"] = [{"action": a["id"], "label": a["label"]} for a in acts]
+    sim.beat(w, "system", "你想做的是哪一個？")
+    return True
+
+
+def offer_everyday(w, kind: str, t: str = ""):
     from . import player as player_mod
 
+    if kind == "buy" and (nid := named_here(w, t)) and buy_from(w, nid):
+        return
     _, _, prefixes, none_here = next(e for e in EVERYDAY if e[0] == kind)
     acts = [a for a in player_mod.available_actions(w, promote=False)
             if any(a["id"] == x or (x.endswith(":") and a["id"].startswith(x)) for x in prefixes)]
@@ -548,6 +617,28 @@ def offer_everyday(w, kind: str):
     if kind == "sleep" and w.period in player_mod.NIGHT_PERIODS:
         none_here = "這裡找不到睡的地方。"
     sim.beat(w, "system", acts[0]["label"] + "。" if acts else none_here or "這裡沒有什麼可做的。")
+
+
+# ---------------------------------------------------------------- 走開（拿對方沒轍、不想再說）
+# 沒說要去哪裡的「走開」：在說話就結束談話；沒在說話就只是退開幾步，不挪到別的地方去。
+LEAVE_WORDS = ["走開", "離開", "走人", "轉身走", "掉頭走", "告辭", "先走了", "走了", "離去", "退開", "躲開"]
+
+
+def leaving(w, t: str):
+    last = [c for c in t.replace("，", "|").replace("。", "|").replace(",", "|").replace("！", "|").split("|") if c.strip()]
+    if not last or not any(x in last[-1] for x in LEAVE_WORDS):
+        return None
+    if mentions(w, last[-1]) and not any(last[-1].startswith(x) for x in ("就", "只好", "便", "於是", "乾脆", "還是")):
+        return None      # 「陳伯走了」：說的是別人走了
+
+    def run(w):
+        from . import dialogue
+
+        w.flags["_do_opts"] = []
+        if w.player.get("talking_to"):
+            return dialogue.do_talk(w, "end_talk")
+        sim.beat(w, "action", "你退開幾步，不再多說什麼。")
+    return run
 
 
 # ---------------------------------------------------------------- 打理自己（只花一點時間，不改變任何人）

@@ -39,7 +39,7 @@ VERB_WORDS = [
     ("give", ["給", "送給", "遞給", "交給", "塞給", "送"]),
     ("take", ["拿走", "摸走", "順走", "偷", "搶", "扒", "拿"]),
     ("talk", ["問問", "問", "告訴", "說", "聊"]),
-    ("wait", ["休息", "等一會", "等", "坐一會", "消磨", "發呆", "時間"]),
+    ("wait", ["休息", "等一會", "等", "坐一會", "消磨", "發呆", "時間", "歇", "坐下", "坐坐", "躺", "喘口氣", "靠著"]),
     ("move", ["走到", "前往", "回到", "去"]),
 ]
 # 帶「打」字卻不是動手的詞：先換成意思相同、不會被當成「打人」的說法，再做比對（「打聽」不是揍人）。
@@ -375,6 +375,30 @@ THING_PRONOUNS = ["那個東西", "這個東西", "那東西", "這東西", "那
 NEEDS_TARGET = ("examine", "apply", "tap", "treat", "strike", "give", "take", "talk")
 SELF_WORDS = ["我自己", "自己", "自身", "我身上", "我的身體"]
 INSIDE_WORDS = ["體內", "身體裡", "肚子", "肚裡", "腹中", "裡面", "身上"]
+# 看一個人：只有說到要碰（摸、把脈、按一按）或要看病看傷，才是要碰到對方；光是看、偷偷看，不必對方肯
+TOUCH_WORDS = ["摸", "把脈", "號脈", "切脈", "按", "捏", "碰", "診", "檢查", "掀開", "翻開", "推拿", "揉"]
+BODY_CUES = ["病", "傷", "脈", "身子", "身體", "不舒服", "哪裡疼", "症"]
+# 「請陳伯看看我的東西」：看的是對方，不是要看對方
+VIEWER_LEADS = ["讓", "請", "叫", "拿給", "遞給", "指給", "秀給", "亮給"]
+
+
+def wants_touch(text: str, verb: str) -> bool:
+    if verb == "tap":
+        return True
+    return any(x in text for x in TOUCH_WORDS + BODY_CUES + INSIDE_WORDS)
+
+
+def viewer(text: str, cands: dict) -> str | None:
+    """「讓／請／叫＋某人＋看」：某人是看的那一方。回傳那個人的候選 id。"""
+    for k in range(len(text)):
+        for lead in VIEWER_LEADS:
+            if not text.startswith(lead, k):
+                continue
+            who, n = _who_at(text[k + len(lead):], cands)
+            rest = text[k + len(lead) + n:]
+            if who and who != "pronoun" and _kind(cands, who) == "person" and rest.startswith(("看", "瞧", "過目")):
+                return who
+    return None
 
 
 # ---------------------------------------------------------------- 候選：玩家「以為」在這裡的人與東西
@@ -497,7 +521,16 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
         modality = "blunt"
     if verb == "treat" and not modality:
         modality = "chemical" if "藥" in t else "care"
+    show = None
+    if verb in ("examine", None) and not risky and (show := viewer(t, cands)):
+        verb = "talk"      # 請對方看東西：是跟對方打交道，不是去看對方
     target = risky_target(w, risky, cands, t) if risky else resolve_target(w, t, cands, verb)
+    if show:
+        target = next(c for c in cands["targets"] if c["id"] == show)
+    if verb == "move" and target and target["kind"] == "person" and not any(x in t for x in ("到", "往", "回")):
+        verb = "talk"      # 「去找陳伯」「過去跟他說」：要找的是眼前的人，不是要去哪裡
+    if not verb and target and target["kind"] == "person":
+        verb = "talk"      # 說了要跟眼前哪一位做件事（陪、請、過兩招……），選單上沒有這件事：就是走過去跟對方打交道
     if not target and verb == "examine" and (modality == "qi" or any(x in t for x in SENSE_WORDS)):
         target = next(c for c in cands["targets"] if c["id"] == "here")   # 運功感應：不必指定對象，感應身邊
     purpose = "help" if any(x in tv for x in HELP_WORDS) else "harm" if any(x in tv for x in HARM_WORDS) else \
@@ -505,7 +538,7 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
     intent = {"verb": verb or "other", "target": target["id"] if target else None, "modality": modality,
               "means": means["id"] if means else None, "purpose": purpose,
               "hypothesis": raw if verb == "note" or any(x in t for x in NOTE_WORDS) else None, "text": raw,
-              "deep": any(x in t for x in INSIDE_WORDS)}
+              "deep": any(x in t for x in INSIDE_WORDS), "touch": wants_touch(t, verb or ""), "show": bool(show)}
     if risky:
         intent["theft"] = risky["theft"]
     needs_target = intent["verb"] in NEEDS_TARGET
@@ -694,7 +727,7 @@ def validate_llm_intent(raw, cands: dict, text: str) -> dict | None:
             "modality": raw.get("modality") if raw.get("modality") in MODALITIES else None,
             "purpose": raw.get("purpose") if raw.get("purpose") in PURPOSES else None,
             "hypothesis": text if raw["verb"] == "note" else None, "text": text,
-            "deep": any(x in text for x in INSIDE_WORDS)}
+            "deep": any(x in text for x in INSIDE_WORDS), "touch": wants_touch(text, raw["verb"])}
 
 
 def parse(w, text: str, llm=None) -> tuple[dict | None, list[dict]]:
