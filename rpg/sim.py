@@ -477,6 +477,20 @@ def repaid_notice(w: World, ln: dict, fid: str | None = None):
     beat(w, "action", speech.pick(w, "_repaid", pool).format(b=w.name(b), amt=ln["due_amount"]), fid)
 
 
+PURSE_LIGHTER = ["你摸了摸腰間，錢袋輕了一些——少了{amt}文，不知道什麼時候被人摸走的。",
+                 "掏錢的時候你才發覺，錢袋裡少了{amt}文。剛才人擠，什麼也沒察覺。"]
+PURSE_LIGHTER_NIGHT = ["醒來一摸錢袋，少了{amt}文。夜裡睡得沉，什麼也沒察覺。",
+                       "天亮時你發現錢袋的繩子鬆了，裡頭少了{amt}文。"]
+
+
+def purse_lighter(w: World, amt: int, asleep: bool = False):
+    """玩家的錢被人摸走：玩家摸得到自己的錢袋，知道少了多少；不知道是誰（只影響措辭）。"""
+    from . import speech
+
+    if amt > 0:
+        beat(w, "action", speech.pick(w, "_purse", PURSE_LIGHTER_NIGHT if asleep else PURSE_LIGHTER).format(amt=amt))
+
+
 def able(w: World, nid: str) -> bool:
     return w.free(nid) and not w.npcs[nid].get("bedridden")
 

@@ -486,7 +486,9 @@ def r_steal(w, n):
         alert += max(0, stance.lean(w.npcs[victim], "wary")) * 3   # 被偷過的人錢看得緊
     if place == "den":
         alert += 25   # 賭坊裡總有幾雙眼睛盯著錢
-    success = w.roll(60 - alert + (5 - tr(n, "honesty")) * 2)
+    pct = 60 - alert + (5 - tr(n, "honesty")) * 2
+    # 偷到玩家頭上：同樣的亂數，另外記進隱藏的擲骰日誌
+    success = w.roll_logged("stolen_from", pct, thief=n["id"]) if victim == "player" else w.roll(pct)
     amount = max(5, int(w.money(victim) * w.rng.uniform(0.12, 0.3)))
     amount = min(amount, 90)
     if success:
@@ -497,6 +499,8 @@ def r_steal(w, n):
                          known_by=[n["id"]], witnesses=watchers)
         w.flags.setdefault("_undiscovered", []).append(fid)
         w.bump("thefts")
+        if victim == "player":
+            sim.purse_lighter(w, got)       # 錢少了，玩家摸得到錢袋；是誰下的手不知道
         if "player" in watchers:
             w.pending = {"kind": "theft_seen", "thief": n["id"], "victim": victim, "place": place, "fact": fid}
             sim.emit(w, fid, place)
