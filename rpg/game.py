@@ -60,7 +60,9 @@ def self_intro(w: World) -> list[dict]:
     if p.get("skills"):
         out.append({"kind": "intro", "text": "你會的本事：" + "、".join(SKILLS[s]["name"] for s in p["skills"]) + "。"})
     if p.get("talent_text"):
-        out.append({"kind": "intro", "text": f"你心裡清楚自己的來歷：{p['talent_text']}"})
+        # 玩家多半用第一人稱寫（「我睡在哪裡都不會被偷」）；旁白是對「你」說話，照念會變成旁白自稱「我」
+        told = p["talent_text"].replace("我", "你").rstrip("。.！!")
+        out.append({"kind": "intro", "text": f"你心裡清楚自己的來歷：{told}。"})
         from .talents import unrecognized_claims
 
         loose = unrecognized_claims(p)

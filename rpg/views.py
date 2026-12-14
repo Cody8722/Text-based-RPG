@@ -188,7 +188,8 @@ def render(w, f: dict, view: dict | None, speaker: str | None = None, listener: 
         if exag and desc.startswith("一個"):
             desc = "一個神秘醫師" if "郎中" in desc else "一個神秘的" + desc[2:]
         who = desc
-    host = _who(w, v.get("host"), speaker, listener) or "某人"
+    # 沒有對象＝手落在動手的人自己身上（act.py 把對自己下手記成 host=None）
+    host = _who(w, v.get("host"), speaker, listener) or ("自己" if v.get("actor") or v.get("actor_desc") else "某人")
     thing = v.get("thing_label")
     thing_ref = f"{host}的{thing}" if thing else f"{host}的身子"
     verb = v.get("verb")

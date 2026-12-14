@@ -10,7 +10,7 @@ import math
 
 from . import act, behaviors, bonds, dialogue, market, rapport, reactions, scene, sim, speech, views, vocation
 from .content import text as T
-from .content.locations import LOCATIONS, NIGHT_PERIODS, RAIN_TOUCH, SCENE_TOUCH
+from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 BACKGROUNDS = {
@@ -501,7 +501,7 @@ def do_move(w: World, dest: str):
     last = visits.get(dest)
     if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != night:
         desc = LOCATIONS[dest]["night" if night else "day"]
-        touch = speech.pick(w, "_touch", RAIN_TOUCH if w.weather == "雨" else SCENE_TOUCH[w.period])
+        touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather))
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
