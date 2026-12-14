@@ -465,6 +465,8 @@ def poverty_actions(w) -> list[dict]:
     for nid, t in sorted(tab(w).items()):
         if nid in eatery_hosts(w, w.player["location"]) and w.player["money"] >= t["amt"]:
             out.append(act_(f"pay_tab:{nid}", f"把欠{w.name(nid)}的飯錢還上（{t['amt']}文）", "here"))
+    if free_gruel_open(w):
+        out.append(act_("alms_gruel", "到廟前排隊，領一碗善堂施的粥", "here"))
     sh = active_shock(w)
     if sh and sh["kind"] == "refugees" and w.player["location"] == "temple" and w.player["money"] >= ALMS_COST \
             and w.player.get("gruel_day") != w.day:
@@ -475,6 +477,36 @@ def poverty_actions(w) -> list[dict]:
         if can_work(w) and w.period in (0, 1, 2, 3):
             out.append(act_("convoy", "替過路的鏢隊看車、搬貨", "here"))
     return out
+
+
+# 善堂施粥：不看交情、不看出身，誰餓著、身上又買不起一頓飯，清晨到上午都能去土地廟前領一碗。一天一碗。
+# 這是剛到鎮上、誰也不認識的人的保底；熟人賒飯（交情）、碼頭零工（力氣）是往上爬的路。
+GRUEL_PERIODS = (0, 1)
+GRUEL_HEAL = 3
+
+
+def free_gruel_open(w) -> bool:
+    p = w.player
+    return (p["location"] == "temple" and w.period in GRUEL_PERIODS and p.get("hungry_days", 0) > 0
+            and p["money"] < meal_price(w) and p.get("alms_gruel_day") != w.day)
+
+
+def alms_gruel(w):
+    from .world import COST
+
+    p = w.player
+    p["alms_gruel_day"] = w.day
+    p["hungry_days"] = 0
+    w.heal("player", GRUEL_HEAL)
+    sim.beat(w, "action", speech.pick(w, "_alms_gruel", ALMS_GRUEL_TEXT))
+    sim.advance(w, COST["eat"])
+
+
+ALMS_GRUEL_TEXT = [
+    "善堂的人在廟前支起大鍋，排隊的多是些衣衫破舊的人。輪到你時，勺子在鍋底颳了一下，盛了一碗稀粥給你。不飽，總算不餓了。",
+    "你跟著幾個乞丐排在廟前，接過一碗照得見人影的稀粥，蹲在台階上喝完了。肚子裡總算有了點熱的。",
+    "施粥的老人看了你一眼，沒多問，舀了滿滿一碗給你。你捧著碗喝得一滴不剩。",
+]
 
 
 def eat_credit(w, nid: str):
