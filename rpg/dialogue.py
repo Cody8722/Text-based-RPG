@@ -933,6 +933,34 @@ def qian_hint(w, nid) -> str:
             f"拖一天還要再加。」")
 
 
+# 上回跟同一個人借錢晚還了：再開口被拒時，對方說的理由是上回那筆（只換說法，肯不肯借的骰子不變——
+# 晚還那幾天的好感早已一天天扣在對方心裡，lend_chance 讀得到）。
+LATE_BEFORE = ["{n}擺擺手：「上回借你的錢，說好的日子你拖了{d}天才還。這回就免了吧。」",
+               "{n}搖搖頭：「上回那筆，過了日子{d}天我才拿回來。不是我小氣，這回……還是算了。」",
+               "{n}嘆了口氣：「上回說好幾天還，結果晚了{d}天。我這點本錢，經不起再等一回。」"]
+LATE_CN = dict(zip(range(1, 11), "一兩三四五六七八九十"))
+FORGIVEN_BEFORE = ["{n}擺擺手：「上回那筆我都沒跟你計較了，這回就別再開口了。」"]
+
+
+def late_before(w, nid) -> tuple[str, int] | None:
+    """玩家先前向這個人借的錢，有沒有晚還（或乾脆沒還、對方認了）。回傳 ("late", 晚了幾天) 或 ("forgiven", 0)；沒有就 None。
+    只讀已經發生的帳與事實，不改任何狀態。"""
+    worst = None
+    for ln in w.loans.values():
+        if ln["lender"] != nid or ln["borrower"] != "player":
+            continue
+        if ln["status"] in ("forgiven", "defaulted"):
+            return "forgiven", 0
+        if ln["status"] != "repaid" or not ln.get("fact"):
+            continue
+        paid = next((f["day"] for f in w.facts.values() if f["type"] in ("loan_repaid", "debt_paid_by")
+                     and ln["fact"] in (f.get("causes") or [])), None)
+        if paid is not None and paid > ln["due_day"]:
+            d = paid - ln["due_day"]
+            worst = max(worst or 0, d)
+    return ("late", worst) if worst else None
+
+
 def h_ask_loan(w, nid, _):
     asked = w.flags.setdefault("_loan_asked", {})
     asked[nid] = w.day
@@ -946,8 +974,13 @@ def h_ask_loan(w, nid, _):
         say(w, nid, f"{nm}嘆了口氣：「我自己手頭也緊，實在挪不出來。」" + qian_hint(w, nid))
         return
     if not w.roll(ask_loan_chance(w, nid)):
+        before = late_before(w, nid)
         if overdue:
             say(w, nid, f"{nm}擺擺手：「你外頭還有過了期沒還的帳吧？先把那頭了了，再來說。」")
+        elif before:
+            kind, d = before
+            pool = LATE_BEFORE if kind == "late" else FORGIVEN_BEFORE
+            say(w, nid, speech.pick(w, nid, pool).format(n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
         elif not friend:
             say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
         else:
