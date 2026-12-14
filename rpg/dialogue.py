@@ -168,6 +168,11 @@ def party_to(w, nid, facts) -> bool:
     return all(lived_through(w, nid, f) for f in facts)
 
 
+def heard_from(w, nid, facts) -> bool:
+    """玩家知道的這件事（一整個故事），每一段都是從 nid 那裡聽來的。只看玩家自己的記憶（聽誰說的），不看 nid 真正知道什麼。"""
+    return bool(facts) and all((w.player["knows"].get(f["id"]) or {}).get("src") == nid for f in facts)
+
+
 def talk_actions(w, nid) -> list[dict]:
     n = w.npcs[nid]
     p = w.player
@@ -187,6 +192,8 @@ def talk_actions(w, nid) -> list[dict]:
     # 對方自己經歷的事（自己丟的錢、自己收下的錢、自己病倒）不拿去跟本人說——除非玩家知道是誰下的手，那對他才是新消息
     # 合併起來的故事也一樣：只要他是其中任何一段的當事人（抓賊的、被抓的、賊本人、債主），就不拿去跟他說
     stories = [fs for fs in stories if not party_to(w, nid, fs)]
+    # 這件事是他講給你聽的（你知道的每一段都是從他那裡聽來的）：不拿回去講給他聽
+    stories = [fs for fs in stories if not heard_from(w, nid, fs)]
     # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
     mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
     fresh = [fs for fs in stories if fs not in mine
