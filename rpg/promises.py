@@ -196,7 +196,11 @@ def remark(w, nid: str) -> str | None:
             continue
         done[f"fact:{fid}"] = 1
         if f["roles"].get("promisee") == nid:
-            return speech.pick(w, nid, BROKEN_FACE).format(n=w.name(nid), what=f["data"].get("what", "那件事"))
+            what = f["data"].get("what", "那件事")
+            line = speech.pick(w, nid, BROKEN_FACE)
+            if "說好的{what}" in line and what.startswith("說好的"):
+                what = what[3:]
+            return line.format(n=w.name(nid), what=what)
         if speech.chance(w, nid, 35 + n["traits"]["gossip"] * 4):
             return speech.pick(w, nid, BROKEN_HEARD).format(n=w.name(nid), p=w.name(f["roles"].get("promisee")))
     return None

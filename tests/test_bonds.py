@@ -205,7 +205,7 @@ class LevelTests(unittest.TestCase):
 
 
 class StandingTests(unittest.TestCase):
-    """第 10 條：外地人→住客→熟面孔→鎮上人；稱呼、賒帳、說話深度、出事時有沒有人替你說話。"""
+    """第 10 條：外地人→落腳的外地人→熟面孔→鎮上人；稱呼、賒帳、說話深度、出事時有沒有人替你說話。"""
 
     def test_thirteen_days_of_living_here_change_how_the_town_treats_you(self):
         w = new_world(41, "herbalist")
