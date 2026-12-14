@@ -8,7 +8,7 @@ import unittest
 
 from support import new_world
 
-from rpg import bonds, rapport, sim, view
+from rpg import limits, bonds, rapport, sim, view
 from rpg import player as player_mod
 
 PREFER = ["pend:watch", "pend:silent", "pend:comfort", "pend:refuse", "pend:accept", "pend:beg", "pend:talk"]
@@ -179,7 +179,8 @@ class LevelTests(unittest.TestCase):
 
     def test_credit_is_a_queryable_ability(self):
         w = new_world(33, "drifter")
-        a, b = townsfolk(w, 2, 33)
+        # 孩子、臥床的人交情再深也賒不了帳（limits.py）：這裡要的是做得了主的大人
+        a, b = [i for i in townsfolk(w, 8, 33) if not limits.barred(w, i, "credit")][:2]
         befriend(w, [a])
         self.assertTrue(bonds.can(w, a, "credit"))
         self.assertEqual(bonds.credit_limit(w, a), bonds.CREDIT[3])
