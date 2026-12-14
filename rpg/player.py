@@ -561,18 +561,26 @@ def find_clue(w: World, loc: str):
         if not w.roll(30 + prowess(w) * 3 + bonus):
             continue
         truth = case.get("true_culprit")
-        suspect = truth if truth and w.roll(70) else None
+        # 「在某人身上見過」：只會想到自己見過的人（沒見過的人，玩家不可能認出他身上的東西）
+        lucky = truth and w.roll(70)
+        suspect = truth if lucky and T.knows_face(w, truth) else None
         if not suspect:
-            pool = [i for i, n in w.npcs.items() if n["status"] in ("normal", "jailed") and i != case.get("victim")]
-            suspect = w.rng.choice(pool) if pool else truth
+            pool = [i for i, n in w.npcs.items() if n["status"] in ("normal", "jailed") and i != case.get("victim")
+                    and T.knows_face(w, i)]
+            suspect = w.rng.choice(pool) if pool else None
         if not suspect or suspect == "player":
             continue
         what = w.rng.choice(["一小塊扯破的衣角", "半個沾著泥的腳印", "一枚掉在角落的銅扣", "一截斷掉的草繩"])
         fid = w.add_fact("clue", {"suspect": suspect}, place=loc, data={"what": what, "crime": case["crime"]},
                          secrecy="private", importance=3, truth=(suspect == truth), log=False)
         w.learn("player", fid, "self")
-        sim.beat(w, "action", f"你蹲下來仔細看，在角落發現了{what}。這東西……你好像在{w.name(suspect)}身上見過類似的。", fid)
+        sim.beat(w, "action", f"你蹲下來仔細看，在角落發現了{what}。這東西……你好像在{_seen_label(w, suspect)}身上見過類似的。", fid)
         return
+
+
+def _seen_label(w: World, nid: str) -> str:
+    """見過的人：對上名字的叫名字，只記得臉的叫「那個某某」。"""
+    return w.name(nid) if nid in w.player["met"] else f"那個{w.npcs[nid]['role']}"
 
 
 DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的運氣（下雨減半）
