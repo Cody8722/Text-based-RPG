@@ -338,7 +338,7 @@ def pending_actions(w: World) -> list[dict]:
         if ln and p["money"] >= ln["due_amount"]:
             out.append(act_("pend:pay", f"把錢還了（{ln['due_amount']}文）", "pending"))
         elif p["money"] > 0:
-            out.append(act_("pend:partial", f"先把身上的{p['money']}文全給他", "pending"))
+            out.append(act_("pend:partial", f"把身上的{p['money']}文掏出來，先還一部分", "pending"))
         out.append(act_("pend:beg", "求他再寬限幾天", "pending"))
         out.append(act_("pend:fight", "跟他動手", "pending"))
     else:
@@ -1151,10 +1151,18 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
         sim.repay(w, ln)
         sim.beat(w, "action", f"你把錢數給{T.seen_name(w, c)}。對方點了點，滿意地拍拍你的臉：「這才對嘛。」")
     elif choice == "partial":
-        paid = w.transfer("player", ln["lender"], w.money("player"))
-        ln["due_amount"] -= paid
-        ln["due_day"] = w.day + 2
-        sim.beat(w, "action", f"你把身上的{paid}文全掏了出來。{T.seen_name(w, c)}哼了一聲：「剩下的，兩天。」")
+        # 掏出來之後拿多少由收帳的人決定（擲骰，看性子）：狠的全拿走，心軟的多半留下一頓飯錢
+        have = w.money("player")
+        paid, all_ = sim.collector_take(w, ln, c)
+        if ln["status"] != "open":
+            sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}點了{paid}文收下：「算你走運，兩清了。」")
+        else:
+            ln["due_day"] = w.day + 2
+            if paid >= have:
+                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}一把全抓了過去，哼了一聲：「剩下的，兩天。」")
+            else:
+                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的幾文丟回給你："
+                                      f"「留著吃飯。剩下的，兩天。」")
     elif choice == "beg":
         if w.roll(35 + w.opinion(c, "player") / 2):
             ln["due_day"] = w.day + 2
@@ -1184,6 +1192,16 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
                      importance=4, known_by=[c], witnesses=sim.witnesses_at(w, loc, exclude=(c,)))
     w.learn("player", fid, "self")
     sim.beat(w, "action", f"{T.of(T.seen_name(w, c))}拳頭落在你的肚子上，你彎下腰，又挨了兩腳。「這是利息。」", fid)
+    have = w.money("player")
+    got, all_ = sim.collector_take(w, ln, c)      # 打完了搜身：拿多少擲骰，看收帳的人的性子
+    if got:
+        w.facts[fid]["data"]["taken"] = got
+        if ln["status"] != "open":
+            sim.beat(w, "action", f"對方從你懷裡摸出{got}文：「行了，這筆帳兩清。」")
+        elif got >= have:
+            sim.beat(w, "action", f"對方蹲下來把你身上摸了個遍，{got}文一文不剩全拿走了。")
+        else:
+            sim.beat(w, "action", f"對方從你懷裡摸走{got}文，掂了掂，又丟回幾文在你身邊：「留著吃飯，別餓死了沒人還錢。」")
 
 
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
