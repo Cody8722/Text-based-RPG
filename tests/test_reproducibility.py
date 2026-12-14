@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "46e47c43ccd5bc16"      # 2026-12-14 偷竊擲骰記進擲骰日誌而重新產生；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "4f9fe5b8074f1c19"      # 2026-12-14 第二輪修正依序合併時重新產生（疊上前面已合併的 PR 後 seed 42 的世界跟著變）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

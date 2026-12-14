@@ -22,6 +22,9 @@
 - A5 核心循環（只看 honest）：每局都要吃過飯、睡過覺、做活賺到錢、跟人交談、聽到別人說的事。
 - A6 進帳來源：每一筆進帳記下來源（做活／有記錄的擲骰／其他）；不是做活也沒擲骰的來源一天超過做活上限就報錯；
   終局超過 700 文的局列出進帳來源；honest 每個出身用平均＋4σ（且多 100 文以上）抓異常局。
+- R2 自稱與身分對得上（試玩抓到、寫得成規則的「讀起來怪」）：NPC 台詞裡用第三人稱叫自己的名字；
+  人物的年紀、身體狀況跟他做的事對不上（孩子打傷大人、借錢給人、請人吃飯、討債；臥床的人請人到家吃飯、讓人賒帳、
+  說出「先欠著」「來家裡吃飯」這類做不到的話）。身分表見 `limits.py`。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
@@ -46,9 +49,10 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
-                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通"}
+                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
+                "R2": "自稱與身分對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -78,7 +82,9 @@ INTERNAL_KEYS = {"traits", "opinions", "knows", "stress", "genes", "truth", "rol
 
 # random 玩法偶爾用的自由行動／交談台詞（跟網頁輸入框一樣送 do／say）
 FREE_TEXTS = ("偷聽旁邊的人在說什麼", "幫他搬東西", "仔細看看他", "推他一把", "跟他打聽最近的事", "四處翻找", "看看",
-              "打他")
+              "打他", "打自己", "跟老何打聽河上的事", "去河邊洗把臉", "用內功感應一下", "找點吃的")
+# 對象是玩家自己、讀起來不對的說法（試玩抓到的「你徒手，對你自己下手」）
+SELF_TARGET_TEXT = ("對你自己", "替你自己", "打你自己", "跟你自己", "給你自己", "你自己痛得", "你自己整個人", "你自己長長")
 SAY_TEXTS = ("最近鎮上有什麼新鮮事？", "你認識這裡的人嗎？", "我是外地來的。")
 SOCIAL_GROUPS = ("talk", "ask")
 
@@ -244,6 +250,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
         names = npc_names(w)
         _absorb_heard(resp["view"], names, known)
         opts_since: tuple | None = None                   # A2：自由行動選項第一次出現時的（地點, 時刻）
+        fact_mark = 0                                     # R2：上一步看到第幾條事實（開局前的歷史也查一次）
         still = 0
         prev_ids: list[str] = []
         while w.day - start_day < days and run.steps < days * 200:
@@ -259,6 +266,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                 run.flag("A1", "清單裡沒有能讓時間往前走的動作", day=w.day, ids=ids[:12])
             # ---- A2：選項本身過期
             _check_stale_options(run, w, actions, opts_since)
+            _check_self_options(run, w, actions)
             if any(i.startswith("do_opt:") for i in ids):
                 opts_since = opts_since or (w.player["location"], w.clock)
             else:
@@ -326,6 +334,10 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             # ---- A4
             names = npc_names(w)            # 新面孔會加進來
             _check_names(run, w, v, beats, names, known, aid, before["met"])
+            # ---- R2
+            _check_persona(run, w, beats, actions, names, fact_mark, aid)
+            fact_mark = len(w.facts)
+            _check_self_beats(run, w, beats, aid)
             if w.day != before["day"]:
                 for path, k in _walk_keys(v):
                     if k in INTERNAL_KEYS:
@@ -539,8 +551,9 @@ def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before:
                 run.flag("A4", "當場的人沒對上臉就叫出名字", name=w.npcs[nid]["call"], kind=b["kind"],
                          text=b["text"][:160], action=aid, day=w.day)
         new = names_in(outside, names) - known - met_before - {talked} - introduced
-        if aid.split(":")[0] in TALK_TOPIC_KINDS:
+        if aid.split(":")[0] in TALK_TOPIC_KINDS or (aid == "do" and "聊起" in b["text"]):
             new = set()     # 閒聊的旁白在轉述對方聊到的人（「你和小李聊起趙捕頭的臭脾氣」）：名字是對方說出口的
+            # （用一句話說「跟他聊聊」也是同一段閒聊）
         for nid in new:
             run.flag("A4", "敘事叫出不認得的人名", name=w.npcs[nid]["call"], kind=b["kind"], text=b["text"][:160],
                      action=aid, day=w.day)
@@ -562,6 +575,108 @@ def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before:
             for nid in hit:
                 run.flag("A4", "見聞錄的相關人物有不認得的人名", name=nm, entry=e.get("text", "")[:120], day=w.day)
             known |= hit
+
+
+# R2：身分做不來的事。事實類型 → 哪個角色不能是孩子／臥床的人
+PERSONA_ROLES = {
+    "loan": ("lender",), "invited": ("host",), "debt_warning": ("collector",), "debt_threat": ("collector",),
+    "debt_beating": ("attacker",),
+}
+PERSONA_WORDS = ("先欠著", "家裡吃", "上我那兒吃", "錢以後再說", "到我那兒吃")
+
+
+def _said_by(text: str, speaker: str, by_name: dict) -> list[tuple[str, str]]:
+    """把一段文字裡每一句「」配上說話的人：引號前面那段敘事最後提到的人；沒提到人就是同一個說話的人
+    （「……話還沒說完，吳伯擠了過來：「……」」換成吳伯在說）。巢狀的『』算在外層那句裡。"""
+    out, depth, lead, buf, who = [], 0, [], [], speaker
+    for ch in text:
+        if ch == "「":
+            if depth == 0:
+                # 第一句就是這個片段的說話人；之後的句子看引號前最後一個小句開頭是誰（「吳伯擠了過來：」）
+                head = "".join(lead).rstrip("：:")
+                clause = min((head.rsplit(sep, 1)[-1] for sep in "。，；！？"), key=len) if out else ""
+                hits = [(clause.find(nm), -len(nm), nm) for nm in by_name if nm in clause]
+                if hits:
+                    who = by_name[min(hits)[2]]
+                lead, buf = [], []
+            else:
+                buf.append(ch)
+            depth += 1
+        elif ch == "」":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                out.append((who, "".join(buf)))
+            else:
+                buf.append(ch)
+        elif depth:
+            buf.append(ch)
+        else:
+            lead.append(ch)
+    return out
+
+
+def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str):
+    """R2：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。"""
+    from . import limits
+
+    by_name = {nm: nid for nid, ns in names.items() for nm in ns}
+    for b in beats:
+        text = b["text"]
+        speaker = by_name.get(b.get("speaker") or "")
+        if not speaker and "「" in text:
+            head = text.split("「", 1)[0]
+            speaker = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if head.startswith(nm)), None)
+        if not speaker or "「" not in text:
+            continue
+        for who, said in _said_by(text, speaker, by_name):
+            for place in PLACE_NAMES:
+                said = said.replace(place, "　")
+            if any(nm in said for nm in names.get(who, ())):
+                run.flag("R2", "NPC 用第三人稱講自己", who=w.npcs[who]["call"], text=text[:160], action=aid, day=w.day)
+            if limits.kinds(w, who) and any(x in said for x in PERSONA_WORDS):
+                run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=text[:160], day=w.day)
+    for b in beats:          # 交情升級那句沒有引號前的名字格式不同：直接看開頭
+        if b["kind"] == "rapport":
+            who = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if b["text"].startswith(nm)), None)
+            if who and limits.kinds(w, who) and any(x in b["text"] for x in PERSONA_WORDS):
+                run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=b["text"][:160], day=w.day)
+    for fid in list(w.facts)[fact_mark:]:
+        f = w.facts[fid]
+        if not f.get("truth", True):
+            continue
+        r = f["roles"]
+        for role in PERSONA_ROLES.get(f["type"], ()):
+            who = r.get(role)
+            if who in w.npcs and limits.kinds(w, who):
+                run.flag("R2", "孩子或臥床的人做了身分做不來的事", who=w.npcs[who]["call"], type=f["type"],
+                         kinds=limits.kinds(w, who), day=f["day"])
+        if f["type"] == "fight" and not f["data"].get("escaped"):
+            win = f["data"].get("winner")
+            lose = r.get("victim") if win == r.get("attacker") else r.get("attacker")
+            if win in w.npcs and limits.is_child(w, win) and lose and not (lose in w.npcs and limits.is_child(w, lose)):
+                run.flag("R2", "孩子打傷大人", who=w.npcs[win]["call"], day=f["day"])
+    for a in actions:
+        kind, _, arg = a["id"].partition(":")
+        if kind == "eat_credit" and arg in w.npcs and limits.kinds(w, arg):
+            run.flag("R2", "孩子或臥床的人讓人賒帳", who=w.npcs[arg]["call"], day=w.day)
+    if w.pending and w.pending.get("kind") == "invite" and limits.kinds(w, w.pending.get("host", "")):
+        run.flag("R2", "孩子或臥床的人請人到家吃飯", who=w.npcs[w.pending["host"]]["call"], day=w.day)
+
+
+def _check_self_options(run: Run, w, actions):
+    """自由行動的「你想做的是哪一個？」不能把玩家自己當成對象（「動手打：你自己」）。"""
+    for a in actions:
+        if a.get("group") == "clarify" and "你自己" in a["label"]:
+            run.flag("A2", "選項的對象是玩家自己", label=a["label"], day=w.day)
+
+
+def _check_self_beats(run: Run, w, beats, aid: str):
+    """敘事把玩家自己當成動手、說話的對象（「你徒手，對你自己下手」）。"""
+    for b in beats:
+        text = b.get("text") or ""
+        hit = next((x for x in SELF_TARGET_TEXT if x in text), None)
+        if hit:
+            run.flag("A2", "敘述的對象是玩家自己", hit=hit, action=aid, text=text[:160], day=w.day)
 
 
 def _check_stale_options(run: Run, w, actions, opts_since):

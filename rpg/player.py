@@ -151,6 +151,32 @@ def time_label(ticks) -> str | None:
     return {1: "片刻", 2: "小半個時辰", 3: "半個時辰"}.get(ticks, "大半個時辰")
 
 
+DAWN_NOTE = "做完天就亮了"
+
+
+def shown_time(w: World, aid: str) -> str | None:
+    """按鈕上標的時間：深夜裡會做到天亮的動作，先說清楚（不然像是一下子跳到隔天）。"""
+    ticks = action_ticks(aid)
+    label = time_label(ticks)
+    if label and isinstance(ticks, int) and w.period in NIGHT_PERIODS and \
+            w.clock % TICKS_PER_DAY + ticks >= TICKS_PER_DAY:
+        return f"{label}，{DAWN_NOTE}"
+    return label
+
+
+def awake_word(w: World) -> str | None:
+    """熬夜的樣子：昨夜沒睡（清晨結算過），或是深夜了還沒睡。如實顯示在身子狀況旁邊。"""
+    p = w.player
+    n = p.get("sleepless", 0)
+    if n >= 2:
+        return "連著熬了幾夜，腳步發飄"
+    if n == 1:
+        return "一夜沒睡，眼皮發沉"
+    if w.period == max(NIGHT_PERIODS) and p.get("slept_for") != w.day + 1 and p.get("arrived", True):
+        return "夜深了，該歇了"
+    return None
+
+
 def period_progress(w: World) -> str:
     """這個時辰過了多少：剛到、過了一半、快過去了。"""
     into = w.clock % TICKS_PER_PERIOD
@@ -176,7 +202,17 @@ def closed_up(w: World, nid: str) -> bool:
             and n["location"] not in NIGHT_VENUES)
 
 
-def available_actions(w: World) -> list[dict]:
+def available_actions(w: World, promote: bool = True) -> list[dict]:
+    """promote：自由行動對上了選單上本來就有的事（幹活、吃飯……），把那幾個動作移到最上面當「你想做的是哪一個？」。"""
+    out = _available_actions(w)
+    picks = [o["action"] for o in (w.flags.get("_do_opts") or []) if o.get("action")] if promote else []
+    if not picks:
+        return out
+    lifted = [dict(a, group="clarify") for x in picks for a in out if a["id"] == x]
+    return lifted + [a for a in out if a["id"] not in picks]
+
+
+def _available_actions(w: World) -> list[dict]:
     p = w.player
     if w.pending:
         return pending_actions(w)
@@ -283,7 +319,7 @@ def pending_actions(w: World) -> list[dict]:
         out.append(act_("pend:stop", scene.stop_label(w, pd), "pending"))
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
         if ln and ln["status"] == "open" and p["money"] >= ln["due_amount"]:
-            out.append(act_("pend:pay", f"替{w.name(pd['victim'])}把債還了（{ln['due_amount']}文）", "pending"))
+            out.append(act_("pend:pay", f"替{T.seen_name(w, pd['victim']).replace('一個', '那個', 1)}把債還了（{ln['due_amount']}文）", "pending"))
         out.append(act_("pend:talk", "上前好言相勸", "pending"))
         out.append(act_("pend:watch", scene.watch_label(w, pd), "pending"))
     elif pd["kind"] == "theft_seen":
@@ -962,7 +998,8 @@ def resolve_beating(w: World, pd: dict, choice: str):
         if mine >= theirs:
             w.hurt(a, w.rng.randint(15, 30))
             w.npcs[a]["condition"] = "injured"
-            w.hurt("player", w.rng.randint(0, 10))
+            took = w.rng.randint(0, 10)
+            w.hurt("player", took)
             fid = w.add_fact("rescue", roles, place=loc, importance=4, known_by=[a, v],
                              witnesses=sim.witnesses_at(w, loc, exclude=(a, v, "player")))
             deed(w, fid)
@@ -970,7 +1007,8 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 w.adjust_opinion("qian", "player", -25)
                 ln["due_day"] = w.day + 1
-            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。", fid)
+            sore = "你自己的手臂也挨了一下，隱隱作痛。" if took >= 5 else ""      # 掉了血要交代（A9）
+            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
             sim.emit(w, fid, loc)
             return
         dmg = w.rng.randint(20, 35)

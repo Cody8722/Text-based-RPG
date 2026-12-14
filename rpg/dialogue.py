@@ -72,6 +72,9 @@ LATE_CLOSE = ["{n}掩著嘴打了個呵欠：「天晚了，明兒再說吧。�
 
 WEARY = ["{n}擺擺手，不想再說了。", "{n}打了個哈欠：「改天再聊吧。」說完就忙自己的去了。",
          "{n}看了看天色：「好了，我還有事。」", "{n}的眼神已經飄到別處去了，顯然不想再聊。"]
+# 臥床的人沒有「還有事」「忙自己的去」：是累了、喘不過氣
+WEARY_BED = ["{n}閉上眼，輕輕擺了擺手：「我累了，你先回吧。」", "{n}喘了口氣，聲音低了下去：「改天再聊吧。」",
+             "{n}靠回枕頭上，半天沒再開口。"]
 
 
 def tier(w, nid):
@@ -313,7 +316,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
-    sim.beat(w, "action", speech.pick(w, nid, WEARY).format(n=w.name(nid)))
+    sim.beat(w, "action", speech.pick(w, nid, WEARY_BED if w.npcs[nid].get("bedridden") else WEARY).format(n=w.name(nid)))
     rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
@@ -675,11 +678,12 @@ def h_ask_self(w, nid, _):
             say(w, nid, f"{w.name(nid)}沉默了很久，只說了一句：「……人沒了。」")
         else:
             line = state_line(w, nid)
-            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE)}")
+            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE_BED if n.get('bedridden') else FINE)}")
     w.adjust_opinion(nid, "player", 2)
 
 
 FINE = ["「我？好得很，多謝關心。」", "「托你的福，還過得去。」", "「老樣子，餓不死也撐不著。」", "「沒什麼好抱怨的。」"]
+FINE_BED = ["「老樣子，躺著也是躺著。」", "「今天精神還算好些。」", "「還能說說話，就算不錯了。」"]
 ALREADY = ["「這事我早知道了。」", "「你也聽說了？我早就知道了。」", "「這還用你說。」", "「嗯，聽說了。」"]
 
 

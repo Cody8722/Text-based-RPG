@@ -282,7 +282,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
     n = namer(w, speaker, listener)
     pool = SPOKEN.get(f["type"])
-    if not pool:
+    if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
@@ -292,7 +292,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
         "cause": ("，" + d["cause_text"]) if d.get("cause_text") else "",
-        "property": d.get("property", "產業"),
+        "property": T._self_ref(w, d.get("property", "產業"), speaker),     # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
         "text": d.get("text", "有難處"),
@@ -340,10 +340,11 @@ def claim_key(w, f: dict) -> str | None:
 
 
 def convo_claims(w, speaker: str) -> dict:
-    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話就重來）。"""
+    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話、開始新的一段對話就重來）。
+    同一段對話聊過半夜還是同一段：不看日子換了沒有（dialogue.start_talk 會清掉）。"""
     c = w.text.get("claims")
-    if not c or c.get("nid") != speaker or c.get("day") != w.day:
-        c = w.text["claims"] = {"nid": speaker, "day": w.day, "by_crime": {}}
+    if not c or c.get("nid") != speaker:
+        c = w.text["claims"] = {"nid": speaker, "by_crime": {}}
     return c["by_crime"]
 
 
