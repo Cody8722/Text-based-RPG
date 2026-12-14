@@ -6,6 +6,7 @@ fixtures/save_v2_unwrapped.json（試玩回饋一的 main，沒包裝、一個�
 fixtures/save_v2_slots.json（存檔槽分支，有包裝、一個時辰 2 格）。
 fixtures/save_v3.json（版本 3 的 main 真的玩出來的 slot1.json；措辭的記性還在 world.player 裡）。
 fixtures/save_v4.json（版本 4 的 main 44c22ca 真的玩出來的 slot1.json；郎中，還沒有藥草、藥鋤、雜貨攤存貨）。
+fixtures/save_v5.json（版本 5 的 main 5df2a36 真的玩出來的 slot1.json；郎中，身上有一批採回來的藥草，一批只記兩個數）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -28,6 +29,7 @@ V2_UNWRAPPED = os.path.join(ROOT, "tests", "fixtures", "save_v2_unwrapped.json")
 V2_SLOTS = os.path.join(ROOT, "tests", "fixtures", "save_v2_slots.json")
 V3 = os.path.join(ROOT, "tests", "fixtures", "save_v3.json")
 V4 = os.path.join(ROOT, "tests", "fixtures", "save_v4.json")
+V5 = os.path.join(ROOT, "tests", "fixtures", "save_v5.json")
 TEXT_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
 
 
@@ -172,6 +174,27 @@ class MigrationTests(unittest.TestCase):
             del rest["player"]["inventory"][k]
         self.assertEqual(rest, raw["world"])
         w = World.from_dict(d["world"], text=d["text"])
+        for _ in range(40):
+            acts = player_mod.available_actions(w)
+            player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
+
+    def test_v5_herb_batches_get_a_wrong_count(self):
+        """版本 5 → 6：一批藥草從 [採的那天, 幾把] 補成 [採的那天, 幾把, 0]（版本 5 只有會草藥的人能採，不會採錯）；其他一字不動。"""
+        from rpg import herbs
+
+        raw = read_json(V5)
+        self.assertEqual(raw["version"], 5, "the fixture really is the old format")
+        old = raw["world"]["player"]["inventory"]["herbs"]
+        self.assertTrue(old and all(len(b) == 2 for b in old), "the fixture has old-shape batches")
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (5, SAVE_VERSION))
+        self.assertEqual(d["world"]["player"]["inventory"]["herbs"], [b + [0] for b in old])
+        self.assertEqual((d["text"], d["meta"]), (raw["text"], raw["meta"]))
+        rest = json.loads(json.dumps(d["world"]))
+        rest["player"]["inventory"]["herbs"] = old
+        self.assertEqual(rest, raw["world"])
+        w = World.from_dict(d["world"], text=d["text"])
+        self.assertEqual(herbs.count(w), sum(n for _, n in old))
         for _ in range(40):
             acts = player_mod.available_actions(w)
             player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])

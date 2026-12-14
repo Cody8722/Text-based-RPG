@@ -102,7 +102,10 @@ rpg/
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   flows.py        錢與藥的流水帳＋影子物價（量測工具：只記錄、不改世界；掛在 World.flows，不進存檔與世界雜湊，影子價用獨立亂數；`python -m rpg.cli flows`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
-  herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）
+  herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）；
+                  誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；
+                  藥鋤三條來路：鎮民的攤子、行商（較貴）、自己綁（木柄上山砍、舊鐵跟船家或行商買；較爛），沒人賣時鎮民每天擲骰接手
+  herbstats.py    上山採藥的統計（`python -m rpg.cli herbs --seeds 100 --days 60`；採到幾把、採錯率依趟數分段；只印數字）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
@@ -274,6 +277,8 @@ RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
 python -m rpg.cli scenes --seeds 40 --days 60 --policy haunt   # 各種當街場面全鎮幾次、玩家親眼幾次（只印數字）
+python -m rpg.cli herbs --seeds 100 --days 60   # 每個出身都上山採藥：每趟採到幾把、採錯率怎麼隨趟數下降、藥鋤從哪來（只印數字）
+python -m rpg.cli herbs --seeds 100 --days 60 --no-chen   # 對照：雜貨攤攤主一開始就不在，看工具從哪來、多久有人接手
 python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
