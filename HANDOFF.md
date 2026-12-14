@@ -98,6 +98,7 @@ rpg/
   bonds.py        交情的層次（陌生人→自己人、疏遠／記仇／敵視）與解鎖、融入鎮上的四階、熟人出事會找上你、風聲（敘事壓力）
   care.py         救命：家人病危時更常出門張羅、買藥優先於喝酒閒聊與還債、大夫擲骰賒帳或減價、家裡先備一帖（全是擲骰，沒有保底）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
+  playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
@@ -265,6 +266,7 @@ RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
 python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
+python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 
 - `POST /api/new` 可以帶 `seed` 重現特定世界（玩家介面也能填）；遊戲中「選單」與開始畫面的存檔列表都顯示種子。

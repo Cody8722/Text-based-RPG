@@ -3,6 +3,7 @@
   python -m rpg.cli sim --seed 7 --days 60 [--chains] [--all]   不需玩家，讓世界自己跑，印出編年史（會劇透）
   python -m rpg.cli play [--seed 7]                              終端機版遊玩（網頁介面的備用品）
   python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle]   老實過日子的玩家錢夠不夠活（只印數字）
+  python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
 """
 
 from __future__ import annotations
@@ -57,6 +58,32 @@ def cmd_econ(a):
     for bg, r in econ.report(a.seeds, a.days, a.policy, bgs, a.first_seed).items():
         print(f"{BACKGROUNDS[bg]['name']:<6}{r['median']:>8}{r['p10']:>6}{r['p90']:>6}{r['max']:>6}"
               f"{r['broke_worlds']:>6}/{r['n']:<3}{r['income_per_day']:>6}")
+
+
+def cmd_playcheck(a):
+    import json
+
+    from . import playcheck
+
+    bgs = a.bg.split(",") if a.bg else None
+    pols = tuple(x for x in a.policy.split(",") if x)
+    bad = [x for x in pols if x not in playcheck.POLICIES]
+    if bad:
+        sys.exit(f"沒有這種玩法：{','.join(bad)}（可用 {','.join(playcheck.POLICIES)}）")
+
+    def tick(r):
+        if a.verbose:
+            print(f"  {r.bg}/{r.policy}/種子{r.seed}：{r.steps} 步，{sum(sum(c.values()) for c in r.viol.values())} 條違規",
+                  flush=True)
+
+    res = playcheck.check(a.seeds, a.days, pols, bgs, a.first_seed, progress=tick)
+    for line in playcheck.format_report(res, a.seeds, a.days):
+        print(line)
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    if a.strict and not all(res["passed"].values()):
+        sys.exit(1)
 
 
 def read_choice(prompt: str, n: int) -> int | None:
@@ -154,8 +181,17 @@ def main(argv=None):
     e.add_argument("--days", type=int, default=60)
     e.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     e.add_argument("--bg", default="", help="只跑這些出身（逗號分隔，例如 scholar,herbalist）")
+    c = sub.add_parser("playcheck")
+    c.add_argument("--seeds", type=int, default=10)
+    c.add_argument("--first-seed", type=int, default=1)
+    c.add_argument("--days", type=int, default=30)
+    c.add_argument("--policy", default="random,honest", help="random、honest，逗號分隔")
+    c.add_argument("--bg", default="", help="只跑這些出身（逗號分隔）")
+    c.add_argument("--json", default="", help="另外把完整結果（含樣本）寫成 JSON")
+    c.add_argument("--strict", action="store_true", help="有任何一項沒通過就以結束碼 1 離開")
+    c.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     a = ap.parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ}[a.cmd](a)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck}[a.cmd](a)
 
 
 if __name__ == "__main__":

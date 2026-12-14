@@ -1,0 +1,571 @@
+"""腳本化試玩檢查（開發工具）：照動作清單玩很多局，機器檢查可玩標準的擋版項目。
+
+  python -m rpg.cli playcheck                       # 6 出身 × 10 種子 × 30 天 × 兩種玩法
+  python -m rpg.cli playcheck --seeds 3 --days 10 --bg scholar,drifter --policy random
+  python -m rpg.cli playcheck --json out.json       # 另外輸出完整結果（每條違規附樣本）
+
+腳本玩家跟真玩家走同一條路：`Game.act`（伺服器 /api/act 用的同一個入口），只能送畫面上動作清單裡的 id
+（自由行動 `do`／`say` 例外，跟網頁的輸入框一樣）。說書人關閉（等同 RPG_LLM=off）、不寫存檔。
+
+兩種玩法：
+- random：每一步從清單裡隨便按一個；偶爾用一句話自由行動、在交談中隨口說一句。抓崩潰、卡死、過期選項。
+- honest：老實過日子（`econ.choose` 的做活腳本），另外每天找人聊兩句。看核心循環與進帳。
+
+檢查項目（編號對照 docs/playable-standard.md 第三節）：
+- A1 不崩不卡：例外、清單上的動作被拒、清單空了、清單裡沒有能讓時間往前走的動作、時間很久沒動。
+- A2 只收當下有效的動作：每一步把上一步清單裡、這一步已經不在的 id 送一次，必須被拒；
+  另外檢查清單裡的選項本身有沒有過期（交談對象不在場、自由行動的「你想做的是哪一個？」換了地點或過了一個時辰還在）。
+- A3 時間依動作類型：一般動作 ≤ 2 個時辰且跟按鈕標示一致；睡覺只在入夜、睡到隔天清晨；
+  一整天類（拘押）不超過一天且按鈕有標時長；不花時間的就是 0。動作沒有歸類（`player.action_ticks` 回 None）也列出來。
+- A4 資訊不越權：這一步的敘事（引號外）、選項、在場清單裡，出現玩家還不認得的人名
+  （沒見過、沒在別人的話裡聽過、見聞錄裡也沒有）；以及畫面資料裡出現內部欄位。
+- A5 核心循環（只看 honest）：每局都要吃過飯、睡過覺、做活賺到錢、跟人交談、聽到別人說的事。
+- A6 進帳來源：每一筆進帳記下來源（做活／有記錄的擲骰／其他）；不是做活也沒擲骰的來源一天超過做活上限就報錯；
+  終局超過 700 文的局列出進帳來源；honest 每個出身用平均＋4σ（且多 100 文以上）抓異常局。
+- A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
+
+這是統計式的掃描：人名、錢、身體的字眼都是詞表比對，會有少量誤報。每條違規都附樣本，方便人看。
+"""
+
+from __future__ import annotations
+
+import random
+import statistics
+import tempfile
+import traceback
+from collections import Counter, defaultdict
+
+from . import econ
+from . import player as P
+from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
+
+POLICIES = ("random", "honest")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9")
+CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
+                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見"}
+
+NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
+NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
+STUCK_STEPS = 60                       # 連續這麼多步時間都沒動＝卡住
+SAMPLES = 3                            # 每種違規留幾個樣本
+
+# 做活的動作（進帳算「做活」）
+WORK_KINDS = {"cure", "stall", "work_dock", "work", "gruel", "convoy", "diagnose"}
+ROLLED_KINDS = {"steal"}               # 結果是擲骰決定、但沒記進 _roll_log 的（報告裡另外標出來）
+COLLAPSE_TEXT = "眼前一黑"              # player.check_collapse 的那一句：昏倒是世界決定的被迫長時段
+LOAN_KINDS = {"borrow", "collect"}     # 借來的、收回自己借出去的：不是賺的，也不算機運
+DAILY_WORK_CAP = 60                    # 不是做活、也沒擲骰的進帳，一天超過這個數就報錯（做活單日最高見報告）
+RICH_CAP = 700                         # 老實做活單局上限（可玩標準第四節）
+SIGMA_K, SIGMA_MIN_EXCESS = 4, 100
+
+# 跟常用字撞名的稱呼：引號外出現也不算叫出人名（避免把「石頭路」當成人）
+AMBIGUOUS_NAMES = {"石頭", "半仙"}
+PLACE_NAMES = sorted({loc["name"] for loc in LOCATIONS.values()}, key=len, reverse=True)
+MONEY_WORDS = ("文", "錢", "銅", "銀", "帳", "價")
+BODY_WORDS = ("飯", "飢", "軟", "傷", "痛", "疼", "餓", "病", "累", "虛", "暈", "血", "打", "拳", "踢", "咳", "燒", "冷", "倒", "身子",
+              "力氣", "腰", "骨", "醒", "睡", "熬", "發飄", "頭")
+INTERNAL_KEYS = {"traits", "opinions", "knows", "stress", "genes", "truth", "roles", "rumor_of", "causes", "cases",
+                 "loans", "blame", "schedule", "rng_state", "mischief_log", "true_culprit", "secrecy", "importance",
+                 "need_fact", "income", "wage", "decay", "jail_until"}
+
+# random 玩法偶爾用的自由行動／交談台詞（跟網頁輸入框一樣送 do／say）
+FREE_TEXTS = ("偷聽旁邊的人在說什麼", "幫他搬東西", "仔細看看他", "推他一把", "跟他打聽最近的事", "四處翻找", "看看",
+              "打他")
+SAY_TEXTS = ("最近鎮上有什麼新鮮事？", "你認識這裡的人嗎？", "我是外地來的。")
+SOCIAL_GROUPS = ("talk", "ask")
+
+
+# ---------------------------------------------------------------- 小工具
+def _quoted_split(text: str) -> tuple[str, str]:
+    """把一段文字拆成（敘事, 別人說的話）。別人說的話：「」裡（可以巢狀『』），
+    以及一行裡全形冒號後面的內容（「街坊們說的都是同一件事：……」這種轉述）。"""
+    out, inside = [], []
+    for line in text.split("\n"):
+        depth, said = 0, False
+        for ch in line:
+            if ch == "「":
+                depth += 1
+                continue
+            if ch == "」":
+                depth = max(0, depth - 1)
+                continue
+            if ch == "：" and not depth:
+                said = True
+                continue
+            (inside if depth or said else out).append(ch)
+        out.append("\n")
+    return "".join(out), "".join(inside)
+
+
+def npc_names(w) -> dict[str, set[str]]:
+    """每個 NPC 會被叫出來的名字（稱呼與全名），跳過跟常用字撞名的。"""
+    out = {}
+    for nid, n in w.npcs.items():
+        names = {x for x in (n.get("call"), n.get("name")) if x and len(x) >= 2 and x not in AMBIGUOUS_NAMES}
+        if names:
+            out[nid] = names
+    return out
+
+
+def names_in(text: str, names: dict[str, set[str]]) -> set[str]:
+    for place in PLACE_NAMES:          # 地名裡的人名（老王酒館）不算叫出人名
+        text = text.replace(place, "　")
+    return {nid for nid, ns in names.items() if any(x in text for x in ns)}
+
+
+def label_ticks(aid: str, action: dict | None = None):
+    """動作類型：數字＝一般動作的格數；"sleep"／"day"；0＝不花時間；None＝沒歸類。純資訊按鈕算 0。"""
+    t = P.action_ticks(aid)
+    if t is None and action and action.get("hint") == "info":
+        return 0
+    return t
+
+
+def check_time(kind: str, ticks, before: int, after: int) -> str | None:
+    """A3：照動作類型檢查實際花的時間。回傳違規種類（沒問題回 None）。"""
+    elapsed = after - before
+    if ticks is None:
+        return None
+    if ticks == "sleep":
+        bp = (before % TICKS_PER_DAY) // TICKS_PER_PERIOD
+        ap = (after % TICKS_PER_DAY) // TICKS_PER_PERIOD
+        if bp not in NIGHT_PERIODS and elapsed > NORMAL_MAX:
+            return "白天睡覺跳過超過兩個時辰"
+        if bp in NIGHT_PERIODS and (ap != 0 or after // TICKS_PER_DAY != before // TICKS_PER_DAY + 1):
+            return "入夜睡覺沒有睡到隔天清晨"
+        return None
+    if ticks == "day":
+        return "一整天類的動作超過一天" if elapsed > TICKS_PER_DAY else None
+    if ticks == 0:
+        return "標示不花時間卻花了時間" if elapsed > 0 else None
+    if elapsed > NORMAL_MAX:
+        return "一般動作超過兩個時辰"
+    if elapsed > ticks:
+        return "實際時間比按鈕標示久"
+    if elapsed < ticks:
+        return NOTE_SHORTER
+    return None
+
+
+def allowance(ticks, before: int) -> int:
+    """這個動作本身最多該花幾格（睡覺＝睡到下一個清晨）。"""
+    if ticks == "sleep":
+        return TICKS_PER_DAY - before % TICKS_PER_DAY
+    if ticks == "day":
+        return TICKS_PER_DAY
+    return ticks if isinstance(ticks, int) else NORMAL_MAX
+
+
+# ---------------------------------------------------------------- 玩法
+def choose_random(w, actions, rng, state):
+    p = w.player
+    if not w.pending and rng.random() < 0.03:
+        return "do", rng.choice(FREE_TEXTS)
+    if p.get("talking_to") and not w.pending and rng.random() < 0.05:
+        return "say", rng.choice(SAY_TEXTS)
+    return rng.choice(actions)["id"], None
+
+
+def choose_honest(w, actions, rng, state):
+    from . import vocation
+
+    p = w.player
+    ids = [a["id"] for a in actions]
+    if not w.pending and not P.jailed(w):
+        day_social = state.setdefault("social", {})
+        # 白天、不餓的時候，每天找人聊兩句（econ 的做活腳本只會問有沒有活）
+        if p.get("talking_to"):
+            n = day_social.get(w.day, 0)
+            social = [a["id"] for a in actions if a["group"] in SOCIAL_GROUPS and a["id"] != "end_talk"]
+            if n < 3 and social and not ("work" in ids and vocation.can_work(w)):
+                day_social[w.day] = n + 1
+                return rng.choice(social), None
+        elif w.period not in NIGHT_PERIODS and not p.get("hungry_days") and day_social.get(w.day, 0) == 0:
+            talks = [i for i in ids if i.startswith("talk:")]
+            if talks:
+                day_social[w.day] = 1
+                return rng.choice(talks), None
+    return econ.choose(w, "work", state), None
+
+
+CHOOSERS = {"random": choose_random, "honest": choose_honest}
+
+
+# ---------------------------------------------------------------- 一局
+class Run:
+    def __init__(self, seed: int, bg: str, policy: str, days: int):
+        self.seed, self.bg, self.policy, self.days = seed, bg, policy, days
+        self.viol: dict[str, Counter] = defaultdict(Counter)    # 檢查 → 違規種類 → 次數
+        self.samples: dict[tuple, list] = defaultdict(list)
+        self.loop: Counter = Counter()                          # A5
+        self.income: Counter = Counter()                        # A6：來源 → 文
+        self.daily_odd: dict[int, Counter] = defaultdict(Counter)                     # A6：每天不是做活、沒擲骰的進帳
+        self.daily_work: Counter = Counter()
+        self.unclassified: Counter = Counter()
+        self.steps = 0
+        self.crashed = False
+        self.money = 0
+        self.start_money = 0
+
+    def flag(self, check: str, what: str, **sample):
+        self.viol[check][what] += 1
+        lst = self.samples[(check, what)]
+        if len(lst) < SAMPLES:
+            lst.append({"seed": self.seed, "bg": self.bg, "policy": self.policy, **sample})
+
+
+def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
+    from .game import Game
+    from .narrator import Narrator
+
+    run = Run(seed, bg, policy, days)
+    rng = random.Random(f"playcheck:{policy}:{bg}:{seed}")
+    state: dict = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        game = Game(save_dir=tmp, narrator=Narrator(mode="off"), autosave=False)
+        try:
+            resp = game.new(bg, seed)
+        except Exception as e:  # noqa: BLE001 — 開局就崩也要列出來
+            run.crashed = True
+            run.flag("A1", "開局出錯", error=f"{type(e).__name__}: {e}")
+            return run
+        w = game.world
+        run.start_money = w.player["money"]
+        start_day = w.day
+        known = set(w.player["met"])                      # A4：玩家認得的人
+        names = npc_names(w)
+        _absorb_heard(resp["view"], names, known)
+        opts_since: tuple | None = None                   # A2：自由行動選項第一次出現時的（地點, 時刻）
+        still = 0
+        prev_ids: list[str] = []
+        while w.day - start_day < days and run.steps < days * 200:
+            run.steps += 1
+            actions = P.available_actions(w)
+            ids = [a["id"] for a in actions]
+            # ---- A1：清單
+            if not actions:
+                run.flag("A1", "動作清單是空的", day=w.day, period=w.period)
+                break
+            if not (w.pending or w.player.get("talking_to") or
+                    any(label_ticks(a["id"], a) not in (0, None) for a in actions)):
+                run.flag("A1", "清單裡沒有能讓時間往前走的動作", day=w.day, ids=ids[:12])
+            # ---- A2：選項本身過期
+            _check_stale_options(run, w, actions, opts_since)
+            if any(i.startswith("do_opt:") for i in ids):
+                opts_since = opts_since or (w.player["location"], w.clock)
+            else:
+                opts_since = None
+            # ---- A2：上一步的舊 id 送進來必須被拒
+            gone = [i for i in prev_ids if i not in ids]
+            if gone:
+                stale = rng.choice(gone)
+                try:
+                    game.act(stale)
+                    run.flag("A2", "過期的動作沒有被拒", action=stale, day=w.day)
+                except P.ActionError:
+                    pass
+                except Exception as e:  # noqa: BLE001
+                    run.flag("A1", "送過期動作時崩潰", action=stale, error=f"{type(e).__name__}: {e}")
+            # ---- 選一個動作
+            aid, text = CHOOSERS[policy](w, actions, rng, state)
+            act = next((a for a in actions if a["id"] == aid), None)
+            kind = aid.split(":")[0]
+            ticks = label_ticks(aid, act) if act else None
+            before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
+                      "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
+                      "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w)}
+            try:
+                resp = game.act(aid, text)
+            except P.ActionError as e:
+                if act is not None:
+                    run.flag("A1", "清單上的動作被拒", action=aid, error=str(e), day=w.day)
+                prev_ids = ids
+                continue
+            except Exception as e:  # noqa: BLE001
+                run.crashed = True
+                run.flag("A1", "例外", action=aid, error=f"{type(e).__name__}: {e}",
+                         where=traceback.format_exc().strip().splitlines()[-3:], day=w.day)
+                break
+            v = resp["view"]
+            beats = v["beats"]
+            prose = "\n".join(b["text"] for b in beats)
+            said = prose + "\n" + (act["label"] if act else "")      # 玩家按的按鈕本身也是交代（「給他10文」）
+            # ---- A3
+            if act is not None:
+                if ticks is None:
+                    run.unclassified[kind] += 1
+                    run.flag("A3", "動作沒有歸類", action=aid, label=act["label"])
+                else:
+                    bad = check_time(kind, ticks, before["clock"], w.clock)
+                    forced = COLLAPSE_TEXT in prose or (P.jailed(w) and not before["jailed"])
+                    if bad and forced:
+                        # 昏倒、被抓走：世界決定的被迫長時段，事先標不出來；只要求一次不超過一天
+                        over = w.clock - before["clock"] - allowance(ticks, before["clock"])
+                        bad = ("被迫的長時段（昏倒、被抓）一次超過一天" if over > TICKS_PER_DAY
+                               else "被迫的長時段（昏倒、被抓）打斷了動作")
+                        if not bad.endswith("一天"):
+                            run.flag("note", bad, action=aid, elapsed=w.clock - before["clock"], day=before["day"])
+                            bad = None
+                    if bad:
+                        run.flag("A3" if bad != NOTE_SHORTER else "note", bad, action=aid, label=act["label"], shown=P.time_label(ticks),
+                                 elapsed=w.clock - before["clock"], day=before["day"], text=prose[:200])
+            # ---- A1：時間很久沒動
+            still = still + 1 if w.clock == before["clock"] else 0
+            if still >= STUCK_STEPS:
+                run.flag("A1", f"連續 {STUCK_STEPS} 步時間沒有往前", day=w.day, ids=[a["id"] for a in actions][:12])
+                break
+            # ---- A4
+            names = npc_names(w)            # 新面孔會加進來
+            _check_names(run, w, v, beats, names, known, aid, before["met"])
+            if w.day != before["day"]:
+                for path, k in _walk_keys(v):
+                    if k in INTERNAL_KEYS:
+                        run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
+            # ---- A5
+            if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
+                                                                 not w.player.get("hungry_days")):
+                run.loop["吃飯"] += 1          # 自己去吃，或清晨付了一天的飯錢
+            if kind in ("rest_inn", "sleep_temple", "sleep_rough"):
+                run.loop["睡覺"] += 1
+            if kind == "talk":
+                run.loop["交談"] += 1
+            if _heard_count(w) > before["heard"]:
+                run.loop["聽到傳聞"] += 1
+            # ---- A6 / A9
+            delta = w.player["money"] - before["money"]
+            rolled = [r for r in w.flags.get("_roll_log", [])[before["rolls"]:]] if \
+                len(w.flags.get("_roll_log", [])) > before["rolls"] else []
+            if delta > 0:
+                if kind in WORK_KINDS:
+                    src = "做活"
+                    run.daily_work[before["day"]] += delta
+                    run.loop["做活賺錢"] += 1
+                elif kind in LOAN_KINDS:
+                    src = "借還款：" + kind
+                elif rolled or kind == "gamble":
+                    src = "擲骰：" + (kind if kind == "gamble" else ",".join(sorted({r["tag"] for r in rolled})))
+                elif kind in ROLLED_KINDS:
+                    src = "擲骰（沒記進日誌）：" + kind
+                else:
+                    src = "其他：" + kind
+                    run.daily_odd[before["day"]][src] += delta
+                run.income[src] += delta
+            if delta and not any(x in said for x in MONEY_WORDS):
+                run.flag("A9", "錢變了，敘事沒提到錢", action=aid, delta=delta, text=prose[:160], day=before["day"])
+            dh = w.player["health"] - before["health"]
+            if dh <= -5 and not any(x in said for x in BODY_WORDS):
+                run.flag("A9", "健康掉了，敘事沒交代", action=aid, delta=dh, text=prose[:160], day=before["day"])
+            prev_ids = ids
+        run.money = w.player["money"]
+    for day, srcs in sorted(run.daily_odd.items()):
+        if sum(srcs.values()) > DAILY_WORK_CAP:
+            run.flag("A6", "不是做活也沒擲骰的進帳一天超過上限", day=day, amount=sum(srcs.values()), sources=dict(srcs))
+    if policy == "honest":
+        for need in ("吃飯", "睡覺", "做活賺錢", "交談", "聽到傳聞"):
+            if not run.loop[need]:
+                run.flag("A5", f"一局下來沒有{need}", money=run.money)
+    return run
+
+
+def _heard_count(w) -> int:
+    """玩家從別人那裡聽來的事（不是自己做的、自己看到的）。"""
+    return sum(1 for k in w.player["knows"].values() if k.get("src") not in ("self", "player", None))
+
+
+def _absorb_heard(v: dict, names, known: set):
+    """玩家看得到的地方出現過的名字（別人的話裡、見聞錄、人物頁），之後就算認得。"""
+    for b in v.get("beats", []):
+        _, inside = _quoted_split(b["text"])
+        known |= names_in(inside, names)
+    for e in v.get("journal", []):
+        known |= names_in(str(e.get("text", "")), names)
+
+
+def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before: set):
+    """A4：引號外的敘事、選項、在場清單出現玩家還不認得的人名。"""
+    talked = aid.split(":", 1)[1] if aid.startswith("talk:") else None
+    for b in beats:
+        outside, inside = _quoted_split(b["text"])
+        if b.get("speaker"):
+            outside += "\n" + b["speaker"]
+        new = names_in(outside, names) - known - met_before - {talked}
+        for nid in new:
+            run.flag("A4", "敘事叫出不認得的人名", name=w.npcs[nid]["call"], kind=b["kind"], text=b["text"][:160],
+                     action=aid, day=w.day)
+        known |= names_in(inside, names) | names_in(outside, names)
+    shown_now = known | set(w.player["met"])
+    for a in v["actions"]:
+        for nid in names_in(a["label"], names) - shown_now:
+            run.flag("A4", "選項上有不認得的人名", name=w.npcs[nid]["call"], label=a["label"], day=w.day)
+    for e in v["present"]:
+        if e.get("name") and e["key"] not in w.player["met"]:
+            run.flag("A4", "在場清單露出沒見過的人的名字", name=e["name"], day=w.day)
+    known |= set(w.player["met"])
+    for e in v.get("journal", []):
+        known |= names_in(str(e.get("text", "")), names)
+    # 見聞錄的「牽涉到的人」：要是玩家聽過的（見過、別人說過、見聞錄的文字裡有）
+    for e in v.get("journal", []):
+        for nm in e.get("people", []):
+            hit = names_in(nm, names) - known
+            for nid in hit:
+                run.flag("A4", "見聞錄的相關人物有不認得的人名", name=nm, entry=e.get("text", "")[:120], day=w.day)
+            known |= hit
+
+
+def _check_stale_options(run: Run, w, actions, opts_since):
+    p = w.player
+    for a in actions:
+        kind, _, arg = a["id"].partition(":")
+        if kind == "talk" and arg in w.npcs:
+            n = w.npcs[arg]
+            here = n["location"] == p["location"] and w.free(arg)
+            jailed_here = n["status"] == "jailed" and p["location"] == "yamen"
+            if not (here or jailed_here):
+                run.flag("A2", "清單裡的交談對象不在場", action=a["id"], day=w.day)
+    if opts_since and any(a["id"].startswith("do_opt:") for a in actions):
+        loc, clock = opts_since
+        if p["location"] != loc:
+            run.flag("A2", "自由行動的選項換了地點還在", label=next(a["label"] for a in actions
+                                                                   if a["id"].startswith("do_opt:")), day=w.day)
+        elif w.clock - clock > TICKS_PER_PERIOD:
+            run.flag("A2", "自由行動的選項過了一個時辰還在", day=w.day)
+
+
+def _walk_keys(obj, path=()):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield path + (k,), k
+            yield from _walk_keys(v, path + (k,))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _walk_keys(v, path + (i,))
+
+
+# ---------------------------------------------------------------- 彙總
+def check(seeds: int = 10, days: int = 30, policies=POLICIES, backgrounds=None, first_seed: int = 1,
+          progress=None) -> dict:
+    runs = []
+    for bg in backgrounds or P.BACKGROUNDS:
+        for policy in policies:
+            for s in range(first_seed, first_seed + seeds):
+                runs.append(play_one(s, bg, policy, days))
+                if progress:
+                    progress(runs[-1])
+    return summarize(runs)
+
+
+def summarize(runs: list[Run]) -> dict:
+    viol: dict[str, Counter] = defaultdict(Counter)
+    runs_hit: dict[tuple, set] = defaultdict(set)
+    samples: dict[tuple, list] = defaultdict(list)
+    for r in runs:
+        for c, cnt in r.viol.items():
+            for what, n in cnt.items():
+                viol[c][what] += n
+                runs_hit[(c, what)].add((r.bg, r.policy, r.seed))
+                if len(samples[(c, what)]) < SAMPLES:
+                    samples[(c, what)] += r.samples[(c, what)][:SAMPLES - len(samples[(c, what)])]
+    # A6：每個出身老實玩法的錢，平均＋4σ 抓異常局；超過上限的局列出進帳來源
+    money = {}
+    outliers, rich = [], []
+    by_bg = defaultdict(list)
+    for r in runs:
+        if r.policy == "honest":
+            by_bg[r.bg].append(r)
+    for bg, rs in by_bg.items():
+        vals = [r.money for r in rs]
+        mean = statistics.mean(vals)
+        sd = statistics.pstdev(vals) if len(vals) > 1 else 0.0
+        money[bg] = {"n": len(vals), "mean": round(mean, 1), "sd": round(sd, 1), "median": sorted(vals)[len(vals) // 2],
+                     "max": max(vals), "work_day_max": max((max(r.daily_work.values(), default=0) for r in rs), default=0)}
+        for r in rs:
+            if sd and r.money > mean + SIGMA_K * sd and r.money - mean >= SIGMA_MIN_EXCESS:
+                outliers.append({"bg": bg, "seed": r.seed, "money": r.money, "income": dict(r.income)})
+    for r in runs:
+        if r.money > RICH_CAP:
+            unrolled = sum(v for k, v in r.income.items() if not k.startswith("擲骰"))
+            entry = {"bg": r.bg, "policy": r.policy, "seed": r.seed, "money": r.money, "income": dict(r.income)}
+            rich.append(entry)
+            if r.policy == "honest" or unrolled - r.start_money > RICH_CAP:
+                viol["A6"]["超過上限的錢追不到擲骰"] += 1
+                runs_hit[("A6", "超過上限的錢追不到擲骰")].add((r.bg, r.policy, r.seed))
+                if len(samples[("A6", "超過上限的錢追不到擲骰")]) < SAMPLES:
+                    samples[("A6", "超過上限的錢追不到擲骰")].append(entry)
+    for o in outliers:
+        viol["A6"]["老實玩法有異常高的局（平均＋4σ）"] += 1
+        runs_hit[("A6", "老實玩法有異常高的局（平均＋4σ）")].add((o["bg"], "honest", o["seed"]))
+        if len(samples[("A6", "老實玩法有異常高的局（平均＋4σ）")]) < SAMPLES:
+            samples[("A6", "老實玩法有異常高的局（平均＋4σ）")].append(o)
+    income = Counter()
+    for r in runs:
+        income.update(r.income)
+    unclassified = Counter()
+    for r in runs:
+        unclassified.update(r.unclassified)
+    return {
+        "runs": len(runs),
+        "steps": sum(r.steps for r in runs),
+        "crashed": sum(1 for r in runs if r.crashed),
+        "passed": {c: not viol.get(c) for c in CHECKS},
+        "violations": {c: {what: {"count": n, "runs": len(runs_hit[(c, what)]),
+                                  "samples": samples[(c, what)]} for what, n in viol[c].most_common()}
+                       for c in CHECKS if viol.get(c)},
+        "notes": {what: {"count": n, "runs": len(runs_hit[("note", what)]), "samples": samples[("note", what)]}
+                  for what, n in viol.get("note", Counter()).most_common()},
+        "loop": {bg: _loop_summary([r for r in runs if r.bg == bg and r.policy == "honest"])
+                 for bg in sorted({r.bg for r in runs})},
+        "money": money,
+        "income_sources": dict(income.most_common()),
+        "unclassified": dict(unclassified.most_common()),
+        "rich": rich,
+    }
+
+
+def _loop_summary(rs: list[Run]) -> dict:
+    if not rs:
+        return {}
+    keys = ("吃飯", "睡覺", "做活賺錢", "交談", "聽到傳聞")
+    return {k: sum(1 for r in rs if r.loop[k]) for k in keys} | {"n": len(rs)}
+
+
+def format_report(res: dict, seeds: int, days: int) -> list[str]:
+    from .player import BACKGROUNDS
+
+    L = [f"playcheck：{res['runs']} 局（每出身每種玩法 {seeds} 個種子 × {days} 天），共 {res['steps']} 步，崩潰 {res['crashed']} 局"]
+    L.append("")
+    for c in CHECKS:
+        ok = res["passed"][c]
+        L.append(f"{c} {CHECK_TITLES[c]}：{'通過' if ok else '未通過'}")
+        for what, d in res["violations"].get(c, {}).items():
+            L.append(f"   - {what}：{d['count']} 次，{d['runs']} 局")
+            for s in d["samples"][:2]:
+                L.append("       " + _sample_line(s))
+    if res["notes"]:
+        L.append("注意（不算未通過）：")
+        for what, d in res["notes"].items():
+            L.append(f"   - {what}：{d['count']} 次，{d['runs']} 局")
+            for s in d["samples"][:2]:
+                L.append("       " + _sample_line(s))
+    if res["loop"]:
+        L.append("")
+        L.append("核心循環（老實玩法，做到的局數／總局數）：")
+        for bg, d in res["loop"].items():
+            if d:
+                L.append(f"   {BACKGROUNDS[bg]['name']}：" + "、".join(f"{k} {v}/{d['n']}" for k, v in d.items() if k != "n"))
+    if res["money"]:
+        L.append("")
+        L.append(f"老實玩法 {days} 天後的錢（平均、標準差、中位數、最多、做活單日最高）：")
+        for bg, d in res["money"].items():
+            L.append(f"   {BACKGROUNDS[bg]['name']}：{d['mean']}、{d['sd']}、{d['median']}、{d['max']}、{d['work_day_max']}")
+    L.append("")
+    L.append("進帳來源（全部局合計，文）：" + "、".join(f"{k} {v}" for k, v in res["income_sources"].items()))
+    if res["unclassified"]:
+        L.append("沒有歸類時間的動作：" + "、".join(f"{k}×{v}" for k, v in res["unclassified"].items()))
+    return L
+
+
+def _sample_line(s: dict) -> str:
+    head = f"[{s.get('bg')}/{s.get('policy', 'honest')}/種子{s.get('seed')}]"
+    rest = "；".join(f"{k}={v}" for k, v in s.items() if k not in ("bg", "policy", "seed"))
+    return f"{head} {rest}".replace("\n", "／")[:300]
