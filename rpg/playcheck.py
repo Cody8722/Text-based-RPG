@@ -39,7 +39,8 @@
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」。
 - R4 閒話的時間詞對得上（第三、四輪試玩）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
   要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
-  同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」。
+  同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
+  說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
 - R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
@@ -386,7 +387,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
             # ---- R4
-            _check_when(run, w, beats, aid, before["knows"], state)
+            _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
             # ---- L1
             _check_ledger(run, w, v, aid, state)
             # ---- I1
@@ -676,6 +677,7 @@ def _check_tell(run: Run, w, v, beats, aid: str):
 
 # ---------------------------------------------------------------- R4：閒話的時間詞對得上
 RECALL_WORDS = ("上回跟你提的", "跟你說過的那件事")
+DAY_NUMBER = re.compile(r"第\d+日")
 
 
 def _when_word(today: int, day: int) -> str:
@@ -702,7 +704,7 @@ def _learned_from(w, knew: set) -> dict:
     return out
 
 
-def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict):
+def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: list | None = None):
     """R4：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
     from . import speech
 
@@ -710,6 +712,14 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict):
     by_name = {w.name(nid): nid for nid in w.npcs}
     learned = _learned_from(w, knew)
     told = state.setdefault("r4_told", {})      # (講的人, 故事) → 上一回講的日子
+    # 人說出口的話（引號裡）、玩家要說出去的事（「告訴」的選項）不報「第幾日」：那是見聞錄、人物頁的記法
+    for b in beats:
+        _, inside = _quoted_split(b["text"])
+        if DAY_NUMBER.search(inside):
+            run.flag("R4", "說出口的話裡有「第幾日」", text=b["text"][:160], action=aid, day=w.day)
+    for a in actions or ():
+        if a["id"].startswith("tell:") and DAY_NUMBER.search(a["label"]):
+            run.flag("R4", "「告訴」的選項裡有「第幾日」", label=a["label"], day=w.day)
     for b in beats:
         if b["kind"] != "speech" or "「" not in b["text"]:
             continue

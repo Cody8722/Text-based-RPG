@@ -340,7 +340,9 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     if "說好的{what}" in tpl and vals["what"].startswith("說好的"):
         vals["what"] = vals["what"][3:]     # 「說好的說好的日子……」：內容本身已經帶了「說好的」
     if not timed and "{when}起" in tpl:
-        vals["when"] = f"第{f['day']}日"     # 「……起就」少了起點讀不通：不報相對時間時，至少說是哪一天
+        # 「……起就」少了起點讀不通：不報時間的說法（選項、玩家轉述），這句還是照說話這天說「前天起」——
+        # 人說話不會報「第幾日」，那是見聞錄、人物頁的記法
+        vals["when"] = when(w, event_day(w, f))
     if f["type"] == "arrival" and vals.get("who", "").startswith("一個"):
         tpl = ARRIVAL_NAMELESS      # 玩家叫不出名字的生面孔：不替他報名字
     try:
