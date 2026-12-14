@@ -62,12 +62,13 @@ def social_days(w, days, rng, talk=True, places=("tavern", "market", "street")):
     return seen
 
 
-def befriend(w, nids, talks=12, days=4, op=30):
-    """前提：已經跟這些人有幾天的來往（「朋友」那一階）。"""
+def befriend(w, nids, talks=12, days=4, op=30, shared=None):
+    """前提：已經跟這些人有幾天的來往（「朋友」那一階）。shared：一起經歷過事的日子數（預設跟來往天數一樣）。"""
     for nid in nids:
         if nid not in w.player["met"]:
             w.player["met"].append(nid)
-        rapport.acquaint(w.player)[nid] = {"talks": talks, "days": days, "last_day": w.day}
+        rapport.acquaint(w.player)[nid] = {"talks": talks, "days": days, "last_day": w.day,
+                                           "shared": list(range(days if shared is None else shared))}
         w.npcs[nid]["opinions"]["player"] = op
 
 
@@ -128,7 +129,9 @@ class LevelTests(unittest.TestCase):
                 continue
             visit()
             beats += player_mod.perform(w, f"talk:{nid}")
-            for a in ("chat", "ask_self", "chat"):
+            # 光聊天聊不成知交：每天也一起經歷點事（這裡是塞點錢幫襯一下）
+            w.player["money"] = max(w.player["money"], 40)
+            for a in ("chat", "ask_self", "give:10", "chat"):
                 if not w.player.get("talking_to"):
                     break
                 visit()
@@ -141,6 +144,8 @@ class LevelTests(unittest.TestCase):
                 ids = [a["id"] for a in player_mod.available_actions(w)]
                 beats += player_mod.perform(w, "pend:accept" if "pend:accept" in ids else next(
                     (x for x in PREFER if x in ids), ids[0]))
+            if w.player.get("talking_to"):   # 分岔接下來可能又是一段談話（例如對方來求你）
+                beats += player_mod.perform(w, "end_talk")
             visit()
             beats += player_mod.perform(w, "wait")   # 在對方身邊待一會兒
             resolve(w, seen)

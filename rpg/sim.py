@@ -599,6 +599,9 @@ def open_pending_beating(w: World, attacker: str, victim: str, loc: str, ln: dic
         "loan": ln["id"] if ln else None,
         "reason": reason,
     }
+    from . import scene
+
+    scene.open_beating(w, w.pending)   # 先交代現場：誰對誰、為了什麼、旁人怎樣（玩家看得到的部分）
 
 
 def check_death(w: World, nid: str, cause_fid: str | None, cause_text: str, attacker: str | None = None):
