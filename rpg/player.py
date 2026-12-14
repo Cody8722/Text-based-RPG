@@ -941,6 +941,7 @@ def do_steal(w: World):
         sim.advance(w, COST["steal"])
         return
     here = w.free(victim) and w.npcs[victim]["location"] == loc
+    sc = steal_scene(w, loc, victim)
     chance = 55 + prowess(w) * 2 - (25 if here else 0)
     watchers = sim.witnesses_at(w, loc, exclude=("player", victim), notice_pct=20)
     watched = p.setdefault("watched", {})
@@ -953,10 +954,14 @@ def do_steal(w: World):
         w.flags.setdefault("_undiscovered", []).append(fid)
         # 剛得手，這裡暫時不能再下手：錢少了很快會被發現
         watched[loc] = w.clock + TICKS_PER_PERIOD * 3
-        text = speech.pick(w, "_steal_ok", STEAL_OK).format(amt=got, v=w.name(victim) if victim in p["met"] else "掌櫃")
+        text = speech.pick(w, "_steal_ok", steal_lines(STEAL_OK, sc)).format(
+            amt=got, v=w.name(victim) if victim in p["met"] else "掌櫃")
         if watchers:
             text += speech.pick(w, "_steal_eye", ["……你好像感覺到有一道視線落在你背上。", "轉身時，你瞥見角落有人飛快地別開了臉。"])
         sim.beat(w, "action", text, fid)
+    elif not here and not sc["others"]:
+        # 主人不在、四下沒人：沒有人能當場逮到你，只是沒得手
+        sim.beat(w, "action", speech.pick(w, "_steal_nobody", STEAL_NOBODY))
     else:
         fid = w.add_fact("caught_stealing", {"thief": "player", "victim": victim}, place=loc, importance=4,
                          known_by=[victim] if here else [], witnesses=sim.witnesses_at(w, loc, exclude=("player",)))
@@ -967,13 +972,16 @@ def do_steal(w: World):
         w.flags.setdefault("_town_news", []).append(fid)
         # 被逮過的地方，兩天內大家都盯著你；人也被轟了出去
         watched[loc] = w.clock + TICKS_PER_DAY * 2
+        catcher = victim if here else steal_catcher(w, sc["others"])
         pool = STEAL_CAUGHT_OWNER if here else STEAL_CAUGHT
-        sim.beat(w, "action", speech.pick(w, "_steal_bad", pool).format(v=T.seen_name(w, victim)), fid)
+        c = T.seen_name(w, catcher)
+        sim.beat(w, "action", speech.pick(w, "_steal_bad", steal_lines(pool, sc)).format(v=c, c=c), fid)
         if loc != "street":
             p["location"] = "street"
             p["talking_to"] = None
-            sim.beat(w, "action", speech.pick(w, "_steal_out", ["你被推搡著趕到了長街上，背後還有人在罵。",
-                                                                "幾隻手把你架了出去，一路推到長街上。"]))
+            outs = steal_lines(STEAL_OUT, sc)
+            line = speech.pick(w, "_steal_out", outs) if len(sc["others"]) + here >= 2 else STEAL_OUT_ONE.format(c=c)
+            sim.beat(w, "action", line)
     sim.advance(w, COST["steal"])
 
 
@@ -1358,15 +1366,58 @@ LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
 OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
-STEAL_OK = ["你的手指輕輕一勾，{amt}文錢滑進了袖子。心跳得厲害，但沒有人回頭。",
-            "趁著{v}轉身招呼客人，你從錢匣邊撈了{amt}文。手心全是汗。",
-            "你裝作看貨，順手摸走了{amt}文，慢慢踱開。",
-            "一陣忙亂裡，{amt}文錢落進了你的袖口。沒人注意。"]
-STEAL_CAUGHT = ["你的手才剛伸出去，就被人一把抓住——「好啊，青天白日的做賊！」四周的目光全落在你身上。",
-                "「有賊！」不知道誰喊了一聲，幾個人一擁而上，把你按住。",
-                "你的手碰到錢的那一刻，旁邊一個夥計叫了起來。來不及了。"]
-STEAL_CAUGHT_OWNER = ["{v}一把扣住你的手腕：「好啊，偷到我頭上來了！」", "{v}早就在看你了，手一伸過去就被抓個正著：「你當我瞎了？」",
-                      "「放下！」{v}的聲音炸開來，所有人都轉過頭看你。"]
+# 偷東西的文字照「當下在場的人」挑（第五輪試玩：老闆不在仍寫「趁他轉身招呼客人」、店裡只有老闆一人卻「幾隻手把你架了出去」）。
+# 每一句標著它需要的場面：owner_busy＝主人在、旁邊還有客人；crowd＝旁邊至少兩個人；someone＝旁邊有人；alone＝四下沒人；None＝都行。
+STEAL_OK = [("你的手指輕輕一勾，{amt}文錢滑進了袖子。心跳得厲害，但沒有人回頭。", "someone"),
+            ("趁著{v}轉身招呼客人，你從錢匣邊撈了{amt}文。手心全是汗。", "owner_busy"),
+            ("你裝作看貨，順手摸走了{amt}文，慢慢踱開。", None),
+            ("一陣忙亂裡，{amt}文錢落進了你的袖口。沒人注意。", "crowd"),
+            ("四下沒有人，你從錢匣裡摸了{amt}文，手還在抖。", "alone")]
+# 主人不在，被旁人逮到：{c} 是喊出來的那個人
+STEAL_CAUGHT = [("你的手才剛伸出去，就被{c}一把抓住——「好啊，青天白日的做賊！」", "someone"),
+                ("「有賊！」{c}喊了一聲，幾個人一擁而上，把你按住。", "crowd"),
+                ("你的手碰到錢的那一刻，{c}叫了起來。來不及了。", "someone")]
+STEAL_CAUGHT_OWNER = [("{v}一把扣住你的手腕：「好啊，偷到我頭上來了！」", None),
+                      ("{v}早就在看你了，手一伸過去就被抓個正著：「你當我瞎了？」", None),
+                      ("「放下！」{v}的聲音炸開來，所有人都轉過頭看你。", "someone")]
+# 主人不在、四下也沒人：沒有人能逮你，只是沒得手
+STEAL_NOBODY = ["錢匣上了鎖，你摸索了半天也撬不開，只好縮回手。", "外頭忽然響起腳步聲，你趕緊縮回了手。走過去的人沒往裡看。"]
+STEAL_OUT = [("你被推搡著趕到了長街上，背後還有人在罵。", None),
+             ("幾隻手把你架了出去，一路推到長街上。", "crowd2")]
+STEAL_OUT_ONE = "{c}揪著你的衣領，一路把你推到了長街上。"
+
+
+def steal_scene(w: World, loc: str, victim: str) -> dict:
+    """偷東西當下，這個地方實際有誰：主人在不在、旁邊還有誰（不含主人與玩家）。只讀世界，不擲骰。"""
+    present = w.present_npcs(loc)
+    others = [x for x in present if x != victim]
+    return {"owner": victim in present, "others": others}
+
+
+def steal_lines(pool, sc: dict, extra_ok=()):
+    """挑出場面對得上的句子。"""
+    n = len(sc["others"])
+    ok = {None, *extra_ok}
+    if sc["owner"] and n:
+        ok.add("owner_busy")
+    if n:
+        ok.add("someone")
+    if n >= 2:
+        ok.add("crowd")
+    if n + (1 if sc["owner"] else 0) >= 2:
+        ok.add("crowd2")
+    if not n and not sc["owner"]:
+        ok.add("alone")
+    return [t for t, need in pool if need in ok]
+
+
+def steal_catcher(w: World, others: list[str]) -> str | None:
+    """主人不在時，誰喊出來：在場的人裡膽子最大的（不擲骰）。"""
+    if not others:
+        return None
+    return max(sorted(others), key=lambda x: w.npcs[x]["traits"].get("courage", 5))
+
+
 JAIL_DAYS = [
     ["拘房的稻草發著霉味，你靠著潮濕的牆坐下，聽著外頭的聲音一點點變遠。", "木柵關上的聲音在背後響起。拘房又冷又暗，只有高處一扇小窗透進一點光。"],
     ["第二天。你數著牆上前人刻下的道道，數到一半就數亂了。", "又是一天。送來的飯是冷的，你還是吃完了。"],
