@@ -546,7 +546,7 @@ def check_collapse(w: World):
     if p["health"] > 0:
         return
     lost = p["money"] // 2
-    p["money"] -= lost
+    w.add_money("player", -lost, why="collapse")
     p["talking_to"] = None
     w.pending = None
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
@@ -696,7 +696,7 @@ def do_drink(w: World):
         w.transfer("player", owner, DRINK_PRICE)
         w.adjust_opinion(owner, "player", 2)
     else:
-        w.add_money("player", -DRINK_PRICE)
+        w.add_money("player", -DRINK_PRICE, why="drink_no_owner")
     sim.beat(w, "action", "你要了一壺溫酒，挑了個角落坐下，豎起耳朵聽四周的人聊天。")
     overhear(w, "tavern", 0.7)
     sim.advance(w, COST["drink"])
@@ -723,13 +723,13 @@ def do_gamble(w: World, bet: int):
         if house:
             w.transfer(house, "player", bet)
         else:
-            w.add_money("player", bet)
+            w.add_money("player", bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"骰子停下來，三個六。你贏了{bet}文。", f"「開——大！」你押對了，贏了{bet}文。"]))
     else:
         if house:
             w.transfer("player", house, bet)
         else:
-            w.add_money("player", -bet)
+            w.add_money("player", -bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"碗一掀，你輸了{bet}文。", f"莊家把你的{bet}文撥了過去，連看都沒看你一眼。"]))
     overhear(w, "den", 0.3)
     sim.advance(w, COST["gamble"])
@@ -1002,7 +1002,7 @@ def player_daily(w: World):
     if p["money"] < cost:
         cost = market.meal_price(w)    # 講究不起了，就跟大家一樣吃
     if p["money"] >= cost:
-        p["money"] -= cost
+        w.add_money("player", -cost, why="player_daily")
         p["hungry_days"] = 0
         # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
         note = f"新的一天。吃飯、雜用花掉了{cost}文，身上還剩{p['money']}文。"
