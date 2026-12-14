@@ -30,6 +30,9 @@
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得。
+- R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
+  壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
+  被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
 
 這是統計式的掃描：人名、錢、身體的字眼都是詞表比對，會有少量誤報。每條違規都附樣本，方便人看。
 """
@@ -49,10 +52,10 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上"}
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -344,6 +347,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
             _check_wording(run, w, v, beats, aid)
+            # ---- R3
+            _check_gossip_voice(run, w, beats, aid)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -515,6 +520,42 @@ def _check_wording(run: Run, w, v, beats, aid: str):
             refs = {r for x in story for r in x["roles"].values()}
             if all(r == "player" or r in p["met"] or r in heard for r in refs):
                 run.flag("R1", "見聞錄寫「某人」，但人玩家都認得", text=str(e.get("text"))[:160], day=w.day)
+
+
+# ---------------------------------------------------------------- R3：閒話的口氣對得上
+# 說話的人自己就是消息的主角（生病、進鎮、送藥、輸錢）：句子以「我」起頭講自己的事
+OWN_NEWS = re.compile(r"(?:^|[，。！？——])我(?:今天|昨天|前天|前幾天|前陣子)?(?:能下床|病倒|的身子|這身子|的病|這病|在賭坊|"
+                      r"給[^，。」]{1,6}送了|拿了\d+文給|剛到|才到|這趟|進鎮|起就躺|是[^，。」]{0,4}才進鎮)")
+OWN_NEWS_BROKEN = re.compile(r"行商我|生面孔[：，]叫?我[，。]|生面孔：我")
+GOSSIP_INTRO = ("你聽說了沒？", "那件事又有後續了", "後來又鬧大了", "後來又有了下文")
+GOSSIP_TAILS = ("但願能熬過去", "這話出了我的嘴", "你可別說是我說的", "人啊，說倒就倒", "現在街上都在講", "滿鎮子都傳遍了",
+                "真假我可不敢保證", "這事誰不知道")
+MARKER = re.compile(r"（[^（）」]{1,8}）")
+EYE_ASK = re.compile(r"(?:我親眼看見的|當時我就在旁邊|那天我可就在旁邊|看得清清楚楚)[^。」]*？")
+HEARSAY_VICTIM = re.compile(r"(?:滿街都在說|我聽說了|都跟我講了|聽[^，。「」]{1,6}說)，[^。」]*?"
+                            r"(?:揍了我|打了我|打傷了我|對我動了手|跟我動了手|把我打|偷走了我|順走了我)")
+
+
+def _check_gossip_voice(run: Run, w, beats, aid: str):
+    """R3：自己的事當閒話講、內部標記漏到對白、親眼看見卻用問句、被害人從閒話裡得知自己的遭遇。"""
+    for b in beats:
+        t = b["text"]
+        if "「" not in t:
+            continue
+        frame, quote = t.split("「", 1)
+        sample = dict(text=t[:160], action=aid, day=w.day)
+        own = OWN_NEWS.search(quote)
+        if OWN_NEWS_BROKEN.search(quote):
+            run.flag("R3", "自己的消息當閒話講", **sample)
+        elif own and ("壓低聲音" in frame or any(x in quote[:own.start() + 1] for x in GOSSIP_INTRO) or
+                      any(x in quote[own.end():] for x in GOSSIP_TAILS)):
+            run.flag("R3", "自己的消息當閒話講", **sample)
+        if MARKER.search(quote):
+            run.flag("R3", "對白裡有括號標記", **sample)
+        if EYE_ASK.search(quote):
+            run.flag("R3", "說親眼看見卻用問句", **sample)
+        if HEARSAY_VICTIM.search(quote):
+            run.flag("R3", "被害人從閒話得知自己的遭遇", **sample)
 
 
 def _owed_to_player(w) -> dict:
