@@ -704,13 +704,12 @@ def _check_onlookers(run: Run, w, beats, aid: str, prev_pending):
     own = {line.replace("{x}", "") for pool in scene.BYSTANDER[mine].values() for line in pool}
     alien = {line.replace("{x}", "") for k, by in scene.BYSTANDER.items() if k != mine
              for pool in by.values() for line in pool} - own
-    for b in beats:
-        if b["kind"] != "witness":
-            continue
+    # 開出這個場面的是這一步最後一段親眼所見（同一步裡先開了一個、又被另一個蓋過時，只看後開的那個）
+    opened = [b for b in beats if b["kind"] == "witness"][-1:]
+    for b in opened:
         hit = next((a for a in alien if a in b["text"]), None)
         if hit:
             run.flag("S1", "旁人的反應跟場面對不上", kind=mine, said=hit, action=aid, text=b["text"][:160], day=w.day)
-            return
 
 
 # 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
