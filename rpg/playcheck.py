@@ -661,7 +661,7 @@ def _scene_before(w, aid: str):
     pd = w.pending
     if not pd or pd.get("kind") not in scene.SCENE_KINDS or not aid.startswith("pend:"):
         return None
-    return pd["kind"], [scene.again(w, pd[k]) for k in SCENE_PARTIES if pd.get(k)]
+    return pd["kind"], [scene.again(w, pd[k]) for k in SCENE_PARTIES if pd.get(k)], pd.get("place")
 
 
 def _check_scene_follow(run: Run, w, beats, aid: str, sc):
@@ -669,7 +669,11 @@ def _check_scene_follow(run: Run, w, beats, aid: str, sc):
         return
     if not _SHAPES:
         _SHAPES.extend(_opening_shapes())
-    kind, calls = sc
+    kind, calls, place = sc
+    if place != w.player["location"]:
+        # 場面開出來之後，玩家同一步被帶離現場（例如昏倒被抬走）：選項還留著但人不在了。另一個問題，只列「注意」
+        run.flag("note", "場面開出來之後玩家已經不在現場", kind=kind, action=aid, day=w.day)
+        return
     prose = [b["text"] for b in beats if b["kind"] in ("witness", "action")]
     for t in prose:
         if any(sh.match(t) for sh in _SHAPES):
