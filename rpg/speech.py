@@ -322,6 +322,58 @@ def _names(n, refs: list[str]) -> str:
     return "、".join(seen)
 
 
+def crime_of(w, f: dict) -> str | None:
+    """這條事實說的是哪一筆失竊（以原始的那筆偷竊為準）。"""
+    if f["type"] == "theft":
+        return w.root_fact(f["id"])["id"]
+    c = f["data"].get("crime")
+    return w.root_fact(c)["id"] if c in w.facts else c
+
+
+def claim_key(w, f: dict) -> str | None:
+    """拿來比對「同一筆失竊」的鍵：有原始偷竊就用它；憑空冒出來的指認（沒有對應的偷竊）只能看是誰丟的錢。"""
+    c = crime_of(w, f)
+    if c:
+        return c
+    v = f["roles"].get("victim")
+    return f"loss:{v}" if v else None
+
+
+def convo_claims(w, speaker: str) -> dict:
+    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話、開始新的一段對話就重來）。
+    同一段對話聊過半夜還是同一段：不看日子換了沒有（dialogue.start_talk 會清掉）。"""
+    c = w.text.get("claims")
+    if not c or c.get("nid") != speaker:
+        c = w.text["claims"] = {"nid": speaker, "by_crime": {}}
+    return c["by_crime"]
+
+
+def note_claim(w, speaker: str, crime: str | None, thief: str | None):
+    if crime and thief:
+        convo_claims(w, speaker).setdefault(crime, thief)
+
+
+def believed_thief(w, speaker: str, crime: str | None) -> str | None:
+    """speaker 認定這筆失竊是誰拿的：自己知道的偷竊（照自己的版本）或破案，否則這段對話裡自己剛說過的。"""
+    if not crime:
+        return None
+    if crime.startswith("loss:"):
+        return convo_claims(w, speaker).get(crime)
+    n = w.npcs[speaker]
+    for fid, k in n["knows"].items():
+        f = w.facts.get(fid)
+        if not f:
+            continue
+        if f["type"] == "case_solved" and crime_of(w, f) == crime:
+            return f["roles"].get("thief")
+        if f["type"] == "theft" and crime_of(w, f) == crime:
+            v = k.get("view")
+            who = v.get("actor") if v is not None else f["roles"].get("thief")
+            if who:
+                return who
+    return convo_claims(w, speaker).get(crime)
+
+
 def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     n = namer(w, speaker, listener)
     s = n(subject)
@@ -349,6 +401,19 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         elif len(caught) == 1:
             tpl += "，有一回還被當場逮住"
         parts.append(tpl)
+    # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
+    doubted = []
+    if speaker in w.npcs:
+        for f in steals + solved:
+            note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))
+        for a in accs:
+            mine = believed_thief(w, speaker, claim_key(w, a))
+            # 自己就是下手的人：別人冤枉誰都好，照樣跟著傳（不會說溜嘴）
+            if mine and mine not in (a["roles"].get("accused"), speaker):
+                doubted.append((a, mine))
+        accs = [a for a in accs if a not in [d[0] for d in doubted]]
+        for a in accs:
+            note_claim(w, speaker, claim_key(w, a), a["roles"].get("accused"))
     if accs:
         if len(accs) == 1:
             a = accs[0]
@@ -361,6 +426,16 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         else:
             victims = _names(n, [a["roles"].get("victim") for a in accs])
             parts.append(f"好幾個人都說，{victims}丟的錢跟{s}脫不了關係")
+    if len(doubted) == 1:
+        a, mine = doubted[0]
+        acc, vic = a["roles"].get("accuser"), a["roles"].get("victim")
+        who = "有人" if acc in (None, speaker) else n(acc)
+        whose = "自己" if acc == vic and acc not in (None, speaker) else n(vic)
+        parts.append(pick(w, owner, [f"{who}說{whose}丟的錢是{s}拿的——可照我知道的，那是{n(mine)}幹的",
+                                     f"也有人把{n(vic)}丟的錢算到{s}頭上，我看是{n(mine)}"]))
+    elif doubted:
+        victims = _names(n, [a["roles"].get("victim") for a, _ in doubted])
+        parts.append(f"也有人把{victims}丟的錢算到{s}頭上——可照我知道的，不是這麼回事")
     if arrests:
         a = arrests[-1]
         out_after = [o for o in outs if o["day"] >= a["day"]]

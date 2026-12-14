@@ -264,6 +264,7 @@ def start_talk(w, nid):
     p = w.player
     p["talking_to"] = nid
     p["convo"] = {"nid": nid, "asked": {}, "turns": 0}
+    w.text.pop("claims", None)     # 新的一段對話：誰拿了哪筆錢的說法重新記
     n = w.npcs[nid]
     first = nid not in p["met"]
     if first:
