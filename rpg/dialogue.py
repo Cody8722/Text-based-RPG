@@ -80,7 +80,8 @@ def tier(w, nid):
 
 
 def say(w, nid, text):
-    sim.beat(w, "speech", text, None)
+    # 同一個人接著說的兩段話（招呼＋正事、報價＋囑咐）併成一段引號，不寫成「……」「……」黏在一起
+    sim.beat(w, "speech", text.replace("」「", ""), None)
     w.feed[-1]["speaker"] = nid
 
 
@@ -274,7 +275,7 @@ def start_talk(w, nid):
     from .player import closed_up
     if closed_up(w, nid):
         p["convo"]["late"] = True
-        say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, LATE_GREET)}")
+        say(w, nid, f"{w.name(nid)}：「{speech.pick(w, nid, LATE_GREET)}」")
     elif not first and greeted.get(nid) == w.day:
         say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, AGAIN[t])}")
     else:
@@ -744,7 +745,7 @@ def h_lend(w, nid, amt):
     w.add_loan("player", nid, got, 7, 0, fact_id=fid)
     w.adjust_opinion(nid, "player", 8)
     w.stress(nid, -8)
-    say(w, nid, f"{w.name(nid)}接過錢：{voice(w, nid, 'thanks')}「七天，七天之內一定還你。」")
+    say(w, nid, f"{w.name(nid)}接過錢：{voice(w, nid, 'thanks')}頓了頓又說：「七天，七天之內一定還你。」")
 
 
 def h_collect(w, nid, lid):
