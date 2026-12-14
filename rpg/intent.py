@@ -34,7 +34,7 @@ VERB_WORDS = [
     ("treat", ["治療", "醫治", "救治", "治好", "治一治", "診治", "包紮", "上藥", "施針", "針灸", "止血", "推拿", "治", "救"]),
     ("tap", ["敲敲", "敲一敲", "叩", "彈一彈", "敲"]),
     ("examine", ["檢查", "看看", "查看", "觀察", "診察", "診斷", "把脈", "摸摸", "摸一摸", "摸", "端詳", "研究", "打量",
-                 "看一下", "瞧瞧", "聽聽", "看"]),
+                 "看一下", "瞧瞧", "聽聽", "感應", "感知", "探查", "感覺", "看"]),
     ("strike", ["揍", "攻擊", "踢", "殺", "砍", "打"]),
     ("give", ["給", "送給", "遞給"]),
     ("take", ["拿走", "偷", "搶", "拿"]),
@@ -42,6 +42,26 @@ VERB_WORDS = [
     ("wait", ["休息", "等一會", "等", "坐一會"]),
     ("move", ["走到", "前往", "回到", "去"]),
 ]
+# 帶「打」字卻不是動手的詞：先換成意思相同、不會被當成「打人」的說法，再做比對（「打聽」不是揍人）。
+# 只影響比對，玩家的原話照樣保留。
+SOFT_DA = [("打招呼", "招呼"), ("打聲招呼", "招呼"), ("打個招呼", "招呼"), ("打交道", "往來"), ("打主意", "盤算"),
+           ("打哈欠", "哈欠"), ("打噴嚏", "噴嚏"), ("打個盹", "小睡"), ("打聽", "問問"), ("打探", "問問"),
+           ("打量", "端詳"), ("打工", "做工"), ("打雜", "做工"), ("打掃", "收拾"), ("打水", "提水"), ("打酒", "買酒"),
+           ("打算", "想要"), ("打擾", "叨擾"), ("打烊", "收攤"), ("打包", "包好"), ("打坐", "靜坐"), ("打盹", "小睡"),
+           ("打扮", "裝扮"), ("打賭", "賭"), ("打開", "開"), ("打點", "張羅"), ("打發", "應付"), ("打理", "料理")]
+
+
+def normalize(text: str) -> str:
+    for a, b in SOFT_DA:
+        text = text.replace(a, b)
+    return text
+
+
+# 「四周」：不指定對象，感應、察看身邊所有的人與東西（只用不必碰到對方的感官）
+AROUND_WORDS = ["四周", "周圍", "附近", "身邊", "周遭", "四下"]
+SENSE_WORDS = ["感應", "感知", "探查", "運功", "凝神"]
+# 能對自己做的事：看看、敲敲、醫治、（明說了的）作用。對自己動手打、跟自己說話、給自己東西都不成立。
+SELF_VERBS = ("examine", "tap", "treat", "apply", "note")
 NOTE_WORDS = ["懷疑", "猜", "覺得", "認為", "推測", "大概是", "應該是", "可能是", "看來是"]
 HELP_WORDS = ["救", "治", "幫", "病因", "緩解", "減輕", "好起來"]
 HARM_WORDS = ["殺", "傷", "打死", "弄死", "教訓", "報仇"]
@@ -66,6 +86,7 @@ def candidates(w) -> dict:
         words = ([*n["aliases"], n["call"]] if met else []) + seen_words(n)
         targets.append({"id": f"p:{nid}", "kind": "person", "label": n["call"] if met else f"一個{n['role']}",
                         "words": [x for x in words if x]})
+    targets.append({"id": "here", "kind": "place", "label": "四周", "words": AROUND_WORDS})
     reach = set(present) | {"player"}
     for tid, b in mind.mind(p)["things"].items():
         t = w.things.get(tid)
@@ -147,7 +168,8 @@ def _first(text, table):
 def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, list[dict]]:
     """回傳 (意圖, 候選選項)。意圖為 None 時，前端顯示選項讓玩家挑（「你是想……？」）。"""
     cands = cands or candidates(w)
-    t = (text or "").strip()[:200]
+    raw = (text or "").strip()[:200]
+    t = normalize(raw)
     verb = _first(t, VERB_WORDS)
     if not verb and any(x in t for x in NOTE_WORDS):
         verb = "note"
@@ -160,15 +182,19 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
     if verb == "treat" and not modality:
         modality = "chemical" if "藥" in t else "care"
     target = resolve_target(w, t, cands, verb)
+    if not target and verb == "examine" and (modality == "qi" or any(x in t for x in SENSE_WORDS)):
+        target = next(c for c in cands["targets"] if c["id"] == "here")   # 運功感應：不必指定對象，感應身邊
     purpose = "help" if any(x in t for x in HELP_WORDS) else "harm" if any(x in t for x in HARM_WORDS) else \
         "learn" if verb in ("examine", "tap") else None
     intent = {"verb": verb or "other", "target": target["id"] if target else None, "modality": modality,
               "means": means["id"] if means else None, "purpose": purpose,
-              "hypothesis": t if verb == "note" or any(x in t for x in NOTE_WORDS) else None, "text": t,
+              "hypothesis": raw if verb == "note" or any(x in t for x in NOTE_WORDS) else None, "text": raw,
               "deep": any(x in t for x in INSIDE_WORDS)}
     needs_target = intent["verb"] in NEEDS_TARGET
     if verb and (target or not needs_target):
         return intent, []
+    if not verb and not target:
+        return None, []   # 動作和對象都對不上：不拿「察看／說話／醫治」這幾個固定選項去猜
     return None, clarify(w, intent, cands)
 
 
@@ -198,8 +224,11 @@ def resolve_target(w, t: str, cands: dict, verb: str | None):
             return inside[0]
     if person:
         return person
-    if any(x in t for x in ("我自己", "自己")):
+    if any(x in t for x in ("我自己", "自己")):     # 明說對自己：做不成的（打自己）由 act 回絕，不改猜別人
         return cands["targets"][0]
+    places = [c for c in named if c["kind"] == "place"]
+    if places and verb in ("examine", "tap"):
+        return places[0]
     return None
 
 
@@ -211,7 +240,8 @@ def clarify(w, partial: dict, cands: dict) -> list[dict]:
     """解析不完整時，給玩家幾個具體的選項（伺服器產生、伺服器驗證）。"""
     opts = []
     verbs = [partial["verb"]] if partial["verb"] not in (None, "other") else ["examine", "talk", "treat"]
-    targets = [c for c in cands["targets"] if c["id"] != "self"] or cands["targets"]
+    # 只給身邊的人和東西：「你自己」「四周」不當成猜測的選項（不會冒出「對你自己下手」）
+    targets = [c for c in cands["targets"] if c["kind"] in ("person", "thing")]
     if partial.get("target"):
         targets = [c for c in targets if c["id"] == partial["target"]]
     for v in verbs:
@@ -234,9 +264,9 @@ def reliable(text: str, it: dict | None) -> bool:
     要「作用」在東西上時，用什麼方式也講明了。其餘（開放式的說法）才交給 LLM 理解。"""
     if not it or it["verb"] == "other":
         return False
-    if len(verb_hits(text)) > 1:
+    if len(verb_hits(normalize(text))) > 1:
         return False
-    if it["verb"] == "apply" and not (_first(text, MODALITY_CUES) or it.get("means")):
+    if it["verb"] == "apply" and not (_first(normalize(text), MODALITY_CUES) or it.get("means")):
         return False
     return True
 
