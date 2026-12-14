@@ -692,16 +692,23 @@ def _root_day(w, f: dict) -> int:
     return f["day"]
 
 
+def _learned_from(w, knew: set) -> dict:
+    """這一步玩家從誰嘴裡聽來了哪些事（講的人 → 事實）。旁邊偷聽到的、親眼看到的不算：那不是對玩家講的。"""
+    aside = {b.get("fid") for b in getattr(w, "feed", []) if b.get("kind") in ("overheard", "witness")}
+    out = defaultdict(list)
+    for fid, k in w.player["knows"].items():
+        if fid not in knew and fid not in aside and k.get("src") in w.npcs and fid in w.facts:
+            out[k["src"]].append(w.facts[fid])
+    return out
+
+
 def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict):
     """R4：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
     from . import speech
 
     p = w.player
     by_name = {w.name(nid): nid for nid in w.npcs}
-    learned = defaultdict(list)          # 講的人 → 這一步從他那裡聽來的事
-    for fid, k in p["knows"].items():
-        if fid not in knew and k.get("src") in w.npcs and fid in w.facts:
-            learned[k["src"]].append(w.facts[fid])
+    learned = _learned_from(w, knew)
     told = state.setdefault("r4_told", {})      # (講的人, 故事) → 上一回講的日子
     for b in beats:
         if b["kind"] != "speech" or "「" not in b["text"]:
@@ -716,7 +723,13 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict):
         # 說話的那天：玩家聽到的那天（動作做到過了半夜，畫面出來時已經換日）
         today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
         allowed = {_when_word(today, _root_day(w, x)) for x in both + learned[nid]}
-        used = {wd for wd in WHEN_WORDS if wd in quote}
+        # 只看講到這些事的句子（句子裡有事情裡的人）：「今天又出來轉轉？」這種招呼不算
+        refs = {r for f in learned[nid] for r in f["roles"].values()}
+        who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
+        who |= {"我"} if nid in refs else set()
+        who |= {"你"} if "player" in refs else set()
+        used = {wd for sent in re.split(r"[。！？；」]", quote) if any(x and x in sent for x in who)
+                for wd in WHEN_WORDS if wd in sent}
         if used - allowed:
             run.flag("R4", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
                      text=b["text"][:160], action=aid, day=w.day)

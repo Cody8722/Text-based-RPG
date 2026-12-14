@@ -81,8 +81,10 @@ class PlaycheckR4Tests(unittest.TestCase):
         w.learn("player", fid, "linshen")
         right = speech.when(w, w.facts[fid]["day"])
         wrong = "今天" if right != "今天" else "前陣子"
-        self.assertFalse(self.speak(f"某某{right}出了事", knew, {}))
-        self.assertTrue(self.speak(f"某某{wrong}出了事", knew, {}))
+        who = w.name("xiaoli")
+        self.assertFalse(self.speak(f"{who}{right}出了事", knew, {}))
+        self.assertFalse(self.speak(f"{wrong}天氣好。{who}{right}出了事", knew, {}))     # 沒講到事情裡的人的句子不算
+        self.assertTrue(self.speak(f"{who}{wrong}出了事", knew, {}))
 
     def test_flags_recall_same_day(self):
         w = self.w
