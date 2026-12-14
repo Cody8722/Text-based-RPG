@@ -76,13 +76,27 @@ def _reaction(w, nid: str) -> str:
     return speech.pick(w, f"_scene:{nid}", BYSTANDER[kind]).format(x=label(w, nid))
 
 
+def again(w, nid: str) -> str:
+    """現場交代過之後再提到同一個人：認識的叫名字，不認識的叫「那個某某」。"""
+    n = w.npcs.get(nid)
+    if not n or nid in w.player["met"]:
+        return label(w, nid)
+    return f"那個{n['role']}"
+
+
 def bystanders(w, place: str, exclude) -> str:
     from .player import asleep
 
     others = [x for x in w.present_npcs(place) if x not in exclude and not w.npcs[x].get("bedridden") and not asleep(w, x)]
     if not others:
         return NOBODY
-    return "，".join(_reaction(w, x) for x in others[:2]) + "。"
+    lines = []
+    for x in others[:2]:
+        line = _reaction(w, x)
+        if lines and line.replace(label(w, x), "") == lines[0].replace(label(w, others[0]), ""):
+            line = speech.pick(w, "_scene_dup", BYSTANDER["plain"]).format(x=label(w, x))   # 兩個人不做一模一樣的動作
+        lines.append(line)
+    return "，".join(lines) + "。"
 
 
 def _grudge_line(w, a: str, v: str) -> str:
@@ -139,3 +153,92 @@ def watch_label(w, pd: dict) -> str:
     if lvl is not None and lvl >= 2:
         return "眼睜睜看著，不插手"
     return "袖手旁觀"
+
+
+# ---------------------------------------------------------------- 當街的場面（street.py）
+def _pair(w, a: str, b: str) -> tuple[tuple[str, str], tuple[str, str]]:
+    from .content import text as T
+
+    names = T.seen_names(w, {"a": a, "b": b})
+    return names["a"], names["b"]
+
+
+def _tie(w, v: str, name: str) -> str:
+    lvl = tie_level(w, v)
+    if lvl is None:
+        return ""
+    return (TIE.get(min(5, lvl)) or TIE_MET).format(v=name)
+
+
+QUARREL_SHOUT = {
+    "grudge": ["「上回那筆帳，我還沒跟你算！」", "「你還有臉在我面前晃？」"],
+    "dislike": ["「我早就看你不順眼了！」", "「你那張嘴，少在背後嚼我舌根！」"],
+    "debt": ["「欠我的錢，拖到今天還不還？」", "「借錢的時候低聲下氣，還錢的時候人影都不見！」"],
+    "jostle": ["「擠什麼擠？踩著我的腳了！」", "「長沒長眼睛？往哪兒撞呢！」"],
+}
+QUARREL_HEAD = ["{a}跟{b}不知怎麼就嗆了起來，{a2}嗓門一下子拔高：{shout}{b2}也不甘示弱，臉漲得通紅。",
+                "{a}一把推開{b}，指著對方的鼻子嚷：{shout}{b2}梗著脖子頂了回去，兩個人越吵越兇。"]
+CROWDED = "人擠人的，"
+
+
+def quarrel_text(w, pd: dict) -> str:
+    from . import street
+
+    (a1, a2), (b1, b2) = _pair(w, pd["attacker"], pd["victim"])
+    cause = pd.get("cause") or "jostle"
+    shout = speech.pick(w, f"_quarrel:{cause}", QUARREL_SHOUT.get(cause, QUARREL_SHOUT["jostle"]))
+    head = speech.pick(w, "_quarrel", QUARREL_HEAD).format(a=a1, a2=a2, b=b1, b2=b2, shout=shout)
+    if street.crowd(w, pd["place"]) >= street.CROWD:
+        head = CROWDED + head
+    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"])) + _tie(w, pd["attacker"], a2) + \
+        _tie(w, pd["victim"], b2)
+
+
+def open_quarrel(w, pd: dict):
+    from . import sim
+
+    sim.beat(w, "witness", quarrel_text(w, pd), None)
+
+
+def quarrel_labels(w, pd: dict) -> tuple[str, str]:
+    """幫哪一邊說話：認識的叫名字，不認識的說「那個某某」（兩個人身分一樣時分得出是哪一個）。"""
+    (_, a2), (_, b2) = _pair(w, pd["attacker"], pd["victim"])
+    return f"幫{a2}說話", f"幫{b2}說話"
+
+
+THIEF_RUN = ["「抓賊啊！」{v}一摸腰間，錢袋空了，扯著嗓子大喊。{t}揣著東西，正從人堆裡往外鑽。",
+             "{v}忽然尖叫一聲：「我的錢！」{t}已經撥開人群往外跑，懷裡鼓鼓的。"]
+
+
+def open_thief_run(w, pd: dict):
+    from . import sim
+
+    (t1, _), (v1, v2) = _pair(w, pd["thief"], pd["victim"])
+    head = speech.pick(w, "_thief_run", THIEF_RUN).format(t=t1, v=v1)
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"])) + _tie(w, pd["victim"], v2), None)
+
+
+def catch_label(w, pd: dict) -> str:
+    t = pd["thief"]
+    return f"伸手攔住{label(w, t)}" if t in w.player["met"] else "伸手攔住那個跑的人"
+
+
+COLLAPSE = {
+    "flare": ["{x}走著走著，忽然捂住胸口，晃了兩晃，一頭栽倒在地。"],
+    "weak": ["{x}臉色發白，扶著牆走了兩步，腿一軟就倒了下去。"],
+    "hungry": ["{x}腳下一軟，癱坐在地上，嘴唇乾得起皮，半天站不起來。"],
+    "drunk": ["{x}一身酒氣，搖搖晃晃走了幾步，一頭栽倒在地，半天爬不起來。"],
+}
+
+
+def open_collapse(w, pd: dict):
+    from . import sim
+
+    x = label(w, pd["who"])
+    head = speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])).format(x=x)
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],)) + _tie(w, pd["who"], x), None)
+
+
+def help_label(w, pd: dict) -> str:
+    v = pd["who"]
+    return f"上前扶起{label(w, v)}" if v in w.player["met"] else "上前把人扶起來"

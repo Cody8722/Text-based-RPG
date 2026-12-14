@@ -52,7 +52,11 @@ def choose(w, policy: str, state: dict) -> str:
         kinds.setdefault(a["id"].split(":")[0], a["id"])
     p = w.player
     if w.pending:
-        for pref in ("pend:ignore", "pend:leave", "pend:watch", "pend:pay", "pend:partial"):
+        # pend:partial 原本是「欠債被找上門，先還一部分」；熟人開口時同一個 id 是「把身上的錢全給」，
+        # 老實過日子的腳本不會掏空自己去幫忙（夠錢時照樣給，見下面 ids[0]），改陪對方坐一會兒
+        own_debt = w.pending.get("kind") != "plea"
+        prefs = ("pend:ignore", "pend:leave", "pend:watch", "pend:pay") + (("pend:partial",) if own_debt else ("pend:comfort",))
+        for pref in prefs:
             if pref in ids:
                 return pref
         return ids[0]
