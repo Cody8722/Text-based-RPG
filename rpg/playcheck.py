@@ -531,7 +531,7 @@ def _check_calls(run: Run, w, t: str, roles: list[str], aid: str):
         run.flag("R1", "稱呼後面多了一個「的」（的的）", text=t[:160], action=aid, day=w.day)
     for sent in SENTENCE_END.split(prose):
         for role in roles:
-            if sent.count("一個" + role) >= 2:
+            if len(re.findall("(?<![另那])一個" + re.escape(role), sent)) >= 2:
                 run.flag("R1", "同一句裡同一種不認識的人第二次提到還叫「一個某某」", role=role, text=t[:160],
                          action=aid, day=w.day)
                 return

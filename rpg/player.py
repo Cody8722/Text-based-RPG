@@ -595,7 +595,8 @@ def do_look(w: World):
     if p.get("last_look") == snap:
         sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
-        lines = [look_line(w, nid) for nid in here]
+        calls = T.seen_names(w, {nid: nid for nid in here})     # 兩個不認識的人身分一樣，後一個叫「另一個某某」
+        lines = [look_line(w, nid, None if nid in w.player["met"] else calls[nid][0]) for nid in here]
         if lines:
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_OPEN) + "；".join(lines) + "。")
         else:
@@ -604,10 +605,10 @@ def do_look(w: World):
     find_clue(w, loc)
 
 
-def look_line(w: World, nid: str) -> str:
+def look_line(w: World, nid: str, who: str | None = None) -> str:
     p = w.player
     n = w.npcs[nid]
-    who = w.name(nid) if nid in p["met"] else f"一個{n['role']}"
+    who = who or (w.name(nid) if nid in p["met"] else f"一個{n['role']}")
     dem = T.demeanor(w, n)
     if n["status"] == "jailed":
         return f"{who}{dem}"
@@ -713,7 +714,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", speech.pick(w, "_overhear", OVERHEAR).format(n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
             return
 
 
