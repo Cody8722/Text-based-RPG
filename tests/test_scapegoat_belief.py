@@ -51,3 +51,24 @@ class ScapegoatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JailLabelTests(unittest.TestCase):
+    """改了傳聞走向後 playcheck 抓到的舊問題：探監選項直接叫出玩家不認得的人名。"""
+
+    def test_unknown_prisoner_is_not_named(self):
+        from rpg import player as P
+        from rpg.content import text as T
+
+        w = new_world(3)
+        w.player["location"] = "yamen"
+        w.pending = None
+        n = w.npcs["zhou"]
+        n["status"] = "jailed"
+        w.player["met"] = [x for x in w.player["met"] if x != "zhou"]
+        labels = [a["label"] for a in P.available_actions(w) if a["id"] == "talk:zhou"]
+        if "zhou" not in T.heard_names(w):
+            self.assertTrue(labels and all(n["call"] not in x for x in labels), labels)
+        w.player["met"].append("zhou")
+        labels = [a["label"] for a in P.available_actions(w) if a["id"] == "talk:zhou"]
+        self.assertTrue(any(n["call"] in x for x in labels), labels)
