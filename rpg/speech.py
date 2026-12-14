@@ -340,10 +340,11 @@ def claim_key(w, f: dict) -> str | None:
 
 
 def convo_claims(w, speaker: str) -> dict:
-    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話就重來）。"""
+    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話、開始新的一段對話就重來）。
+    同一段對話聊過半夜還是同一段：不看日子換了沒有（dialogue.start_talk 會清掉）。"""
     c = w.text.get("claims")
-    if not c or c.get("nid") != speaker or c.get("day") != w.day:
-        c = w.text["claims"] = {"nid": speaker, "day": w.day, "by_crime": {}}
+    if not c or c.get("nid") != speaker:
+        c = w.text["claims"] = {"nid": speaker, "by_crime": {}}
     return c["by_crime"]
 
 
