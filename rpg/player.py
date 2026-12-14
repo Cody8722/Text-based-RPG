@@ -1273,8 +1273,8 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
             if paid >= have:
                 sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}一把全抓了過去，哼了一聲：「剩下的，兩天。」")
             else:
-                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的幾文丟回給你："
-                                      f"「留著吃飯。剩下的，兩天。」")
+                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的{have - paid}文丟回給你："
+                                      f"「這些你留著。欠的，兩天。」")
     elif choice == "beg":
         if w.roll(35 + w.opinion(c, "player") / 2):
             ln["due_day"] = w.day + 2
@@ -1313,7 +1313,7 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
         elif got >= have:
             sim.beat(w, "action", f"對方蹲下來把你身上摸了個遍，{got}文一文不剩全拿走了。")
         else:
-            sim.beat(w, "action", f"對方從你懷裡摸走{got}文，掂了掂，又丟回幾文在你身邊：「留著吃飯，別餓死了沒人還錢。」")
+            sim.beat(w, "action", f"對方從你懷裡摸走{got}文，掂了掂，又丟回{have - got}文在你身邊：「留著吃飯，別餓死了沒人還錢。」")
 
 
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
