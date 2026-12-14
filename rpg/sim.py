@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from . import behaviors, mind, reactions
+from . import behaviors, care, mind, reactions
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import DRIFTER_GIVEN, DRIFTER_ROLES, DRIFTER_SURNAMES
@@ -373,7 +373,8 @@ def loans_daily(w: World):
             continue
         # 有錢就還（老實的人更會還）
         if b != "player" and w.money(b) >= ln["due_amount"] and w.day >= ln["due_day"] - 1:
-            if w.roll(40 + bent["traits"]["honesty"] * 7):
+            # 救命優先：還了這筆就買不起家人的藥，越危急越可能先拖著（care.py）
+            if w.roll((40 + bent["traits"]["honesty"] * 7) * care.repay_scale(w, bent, ln["due_amount"])):
                 repay(w, ln)
                 continue
         if w.day <= ln["due_day"]:
@@ -696,6 +697,7 @@ def health_daily(w: World):
             w.add_fact("ill", {"who": nid}, place=bed(n), secrecy="public", importance=2,
                        known_by=[nid] + w.family_of(nid))
     things_daily(w)
+    care.daily(w)
     # 暗中的資助者：每隔幾天替病人買藥
     for nid, n in w.npcs.items():
         pat = n.get("patron_of")
