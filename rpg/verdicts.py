@@ -139,7 +139,7 @@ def _mark_of(w, fid: str) -> str | None:
 def _src_phrase(w, fid: str) -> str:
     src = w.player["knows"].get(fid, {}).get("src")
     if src in w.npcs:
-        return f"聽{w.name(src)}說"
+        return f"聽{T.known_label(w, src)}說"      # 只聽過聲音、沒對上名字的人，照玩家記得的叫
     if src == "town":
         return "聽街坊傳"
     if src == "witness":
