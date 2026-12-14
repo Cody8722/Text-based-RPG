@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, market, rapport, reactions, scene, sim, speech, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, rapport, reactions, scene, sim, speech, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -112,7 +112,8 @@ FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
-               "alms_gruel": COST["eat"], "no_room": 0, "stall_closed": 0}
+               "alms_gruel": COST["eat"], "no_room": 0, "stall_closed": 0,
+               "gather": herbs.GATHER_TICKS, "gather_no_tool": 0, "gather_late": 0, "stall_empty": 0}
 TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 # 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
@@ -254,6 +255,7 @@ def _available_actions(w: World) -> list[dict]:
     if loc == "dock" and w.period not in NIGHT_PERIODS and vocation.can_work(w):
         out.append(act_("work_dock", "到碼頭扛貨賺點錢", "here"))
     out += vocation.work_actions(w)
+    out += herbs.actions(w)
     if loc == "tavern" and p["money"] >= DRINK_PRICE:
         out.append(act_("drink", f"要一壺酒，坐著聽人聊天（{DRINK_PRICE}文）", "here"))
     if loc == "den" and w.period in (3, 4, 5):
@@ -270,9 +272,16 @@ def _available_actions(w: World) -> list[dict]:
         out.append(act_("notices", "看看告示牌上貼了什麼", "here"))
     if p["money"] < 40 and p.get("watched", {}).get(loc, -1) < w.clock and steal_victim(w, loc):
         out.append(act_("steal", "趁人不注意，摸點錢", "here", hint="risky"))
-    if p["inventory"].get("medicine", 0) > 0:
-        out.append(act_("inventory", f"身上帶著{p['inventory']['medicine']}帖藥", "self", hint="info"))
+    carried = carried_words(w)
+    if carried:
+        out.append(act_("inventory", "身上帶著" + "、".join(carried), "self", hint="info"))
     return out
+
+
+def carried_words(w: World) -> list[str]:
+    p = w.player
+    out = [f"{p['inventory']['medicine']}帖藥"] if p["inventory"].get("medicine", 0) > 0 else []
+    return out + herbs.carried_words(w)
 
 
 # 睡到一半被身邊的事吵醒：入睡那句換成沒寫到天亮的版本，再交代被吵醒（只影響措辭，用文字專用亂數）
@@ -397,6 +406,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         dialogue.start_talk(w, arg)
     elif kind in ("diagnose", "cure", "shoptalk", "stall", "tired"):
         vocation.do(w, kind, arg)
+    elif kind == "gather":
+        herbs.gather(w)
+    elif kind in ("gather_no_tool", "gather_late", "stall_empty"):
+        sim.beat(w, "system", next(a["label"] for a in available_actions(w, promote=False) if a["id"] == action_id) + "。")
     elif kind in dialogue.TALK_KINDS or action_id == "say":
         dialogue.do_talk(w, action_id, text)
     elif kind == "look":
@@ -442,7 +455,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         deed(w, fid)
         sim.beat(w, "action", f"{T.seen_name(w, 'xiaoli')}左右看了看，把錢收進袖子裡，悄悄拉開了木柵：「快走，就當我沒看見。」")
     elif kind == "inventory":
-        sim.beat(w, "system", f"你身上有{p['inventory'].get('medicine', 0)}帖藥。")
+        sim.beat(w, "system", "你身上有" + ("、".join(carried_words(w)) or "什麼也沒有") + "。")
     see_faces(w)
     partners = {x for x in (partner, p.get("talking_to")) if x} | involved
     for nid in shared:
@@ -991,6 +1004,7 @@ def player_daily(w: World):
         sim.beat(w, "system", HUNGER[min(p["hungry_days"], len(HUNGER)) - 1])
     if p["money"] < market.meal_price(w) * 2:
         floor_hint(w)
+    herbs.daily(w)
     up_all_night = night_without_sleep(w)
     cap = 100 if p["background"] == "drifter" or p.get("lodging_until", 0) >= w.day else market.TEMPLE_CAP
     if p["health"] < cap and not p.get("hungry_days") and not up_all_night:

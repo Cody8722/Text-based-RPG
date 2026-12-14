@@ -1088,6 +1088,9 @@ def trader(w: World):
         w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
         hu["money"] += 100
+        from . import herbs
+
+        herbs.restock(w, "hu")     # 雜貨攤跟行商補藥鋤（錢從攤主轉給行商）
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])
         w.flags.setdefault("_town_news", []).append(fid)
         news = w.add_fact("news", {}, data={"text": w.rng.choice(T.OUTSIDE_NEWS)}, importance=1, known_by=["hu"])

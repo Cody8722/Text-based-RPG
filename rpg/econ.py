@@ -6,6 +6,7 @@
   python -m rpg.cli econ --seeds 40 --days 60
   python -m rpg.cli econ --seeds 40 --days 60 --policy frugal   # 一樣做活，但永遠睡廟裡（不花住店錢）
   python -m rpg.cli econ --seeds 40 --days 60 --policy idle     # 什麼活都不做，對照組
+  python -m rpg.cli econ --seeds 40 --days 60 --skills herbal   # 每一局都帶草藥學（賣藥草要先買藥鋤、上山採）
 
 腳本玩家只能從 `available_actions` 挑 id——跟真玩家一樣，不能憑空做事。
 """
@@ -17,7 +18,7 @@ from collections import deque
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 
 # 正當收入的動作（依優先順序）；腳本玩家看到就做
-INCOME_KINDS = ("cure", "stall", "work_dock", "work")
+INCOME_KINDS = ("cure", "stall", "work_dock", "work")   # 上山採藥（gather）不直接進帳，賣出去才算
 WORK_PLACES = ("market", "dock")       # 找不到活時往這些地方走
 
 
@@ -58,6 +59,9 @@ def choose(w, policy: str, state: dict) -> str:
     if P.jailed(w):
         return ids[0]
     if p.get("talking_to"):
+        if policy != "idle" and "buy_tools" in kinds and state.get("tools_try") != w.day:
+            state["tools_try"] = w.day
+            return kinds["buy_tools"]
         if policy != "idle" and "work" in kinds:
             return kinds["work"]
         return "end_talk" if "end_talk" in ids else ids[-1]
@@ -80,8 +84,29 @@ def choose(w, policy: str, state: dict) -> str:
         return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
     if policy == "idle":
         return "wait"
-    from . import vocation
+    from . import herbs, vocation
 
+    # 賣藥草的：先買藥鋤（錢夠、賣家有貨），身上沒藥草就趁早上山採
+    herbal = "herbal" in vocation.stall_trades(w)
+    if herbal and not herbs.has_tools(w) and p["money"] >= herbs.TOOL_PRICE + 12 and state.get("tools_try") != w.day:
+        seller = next((n for n in herbs.seller_ids(w) if herbs.stock(w, n) > 0 and w.free(n)), None)
+        if seller:
+            if w.npcs[seller]["location"] == loc and f"talk:{seller}" in ids:
+                return f"talk:{seller}"
+            nxt = path_step(loc, w.npcs[seller]["location"])
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
+    if "gather" in kinds and herbs.count(w) < 4:
+        return "gather"
+    if herbal and herbs.has_tools(w) and herbs.count(w) < 4 and p.get("gathered_day") != w.day and \
+            w.period in herbs.GATHER_PERIODS:
+        nxt = path_step(loc, "gate")
+        if nxt and f"move:{nxt}" in ids:
+            return f"move:{nxt}"
+    if herbal and herbs.count(w) and vocation.can_work(w) and w.period <= max(vocation.STALL_PERIODS) and loc != "market":
+        nxt = path_step(loc, "market")
+        if nxt and f"move:{nxt}" in ids:
+            return f"move:{nxt}"
     for k in INCOME_KINDS[:3]:
         if k in kinds:
             return kinds[k]
@@ -136,12 +161,13 @@ def run(seed: int, background: str, days: int = 60, policy: str = "work", skills
             "hungry": p.get("hungry_days", 0)}
 
 
-def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1) -> dict:
+def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1,
+           skills=()) -> dict:
     from .player import BACKGROUNDS
 
     out = {}
     for bg in backgrounds or BACKGROUNDS:
-        rows = [run(s, bg, days, policy) for s in range(first_seed, first_seed + seeds)]
+        rows = [run(s, bg, days, policy, skills) for s in range(first_seed, first_seed + seeds)]
         money = sorted(r["money"] for r in rows)
         out[bg] = {
             "median": money[len(money) // 2], "p10": money[len(money) // 10], "p90": money[len(money) * 9 // 10],

@@ -5,6 +5,7 @@ fixtures/save_v1.json 是用版本 1（2026-12 之前的 main）真的玩出來�
 fixtures/save_v2_unwrapped.json（試玩回饋一的 main，沒包裝、一個時辰 6 格）、
 fixtures/save_v2_slots.json（存檔槽分支，有包裝、一個時辰 2 格）。
 fixtures/save_v3.json（版本 3 的 main 真的玩出來的 slot1.json；措辭的記性還在 world.player 裡）。
+fixtures/save_v4.json（版本 4 的 main 44c22ca 真的玩出來的 slot1.json；郎中，還沒有藥草、藥鋤、雜貨攤存貨）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -26,7 +27,16 @@ V1 = os.path.join(ROOT, "tests", "fixtures", "save_v1.json")
 V2_UNWRAPPED = os.path.join(ROOT, "tests", "fixtures", "save_v2_unwrapped.json")
 V2_SLOTS = os.path.join(ROOT, "tests", "fixtures", "save_v2_slots.json")
 V3 = os.path.join(ROOT, "tests", "fixtures", "save_v3.json")
+V4 = os.path.join(ROOT, "tests", "fixtures", "save_v4.json")
 TEXT_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
+
+
+def after_v4(world: dict) -> dict:
+    """版本 4 之後的遷移只補新欄位（藥草行囊、雜貨攤存貨）：拿來比對「其他一字不動」時，預期的那一邊也補上。"""
+    w = json.loads(json.dumps(world))
+    for v in range(4, SAVE_VERSION):
+        w = MIGRATIONS[v]({"version": v, "world": w})["world"]
+    return w
 
 
 def split_text(world: dict) -> tuple[dict, dict]:
@@ -78,7 +88,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(raw["version"], 1, "migrate does not touch its input")
         # 事實、知識、RNG 都還在同一個物件裡，一個不少；只有記成「第幾格」的時間換算了
         world, text = split_text(v1_in_new_time())
-        self.assertEqual(d["world"], world)
+        self.assertEqual(d["world"], after_v4(world))
         self.assertEqual(d["text"], text, "措辭的記性搬到 text，一句不少")
         self.assertEqual(d["world"]["clock"], raw["clock"] * (TICKS_PER_PERIOD // 2))
         for key in ("facts", "rng_state", "npcs", "player", "things"):
@@ -86,7 +96,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_migrated_world_plays_on_exactly_like_the_old_loader(self):
         raw = v1_raw()
-        old_way = World.from_dict(v1_in_new_time())          # 版本 1 的世界，時間換算過
+        old_way = World.from_dict(after_v4(v1_in_new_time()))   # 版本 1 的世界，時間換算過（再補上版本 5 的新欄位）
         new_way = World.from_dict(migrate(raw)[0]["world"])
         self.assertEqual(old_way.state_hash(), new_way.state_hash())
         for _ in range(30):
@@ -103,7 +113,7 @@ class MigrationTests(unittest.TestCase):
         d, original = migrate(un)
         self.assertEqual((original, d["version"]), (2, SAVE_VERSION))
         world, text = split_text({k: v for k, v in un.items() if k != "version"})
-        self.assertEqual(d["world"], world, "nothing to convert")
+        self.assertEqual(d["world"], after_v4(world), "nothing to convert")
         self.assertEqual(d["text"], text)
         d2, _ = migrate(slots)
         self.assertEqual(d2["meta"], slots["meta"])
@@ -124,13 +134,13 @@ class MigrationTests(unittest.TestCase):
         d, original = migrate(raw)
         self.assertEqual((original, d["version"]), (3, SAVE_VERSION))
         world, text = split_text(raw["world"])
-        self.assertEqual(d["world"], world)
+        self.assertEqual(d["world"], after_v4(world))
         self.assertEqual(d["text"], text)
         self.assertEqual(d["meta"], raw["meta"])
         for k in TEXT_KEYS:
             self.assertNotIn(k, d["world"]["player"])
         # 舊讀法（直接把版本 3 的 world 丟給 from_dict）跟遷移後的讀法，得到同一個世界、同一份措辭記性
-        old_way = World.from_dict(raw["world"])
+        old_way = World.from_dict(after_v4(raw["world"]))
         new_way = World.from_dict(d["world"], text=d["text"])
         self.assertEqual(old_way.state_hash(), new_way.state_hash())
         self.assertEqual(old_way.text, new_way.text)
@@ -141,6 +151,30 @@ class MigrationTests(unittest.TestCase):
             player_mod.perform(new_way, aid)
         self.assertEqual(old_way.state_hash(), new_way.state_hash())
         self.assertEqual(old_way.text, new_way.text)
+
+    def test_v4_gets_empty_herb_pack_and_tool_stock(self):
+        """版本 4 → 5：玩家行囊補上空的藥草與藥鋤、雜貨攤補上開局那幾副存貨；其他一字不動，讀進來照樣能玩。"""
+        from rpg import herbs
+
+        raw = read_json(V4)
+        self.assertEqual(raw["version"], 4, "the fixture really is the old format")
+        self.assertNotIn("goods", raw["world"]["npcs"]["chenbo"])
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (4, SAVE_VERSION))
+        self.assertEqual(d["world"]["player"]["inventory"]["herbs"], [])
+        self.assertEqual(d["world"]["player"]["inventory"][herbs.TOOL], 0)
+        self.assertEqual(d["world"]["npcs"]["chenbo"]["goods"], {herbs.TOOL: herbs.TOOL_STOCK})
+        self.assertEqual(d["text"], raw["text"])
+        self.assertEqual(d["meta"], raw["meta"])
+        rest = json.loads(json.dumps(d["world"]))
+        del rest["npcs"]["chenbo"]["goods"]
+        for k in ("herbs", herbs.TOOL):
+            del rest["player"]["inventory"][k]
+        self.assertEqual(rest, raw["world"])
+        w = World.from_dict(d["world"], text=d["text"])
+        for _ in range(40):
+            acts = player_mod.available_actions(w)
+            player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
 
     def test_wording_memory_survives_save_and_load(self):
         d = tempfile.mkdtemp()
