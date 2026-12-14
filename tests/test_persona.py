@@ -1,4 +1,4 @@
-"""身分限制（rpg/limits.py）與 playcheck 的 R1 檢查。
+"""身分限制（rpg/limits.py）與 playcheck 的 R2 檢查。
 
 試玩回饋（2026-12-14 監督頻道六局）：臥床的林嬸開口說「先欠著也不打緊，改天來家裡吃頓飯」、
 八九歲的小虎打傷大人、請人吃飯；當事人講舊恩怨時用第三人稱叫自己的名字。
@@ -137,13 +137,13 @@ class PayDebtLabelTests(unittest.TestCase):
         self.assertIn(w.npcs[victim]["role"], labels[0])
 
 
-class PlaycheckR1Tests(unittest.TestCase):
+class PlaycheckR2Tests(unittest.TestCase):
     def run_check(self, w, beats=(), actions=(), mark=None):
         run = playcheck.Run(1, "drifter", "random", 1)
         names = playcheck.npc_names(w)
         playcheck._check_persona(run, w, list(beats), list(actions), names,
                                  len(w.facts) if mark is None else mark, "x")
-        return run.viol.get("R1", {})
+        return run.viol.get("R2", {})
 
     def test_catches_third_person_self(self):
         w = new_world(5, "drifter")

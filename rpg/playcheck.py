@@ -22,7 +22,7 @@
 - A5 核心循環（只看 honest）：每局都要吃過飯、睡過覺、做活賺到錢、跟人交談、聽到別人說的事。
 - A6 進帳來源：每一筆進帳記下來源（做活／有記錄的擲骰／其他）；不是做活也沒擲骰的來源一天超過做活上限就報錯；
   終局超過 700 文的局列出進帳來源；honest 每個出身用平均＋4σ（且多 100 文以上）抓異常局。
-- R1 自稱與身分對得上（試玩抓到、寫得成規則的「讀起來怪」）：NPC 台詞裡用第三人稱叫自己的名字；
+- R2 自稱與身分對得上（試玩抓到、寫得成規則的「讀起來怪」）：NPC 台詞裡用第三人稱叫自己的名字；
   人物的年紀、身體狀況跟他做的事對不上（孩子打傷大人、借錢給人、請人吃飯、討債；臥床的人請人到家吃飯、讓人賒帳、
   說出「先欠著」「來家裡吃飯」這類做不到的話）。身分表見 `limits.py`。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
@@ -45,9 +45,9 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R2")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
-                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "自稱與身分對得上"}
+                "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R2": "自稱與身分對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -243,7 +243,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
         names = npc_names(w)
         _absorb_heard(resp["view"], names, known)
         opts_since: tuple | None = None                   # A2：自由行動選項第一次出現時的（地點, 時刻）
-        fact_mark = 0                                     # R1：上一步看到第幾條事實（開局前的歷史也查一次）
+        fact_mark = 0                                     # R2：上一步看到第幾條事實（開局前的歷史也查一次）
         still = 0
         prev_ids: list[str] = []
         while w.day - start_day < days and run.steps < days * 200:
@@ -326,7 +326,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             # ---- A4
             names = npc_names(w)            # 新面孔會加進來
             _check_names(run, w, v, beats, names, known, aid, before["met"])
-            # ---- R1
+            # ---- R2
             _check_persona(run, w, beats, actions, names, fact_mark, aid)
             fact_mark = len(w.facts)
             if w.day != before["day"]:
@@ -446,7 +446,7 @@ def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before:
             known |= hit
 
 
-# R1：身分做不來的事。事實類型 → 哪個角色不能是孩子／臥床的人
+# R2：身分做不來的事。事實類型 → 哪個角色不能是孩子／臥床的人
 PERSONA_ROLES = {
     "loan": ("lender",), "invited": ("host",), "debt_warning": ("collector",), "debt_threat": ("collector",),
     "debt_beating": ("attacker",),
@@ -485,7 +485,7 @@ def _said_by(text: str, speaker: str, by_name: dict) -> list[tuple[str, str]]:
 
 
 def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str):
-    """R1：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。"""
+    """R2：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。"""
     from . import limits
 
     by_name = {nm: nid for nid, ns in names.items() for nm in ns}
@@ -501,14 +501,14 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
             for place in PLACE_NAMES:
                 said = said.replace(place, "　")
             if any(nm in said for nm in names.get(who, ())):
-                run.flag("R1", "NPC 用第三人稱講自己", who=w.npcs[who]["call"], text=text[:160], action=aid, day=w.day)
+                run.flag("R2", "NPC 用第三人稱講自己", who=w.npcs[who]["call"], text=text[:160], action=aid, day=w.day)
             if limits.kinds(w, who) and any(x in said for x in PERSONA_WORDS):
-                run.flag("R1", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=text[:160], day=w.day)
+                run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=text[:160], day=w.day)
     for b in beats:          # 交情升級那句沒有引號前的名字格式不同：直接看開頭
         if b["kind"] == "rapport":
             who = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if b["text"].startswith(nm)), None)
             if who and limits.kinds(w, who) and any(x in b["text"] for x in PERSONA_WORDS):
-                run.flag("R1", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=b["text"][:160], day=w.day)
+                run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=b["text"][:160], day=w.day)
     for fid in list(w.facts)[fact_mark:]:
         f = w.facts[fid]
         if not f.get("truth", True):
@@ -517,19 +517,19 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
         for role in PERSONA_ROLES.get(f["type"], ()):
             who = r.get(role)
             if who in w.npcs and limits.kinds(w, who):
-                run.flag("R1", "孩子或臥床的人做了身分做不來的事", who=w.npcs[who]["call"], type=f["type"],
+                run.flag("R2", "孩子或臥床的人做了身分做不來的事", who=w.npcs[who]["call"], type=f["type"],
                          kinds=limits.kinds(w, who), day=f["day"])
         if f["type"] == "fight" and not f["data"].get("escaped"):
             win = f["data"].get("winner")
             lose = r.get("victim") if win == r.get("attacker") else r.get("attacker")
             if win in w.npcs and limits.is_child(w, win) and lose and not (lose in w.npcs and limits.is_child(w, lose)):
-                run.flag("R1", "孩子打傷大人", who=w.npcs[win]["call"], day=f["day"])
+                run.flag("R2", "孩子打傷大人", who=w.npcs[win]["call"], day=f["day"])
     for a in actions:
         kind, _, arg = a["id"].partition(":")
         if kind == "eat_credit" and arg in w.npcs and limits.kinds(w, arg):
-            run.flag("R1", "孩子或臥床的人讓人賒帳", who=w.npcs[arg]["call"], day=w.day)
+            run.flag("R2", "孩子或臥床的人讓人賒帳", who=w.npcs[arg]["call"], day=w.day)
     if w.pending and w.pending.get("kind") == "invite" and limits.kinds(w, w.pending.get("host", "")):
-        run.flag("R1", "孩子或臥床的人請人到家吃飯", who=w.npcs[w.pending["host"]]["call"], day=w.day)
+        run.flag("R2", "孩子或臥床的人請人到家吃飯", who=w.npcs[w.pending["host"]]["call"], day=w.day)
 
 
 def _check_stale_options(run: Run, w, actions, opts_since):
