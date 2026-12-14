@@ -41,12 +41,27 @@ def do(w, text: str, llm=None):
     p["last_intent"] = {k: it.get(k) for k in ("verb", "target", "modality", "means", "purpose")}
 
 
-def choose_option(w, idx: int):
+def live_options(w) -> list[tuple[int, dict]]:
+    """還有效的「你想做的是哪一個？」選項（保留原本的編號）。
+
+    對象必須還在玩家眼前（跟解析自由行動時用的是同一份候選）：人走了、東西不見了，那個選項就不給。
+    """
     opts = w.flags.get("_do_opts") or []
-    if 0 <= idx < len(opts):
-        it = dict(opts[idx])
+    if not opts:
+        return []
+    cands = intent_mod.candidates(w)
+    here = {c["id"] for c in cands["targets"]}
+    usable = {c["id"] for c in cands["means"]}
+    return [(i, o) for i, o in enumerate(opts)
+            if (not o.get("target") or o["target"] in here) and (not o.get("means") or o["means"] in usable)]
+
+
+def choose_option(w, idx: int):
+    live = dict(live_options(w))
+    w.flags["_do_opts"] = []
+    if idx in live:
+        it = dict(live[idx])
         it.pop("label", None)
-        w.flags["_do_opts"] = []
         resolve(w, it)
 
 

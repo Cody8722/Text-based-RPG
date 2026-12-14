@@ -178,11 +178,7 @@ def available_actions(w: World) -> list[dict]:
         if w.free("xiaoli") and p["money"] >= 30:
             out.append(act_("jail_bribe", "偷偷塞三十文給看守的衙役", "here"))
         return out
-    opts = w.flags.get("_do_opts") or []
-    if opts:
-        clarify = [act_("do_opt:%d" % i, o["label"], "clarify") for i, o in enumerate(opts)]
-    else:
-        clarify = []
+    clarify = [act_("do_opt:%d" % i, o["label"], "clarify") for i, o in act.live_options(w)]
     if p.get("talking_to"):
         nid = p["talking_to"]
         if nid in w.npcs and (w.free(nid) and w.npcs[nid]["location"] == p["location"] or
@@ -322,6 +318,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         raise ActionError(f"現在不能這麼做：{action_id}")
     w.player["turn"] += 1
     kind, _, arg = action_id.partition(":")
+    if kind not in ("do", "do_opt"):
+        # 「你想做的是哪一個？」只回答上一句自由行動；做了別的事，這些選項就過期了
+        w.flags.pop("_do_opts", None)
     p = w.player
     partner = p.get("talking_to")   # 這一回合開始時正在說話的人：談話結束了，你還是感覺得到他剛才的態度
     # 這一步牽涉到的人，以及你自己知道的「你剛才做了什麼」（人物頁寫交情變化的原因用）
