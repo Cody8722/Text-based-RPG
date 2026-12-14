@@ -198,9 +198,11 @@ def actions_for(w, nids, talking: bool = False) -> list[dict]:
     if talking and nids:
         nid = nids[0]
         done = p.get("shop_talk", {}).get(nid) == w.day
-        for d in shared_trades(w, nid):
-            if not done:
-                out.append(act_(f"shoptalk:{d}", f"跟{w.name(nid)}聊聊{DOMAIN_TALK[d][0]}上的事", "talk"))
+        # 同行的話一天只聊一回：兩人有好幾門共同的手藝，也只給一個入口（哪一門照日子輪），免得選項擠爆首層
+        trades = list(shared_trades(w, nid))
+        if trades and not done:
+            d = trades[w.day % len(trades)]
+            out.append(act_(f"shoptalk:{d}", f"跟{w.name(nid)}聊聊{DOMAIN_TALK[d][0]}上的事", "talk"))
     return out
 
 
