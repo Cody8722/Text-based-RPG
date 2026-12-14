@@ -102,10 +102,11 @@ def choose(w, policy: str, state: dict) -> str:
     return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
 
 
-def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=()) -> dict:
-    from . import player as P
+def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=(), allow_holdout: bool = False) -> dict:
+    from . import holdout, player as P
     from .world import new_world
 
+    holdout.refuse("econ", [seed], allow_holdout)
     w = new_world(seed, background, skills)
     start_day = w.day
     lo = w.player["money"]
@@ -136,12 +137,15 @@ def run(seed: int, background: str, days: int = 60, policy: str = "work", skills
             "hungry": p.get("hungry_days", 0)}
 
 
-def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1) -> dict:
+def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1,
+           allow_holdout: bool = False) -> dict:
+    from . import holdout
     from .player import BACKGROUNDS
 
+    holdout.refuse("econ", range(first_seed, first_seed + seeds), allow_holdout)
     out = {}
     for bg in backgrounds or BACKGROUNDS:
-        rows = [run(s, bg, days, policy) for s in range(first_seed, first_seed + seeds)]
+        rows = [run(s, bg, days, policy, allow_holdout=allow_holdout) for s in range(first_seed, first_seed + seeds)]
         money = sorted(r["money"] for r in rows)
         out[bg] = {
             "median": money[len(money) // 2], "p10": money[len(money) // 10], "p90": money[len(money) * 9 // 10],
