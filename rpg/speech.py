@@ -28,8 +28,8 @@ LINE_MEMORY = 14
 def text_rng(w, owner: str) -> random.Random:
     """文字專用的亂數：由世界種子、時間、說話的人、第幾句話決定。
     挑哪個句子不消耗 world.rng——措辭怎麼變，世界的走向都完全一樣；同一個存檔讀回來，挑到的句子也一樣。"""
-    n = w.player.get("said_n", 0) + 1
-    w.player["said_n"] = n
+    n = w.text.get("said_n", 0) + 1
+    w.text["said_n"] = n
     return random.Random(f"{w.seed}:{w.clock}:{owner}:{n}")
 
 
@@ -47,7 +47,7 @@ def pick(w, owner: str, pool: list[str], optional: bool = False, keep: int = LIN
         return None
     if owner in PURE_OWNERS:
         return pool[0]
-    mem = w.player.setdefault("said", {}).setdefault(owner, [])
+    mem = w.text.setdefault("said", {}).setdefault(owner, [])
     fresh = [x for x in pool if x not in mem]
     if not fresh:
         if optional:
@@ -69,7 +69,7 @@ def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
     """以「天」為單位的記性：pool 裡 days 天內出現過的句子不再挑；全都在冷卻就回傳 None（寧可不說）。"""
     if not pool:
         return None
-    mem = w.player.setdefault("said_day", {}).setdefault(owner, {})
+    mem = w.text.setdefault("said_day", {}).setdefault(owner, {})
     for x in [x for x, d in mem.items() if w.day - d >= days]:
         del mem[x]          # 冷卻過了就忘掉，存檔不會一直長
     fresh = [x for x in pool if x not in mem]
@@ -132,7 +132,7 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('accused')}"
     if t == "case_solved":
         return f"crime:{r.get('thief')}"
-    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial"):
+    if t in ("accusation_upheld", "false_accusation", "wild_accusations", "denial", "inquiry_dropped"):
         return f"claims:{r.get('accuser')}"
     if t == "prying":
         return f"prying:{r.get('pryer')}:{r.get('about')}"
@@ -259,6 +259,7 @@ SPOKEN = {
     "false_accusation": ["{accuser}跟捕頭說偷{victim}錢的是{accused}，結果賊另有其人", "{accused}是冤枉的——{accuser}當初在捕頭面前指錯了人"],
     "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
     "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
+    "inquiry_dropped": ["{accuser}跟捕頭指認{accused}偷了{victim}的錢，捕頭查過，查無實據"],
     "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
     "promise": ["{promiser}答應了{promisee}，{what}"],
     "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
@@ -545,7 +546,7 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
 GOOD_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine"}
 MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue",
                # 以下由各自的模組在見面時提起（accuse.remark、promises.remark、prying.remark）
-               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying",
+               "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying", "inquiry_dropped",
                "promise", "promise_kept", "promise_broken"}
 
 DEED_LOOK = {
@@ -584,7 +585,7 @@ def deed_remark(w, nid) -> str | None:
     不是每個人都會提——當事人、在場的人、捕快一定會，其他人看性子。回傳整句台詞或 None。"""
     p = w.player
     n = w.npcs[nid]
-    remarked = p.setdefault("remarked", {}).setdefault(nid, {})
+    remarked = w.text.setdefault("remarked", {}).setdefault(nid, {})
     best = None
     for key, facts in stories_of(w, nid).items():
         # 玩家自己告訴他的事，他不會再拿來對玩家說一遍

@@ -226,7 +226,7 @@ class Game:
         """讀一個槽位並遷移到目前版本；讀不進來就丟 SaveError（訊息給玩家看）。"""
         d, _ = self.store.read(slot)
         try:
-            return World.from_dict(d["world"])
+            return World.from_dict(d["world"], text=d.get("text"))
         except (KeyError, TypeError, ValueError):
             raise SaveError("存檔內容不完整")
 

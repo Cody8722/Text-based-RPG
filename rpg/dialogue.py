@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from . import accuse, behaviors, bonds, mind, promises, prying, rapport, sim, speech
+from . import accuse, behaviors, bonds, market, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -44,6 +44,7 @@ def rebuff(w, nid):
     """對你沒好感的人，問什麼都碰釘子；碰到第三次，對方就不理你了。"""
     c = w.player.get("convo") or {}
     c["rebuffs"] = c.get("rebuffs", 0) + 1
+    rapport.brushed_off(w, nid, "rebuff")
     if c["rebuffs"] >= 3:
         wear_out(w, nid)
     else:
@@ -58,6 +59,15 @@ AGAIN = {
 }
 # 同一場談話裡問了又問
 REPEAT_ASK = ["「剛不是說過了？」", "「同樣的話，你要我說幾遍？」", "「你今天怎麼老問這個。」", "「就那樣，沒別的了。」"]
+# 入夜以後還在自己店裡、家裡的人（player.closed_up）：門關了、正要歇下。還是肯隔著門說兩句，
+# 但話不會多——說完幾句就送客（不扣好感：是天晚了，不是你惹人煩）。深夜睡著的人另有處理（player.asleep）。
+LATE_TURNS = 2
+LATE_GREET = ["天晚了，正要歇下。有什麼事，長話短說吧。", "這麼晚了……門都關了。說吧，什麼事？",
+              "嗯？這時候來，是有急事？我這兒正要熄燈了。"]
+LATE_CLOSE = ["{n}掩著嘴打了個呵欠：「天晚了，明兒再說吧。」說著就要關門。",
+              "{n}看了看快燒完的燈芯：「不早了，我得歇了。」把你送到門口。",
+              "{n}搖搖頭：「今天就到這兒吧，明兒早點來。」"]
+
 WEARY = ["{n}擺擺手，不想再說了。", "{n}打了個哈欠：「改天再聊吧。」說完就忙自己的去了。",
          "{n}看了看天色：「好了，我還有事。」", "{n}的眼神已經飄到別處去了，顯然不想再聊。"]
 
@@ -235,7 +245,11 @@ def start_talk(w, nid):
     rapport.note_exchange(w, nid)
     t = tier(w, nid)
     greeted = p.setdefault("greeted", {})
-    if not first and greeted.get(nid) == w.day:
+    from .player import closed_up
+    if closed_up(w, nid):
+        p["convo"]["late"] = True
+        say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, LATE_GREET)}")
+    elif not first and greeted.get(nid) == w.day:
         say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, AGAIN[t])}")
     else:
         # 在鎮上待熟了，大家打招呼的方式不一樣（bonds.greeting；對你冷淡的人照舊）
@@ -244,7 +258,7 @@ def start_talk(w, nid):
     greeted[nid] = w.day
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
-    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid)
+    line = accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
     else:
@@ -272,6 +286,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
     sim.beat(w, "action", speech.pick(w, nid, WEARY).format(n=w.name(nid)))
+    rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
     w.player["talking_to"] = None
@@ -295,6 +310,10 @@ def do_talk(w, action_id, text=None):
         convo["turns"] = convo.get("turns", 0) + 1
         rapport.note_exchange(w, nid)
         handler(w, nid, arg)
+        if convo.get("late") and convo["turns"] >= LATE_TURNS and p.get("talking_to") == nid:
+            p["talking_to"] = None
+            sim.beat(w, "action", speech.pick(w, nid, LATE_CLOSE).format(n=w.name(nid)))
+            return
     if p.get("talking_to"):
         sim.advance(w, 1)
 
@@ -515,7 +534,7 @@ def h_ask_news(w, nid, _):
     if w.roll(40 + n["traits"]["gossip"] * 6 + bonus - again * 15) and share_one(w, nid, None):
         return
     # 鎮上的瑣事：玩家聽過的不再聽一遍（不管是誰說的）
-    heard = w.player.setdefault("small_news", [])
+    heard = w.text.setdefault("small_news", [])
     pool = T.LOCAL_NEWS.get(w.player["location"], []) + T.SMALL_NEWS
     fresh = [x for x in pool if x not in heard]
     if again or not fresh:

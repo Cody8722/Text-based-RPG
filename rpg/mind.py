@@ -294,7 +294,7 @@ def believed_actor(w, who: str, fid: str):
     return w.culprit_of(w.facts[fid])
 
 
-def shown_attitude(w, nid: str) -> int:
+def shown_attitude(w, nid: str, mood: bool = True) -> int:
     """玩家感覺得到的態度：是 NPC 表現出來的樣子，不是心裡的數字。不老實的人心裡有疙瘩，臉上還是客客氣氣。
 
     不老實的人從一開始就是這副客氣的樣子（不是「心裡一有疙瘩才突然變客氣」）——
@@ -302,5 +302,14 @@ def shown_attitude(w, nid: str) -> int:
     n = w.npcs[nid]
     op = w.opinion(nid, "player")
     if n["traits"]["honesty"] <= 3:
-        return max(op, 5)   # 「還算客氣」那一階
+        op = max(op, 5)     # 「還算客氣」那一階
+    from .market import RIVAL_SHOWN_CAP, sore_rival
+
+    if sore_rival(w, nid):
+        op = min(op, RIVAL_SHOWN_CAP)   # 被你搶了生意、心裡有疙瘩：臉上熱絡不起來
+    if mood and n.get("annoyed_day") == w.day:
+        op -= ANNOYED       # 今天被你問煩了：臉上掛著不耐煩（過了今天就消）
     return op
+
+
+ANNOYED = 25   # 被問煩了，臉上掛著的不耐煩（只影響今天的臉色，不影響交情的層次）

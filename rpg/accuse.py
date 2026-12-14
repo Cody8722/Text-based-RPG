@@ -8,6 +8,12 @@
   指錯了，就是誣告——被冤枉的人、捕頭、聽說這件事的街坊都會記得。
   案子破錯人（冤獄）時，沒有人知道真相，世界也不會替你揭曉；被關的人只知道是誰在背後說他。
 
+- 指認之後兩天的清晨，捕頭一定給個說法（3 天內結案）：被指認的人真拿了錢，捕頭有一定機會把贓款搜出來、
+  當場抓人（機率看捕頭信不信你、你改過幾次口）；搜不出來（不管他有沒有做），就是「查無實據」——
+  這個人在這樁案子裡算洗清了，捕頭差人捎話給你。查無實據不等於清白，世界不替你揭曉。
+- 改口指認別人有代價：捕頭的信任掉得更多、你後來說的話在他那裡分量更輕（懷疑分數、搜贓機率都打折），
+  前頭查過的人已經洗清，輪流指認換不到答案。
+
 所有結果都由白盒規則決定（誰知道什麼、誰在乎誰）；玩家只看到自己聽得到的部分。
 """
 
@@ -16,8 +22,17 @@ from __future__ import annotations
 from . import sim, speech
 
 CRIME_TYPES = ("theft", "theft_report", "caught_stealing")
-SHIFT_COST = (6, 12)          # 第二個、第三個以後的人：捕頭對你的信任掉多少
+SHIFT_COST = (8, 14)          # 第二個、第三個以後的人：捕頭對你的信任掉多少
+SHIFT_AFTER_DROP = 4          # 前一個人已經查無實據了還改口：再多掉這麼多
 WILD_AT = 3                   # 同一樁案子指認到第幾個人，這件事會在鎮上傳開
+INQUIRY_DAYS = 2              # 指認後第幾天清晨，捕頭一定給個說法（3 天內結案）
+FIND_BASE = 45                # 被指認的人真拿了錢：捕頭搜得出贓款的基本機率（%）
+FIND_SHIFT = 15               # 每改口一次，搜贓機率少這麼多
+SHIFT_WEIGHT = 12             # 每改口一次，這句指認在捕頭的懷疑分數裡少這麼多分
+
+DROPPED = ["趙捕頭差人捎話給你：「{a}那邊問過了，查無實據。這事先擱著，有真憑實據再來說。」",
+           "巡檢所的人捎來趙捕頭的話：「{a}問過了，搜不出東西。你要是只憑猜，往後少說兩句。」"]
+FOUND = "趙捕頭差人捎話給你：「{a}那邊搜過了——贓款就在身上。人已經帶回巡檢所。」"
 
 FIRST = "{z}瞇起眼睛看了你一會兒：「{r}？……我會查。可你要是冤枉好人，可別怪我不客氣。」"
 REPEAT = ["{z}抬了抬眼皮：「{r}？你已經說過了。同一句話說兩遍，不會更像真的。」",
@@ -76,9 +91,14 @@ def accuse(w, nid: str, report_id: str, ref: str):
                      truth=(ref == true_thief), log=False, witnesses=witnesses)
     deed(w, fid)
     w.learn("zhao", fid, "player")
+    # 捕頭會在兩天後的清晨給個說法（daily → conclude）
+    w.flags.setdefault("_inquiries", []).append({"fid": fid, "accused": ref, "crime": crime, "victim": victim,
+                                                 "due": w.day + INQUIRY_DAYS, "shift": len(prior)})
     if not prior:
         _say(w, nid, FIRST.format(z=z, r=r))
         return
+    if any(_dropped(w, crime, x) for x in prior):
+        w.adjust_opinion("zhao", "player", -SHIFT_AFTER_DROP)
     if len(prior) == 1:
         w.adjust_opinion("zhao", "player", -SHIFT_COST[0])
         _say(w, nid, speech.pick(w, nid, SHIFT).format(z=z, p=w.name(prior[0]), r=r))
@@ -104,6 +124,63 @@ def daily(w):
         acc = f["roles"].get("accused")
         if acc in w.npcs and w.active(acc) and fid not in w.npcs[acc]["knows"]:
             w.learn(acc, fid, "zhao")
+    conclude(w)
+
+
+def case_of(w, crime: str) -> dict | None:
+    for c in w.cases.values():
+        cf = w.facts.get(c["crime"])
+        if c["crime"] == crime or (cf and cf["data"].get("crime") == crime):
+            return c
+    return None
+
+
+def _dropped(w, crime: str, who: str) -> bool:
+    return any(f["type"] == "inquiry_dropped" and f["roles"].get("accused") == who and f["data"].get("crime") == crime
+               for f in (w.facts.get(x) for x in w.player.get("deeds", [])) if f)
+
+
+def conclude(w):
+    """指認滿兩天：捕頭給個說法。真拿了錢的人有機會被搜出贓款當場抓走；搜不出來就是查無實據（洗清這樁案子）。
+    案子已經結了（抓到人了）就不用再說——那件事本身就會傳開。"""
+    from .player import deed
+
+    inqs = w.flags.get("_inquiries") or []
+    keep = []
+    for inq in inqs:
+        if inq["due"] > w.day:
+            keep.append(inq)
+            continue
+        case = case_of(w, inq["crime"])
+        if case and case["status"] == "pending_arrest":
+            keep.append(inq)        # 捕頭今天就要去抓人了，看完結果再說
+            continue
+        if case and case["status"] == "closed":
+            continue
+        if not w.free("zhao"):
+            if w.day - inq["due"] < 3:
+                keep.append(inq)    # 捕頭不在（被關、出門），回來再說
+            continue
+        acc = inq["accused"]
+        guilty = bool(case) and case.get("true_culprit") == acc
+        if guilty and w.free(acc):
+            pct = FIND_BASE + w.opinion("zhao", "player") // 2 - FIND_SHIFT * inq.get("shift", 0)
+            if w.roll(pct):
+                case["status"] = "pending_arrest"
+                sim.do_arrest(w, case["id"], acc)
+                if case.get("arrested") == acc:
+                    sim.beat(w, "notice", FOUND.format(a=w.name(acc)))
+                continue
+        did = w.add_fact("inquiry_dropped", {"guard": "zhao", "accused": acc, "accuser": "player", "victim": inq["victim"]},
+                         place="yamen", data={"crime": inq["crime"]}, secrecy="public", importance=2,
+                         causes=[inq["fid"]] if inq["fid"] in w.facts else [], log=False, known_by=["zhao"])
+        deed(w, did)
+        if case is not None:
+            case.setdefault("cleared", []).append(acc)
+        if acc in w.npcs and w.active(acc):
+            w.learn(acc, did, "zhao")
+        sim.beat(w, "notice", speech.pick(w, "zhao", DROPPED).format(a=w.name(acc)), did)
+    w.flags["_inquiries"] = keep
 
 
 # ---------------------------------------------------------------- 聽到玩家的指認之後
@@ -143,6 +220,10 @@ def react(w, who: str, fid: str) -> bool:
     if t == "denial":
         if who != r.get("who") and w.opinion(who, r.get("who")) >= -10:
             w.adjust_opinion(who, "player", -4 - (4 if w.opinion(who, r.get("who")) >= 30 else 0))
+        return True
+    if t == "inquiry_dropped":
+        if who == r.get("accused"):
+            w.stress(who, -6)          # 鬆了一口氣；被指認的那筆帳照樣記著（聽到指認時已經算過）
         return True
     if t == "wild_accusations":
         if who != "zhao":
@@ -226,9 +307,8 @@ NOD_UPHELD = ["{n}：「聽說那個賊，是你跟捕頭指出來的？眼睛�
 
 def remark(w, nid: str) -> str | None:
     """見面時提起你的指認：被你指認的人、被你冤枉的人、失主一定會說；其他聽說的人看性子。每件事只提一次。"""
-    p = w.player
     n = w.npcs[nid]
-    done = p.setdefault("remarked", {}).setdefault(nid, {})
+    done = w.text.setdefault("remarked", {}).setdefault(nid, {})
     name = w.name(nid)
 
     def mine_first(fid):    # 跟自己切身有關的（被指認、被冤枉、自己是失主）先說
@@ -249,7 +329,8 @@ def remark(w, nid: str) -> str | None:
             if r.get("accused") != nid:
                 continue
             guilty = did_it(w, nid, f["data"].get("crime"))
-            pool = FACE_GUILTY if guilty else FACE_INNOCENT
+            # 做了的人多半也喊冤：臉色不是探針，看不出誰真有做
+            pool = FACE_GUILTY if guilty and not speech.chance(w, nid, 60) else FACE_INNOCENT
             return speech.pick(w, nid, pool).format(n=name, v=w.name(r.get("victim")))
         if t == "false_accusation":
             if r.get("accused") == nid:

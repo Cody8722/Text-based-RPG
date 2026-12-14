@@ -186,9 +186,8 @@ def shown(w) -> list[dict]:
 
 def remark(w, nid: str) -> str | None:
     """見面時提起承諾：被你失約的人當面問你；聽說你失約的人，有時會說一句。每件事只提一次。"""
-    p = w.player
     n = w.npcs[nid]
-    done = p.setdefault("remarked", {}).setdefault(nid, {})
+    done = w.text.setdefault("remarked", {}).setdefault(nid, {})
     for fid in reversed(list(n["knows"])):
         f = w.facts.get(fid)
         if not f or f["type"] != "promise_broken" or f["roles"].get("promiser") != "player" or done.get(f"fact:{fid}"):
