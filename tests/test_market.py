@@ -159,6 +159,7 @@ class StallMarketTests(unittest.TestCase):
                 w.npcs[nid]["health"] = 60
         w.weather = "晴"
         at(w, "market", 1)
+        w.player["inventory"]["herbs"] = [[w.day, 9]]    # 賣藥草要先有藥草（rpg/herbs.py）
         dom = vocation.stall_trades(w)[0]
         before = w.player["money"]
         player_mod.perform(w, f"stall:{dom}")

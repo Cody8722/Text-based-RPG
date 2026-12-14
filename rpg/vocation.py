@@ -39,7 +39,7 @@ WORK_PER_DAY = 2      # 一天最多做幾趟活（每趟一個時辰）
 STALL = {
     "lore": ("在市集擺張桌子，替人代寫書信", "替人寫了幾封家書、念了兩張契紙", 3, 50),
     "medicine_trad": ("在市集擺攤替人看病", "替人號脈、看舌苔、開了方子", 4, 40),
-    "herbal": ("在市集擺攤賣些自己配的藥草", "把配好的藥草一小包一小包地賣出去", 3, 50),
+    "herbal": ("在市集擺攤賣些自己配的藥草", "把配好的藥草一小包一小包地賣出去", 4, 50),   # 自己上山採的鮮藥草：要本錢、會枯，一包賣得比代寫書信貴一點
     "medicine_modern": ("在市集擺攤替人看病", "替人看了傷口、問了病情", 4, 40),
     "trade": ("在市集替攤販吆喝、幫人估貨抽成", "替人看貨、喊價，抽了幾成佣錢", 3, 50),
     "engineering": ("在市集擺攤替人修補家什", "補了兩口鍋、修了一把斷了柄的鋤頭", 3, 50),
@@ -118,7 +118,16 @@ def work_actions(w) -> list[dict]:
         return [act_("tired", "今天的力氣已經用完了，明天再說", "here", hint="info")]
     if loc != "market":
         return []
-    return [act_(f"stall:{d}", STALL[d][0], "here") for d in stall_trades(w)]
+    from . import herbs
+
+    out = []
+    for d in stall_trades(w):
+        if d == "herbal" and not herbs.count(w):
+            # 賣的藥草要自己上山採：身上沒有就擺不了，說清楚為什麼
+            out.append(act_("stall_empty:herbal", "身上沒有藥草可賣，得先上山採些回來", "here", hint="info"))
+        else:
+            out.append(act_(f"stall:{d}", STALL[d][0], "here"))
+    return out
 
 
 def do_stall(w, domain: str):
@@ -140,9 +149,17 @@ def do_stall(w, domain: str):
     customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
     # 一個時辰就那麼點工夫：招呼得了的客人有限；具名的病人看得久，占掉兩個人的工夫
     customers = min(customers, STALL_SLOTS - (PATIENT_SLOTS if patient else 0))
+    sold_out = False
+    if domain == "herbal":
+        # 賣的是自己上山採的藥草：一位客人買走一把，帶來的賣完了，後來的客人只好空手走
+        from . import herbs
+
+        have = herbs.count(w)
+        sold_out = customers > have
+        customers = herbs.take(w, min(customers, have))
     each = price + (1 if odds["demand"] >= 1.5 else 0)     # 生意好的時候，價錢也硬氣些
     pay = customers * each
-    color = market.stall_color(w, domain, odds)
+    color = market.stall_color(w, domain, odds) + ("帶來的藥草賣光了，後來的客人只好空手走。" if sold_out else "")
     if pay:
         w.add_money("player", pay)
         sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done, pay=pay) + color)

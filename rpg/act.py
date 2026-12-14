@@ -503,9 +503,11 @@ def social_talk(w, nid: str, it: dict):
 # 玩家用自己的話說要幹活、吃飯、睡覺……：找出眼下選單裡對得上的那幾個動作給玩家挑。
 # 能不能做、做了會怎樣，全照那個動作原本的規則；這裡只負責「聽懂」。
 EVERYDAY = [
+    ("gather", ["採藥", "採草藥", "採些藥", "挖藥", "上山採", "採藥草", "摘藥"],
+     ("gather", "gather_no_tool", "gather_late"), "要上山採藥，得先到鎮口出鎮。"),
     ("work", ["搬", "扛", "幹活", "做工", "做活", "找活", "找事做", "幫工", "出力", "賺錢", "掙錢", "幫忙", "擺攤", "賣藝",
               "看車"],
-     ("work_dock", "stall:", "convoy", "gruel", "tired", "stall_closed"),
+     ("work_dock", "stall:", "convoy", "gruel", "tired", "stall_closed", "stall_empty:"),
      "這裡一時沒有要人出力的活。"),
     ("eat", ["吃飯", "吃點", "吃東西", "吃碗", "吃個", "填肚子", "填飽", "吃一頓", "討口飯", "領粥", "喝粥"],
      ("eat", "eat_credit:", "alms_gruel"), "這裡一時找不到吃的。"),

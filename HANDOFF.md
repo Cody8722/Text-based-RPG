@@ -99,6 +99,7 @@ rpg/
   care.py         救命：家人病危時更常出門張羅、買藥優先於喝酒閒聊與還債、大夫擲骰賒帳或減價、家裡先備一帖（全是擲骰，沒有保底）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
+  herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
@@ -191,7 +192,7 @@ docs/reviews/     舊 MVP 的審查文件
 | 傳聞往哪個方向走樣、經歷怎麼改變一個人 | `rpg/stance.py`（行為權重在 `behaviors.py` 讀 `stance.lean`） |
 | 每日規則（經濟、債、病、案件） | `rpg/sim.py` |
 | 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作）、`rpg/vocation.py`（靠本事做的事、營生） |
-| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）；改完跑 `python -m rpg.cli econ` |
+| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）、`rpg/herbs.py`（採集量、枯萎率、藥鋤價錢）；改完跑 `python -m rpg.cli econ`（藥草相關加 `--skills herbal`） |
 | 事實的文字、目擊描寫 | `rpg/content/text.py` |
 | NPC 口中的說法、故事歸併、清晨街談、提起你的事 | `rpg/speech.py` |
 | 前端 | `web/` |
@@ -269,7 +270,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、/chains、/world（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
-python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
+python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 
