@@ -25,6 +25,8 @@
 - R2 自稱與身分對得上（試玩抓到、寫得成規則的「讀起來怪」）：NPC 台詞裡用第三人稱叫自己的名字；
   人物的年紀、身體狀況跟他做的事對不上（孩子請人吃飯、討債、沒擲骰就打傷大人或借錢給人；臥床的人請人到家吃飯、讓人賒帳、
   說出「先欠著」「來家裡吃飯」這類做不到的話）。身分表見 `limits.py`。
+- L1 借還與足跡記得對（試玩抓到、寫得成規則的）：足跡（view.deeds）同一天出現兩條一模一樣的紀錄；
+  同一段對話裡借錢給某人、下一步就把錢討回來，跟這個人的交情層次或感覺到的態度反而比借之前好。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
@@ -57,10 +59,11 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "L1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上"}
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上",
+                "L1": "借還與足跡記得對"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -73,7 +76,7 @@ SAMPLES = 3                            # 每種違規留幾個樣本
 WORK_KINDS = {"cure", "stall", "work_dock", "work", "gruel", "convoy", "diagnose"}
 ROLLED_KINDS: set = set()          # 結果是擲骰決定、但沒記進 _roll_log 的（報告裡另外標出來；目前沒有）
 COLLAPSE_TEXT = "眼前一黑"              # player.check_collapse 的那一句：昏倒是世界決定的被迫長時段
-LOAN_KINDS = {"borrow", "collect"}     # 借來的、收回自己借出去的：不是賺的，也不算機運
+LOAN_KINDS = {"borrow", "collect", "ask_loan"}     # 借來的、收回自己借出去的：不是賺的，也不算機運
 DAILY_WORK_CAP = 60                    # 不是做活、也沒擲骰的進帳，一天超過這個數就報錯（做活單日最高見報告）
 RICH_CAP = 700                         # 老實做活單局上限（可玩標準第四節）
 SIGMA_K, SIGMA_MIN_EXCESS = 4, 100
@@ -186,6 +189,12 @@ def allowance(ticks, before: int) -> int:
 # ---------------------------------------------------------------- 玩法
 def choose_random(w, actions, rng, state):
     p = w.player
+    # 剛借錢給人：一半的機會當場就討回來（L1 要看「借了馬上收回」交情會不會反而變好）
+    lent = state.get("lent")
+    if lent and lent[1] == w.day and p.get("talking_to") == lent[0] and not w.pending and rng.random() < 0.5:
+        back = [a["id"] for a in actions if a["id"].startswith("collect:")]
+        if back:
+            return back[0], None
     if not w.pending and rng.random() < 0.03:
         return "do", rng.choice(FREE_TEXTS)
     if p.get("talking_to") and not w.pending and rng.random() < 0.05:
@@ -362,6 +371,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
+            # ---- L1
+            _check_ledger(run, w, v, aid, state)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -793,6 +804,43 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
             run.flag("R2", "孩子或臥床的人讓人賒帳", who=w.npcs[arg]["call"], day=w.day)
     if w.pending and w.pending.get("kind") == "invite" and limits.kinds(w, w.pending.get("host", "")):
         run.flag("R2", "孩子或臥床的人請人到家吃飯", who=w.npcs[w.pending["host"]]["call"], day=w.day)
+
+
+# ---------------------------------------------------------------- L1：借還與足跡
+def _rapport_of(w, nid: str) -> tuple:
+    """此刻算出來的交情層次與平常的態度（不看今天被問煩的臉色，也不用畫面上可能沒更新的印象）。"""
+    from . import bonds, mind, rapport
+
+    a = rapport.acquaint(w.player).get(nid) or {"talks": 0, "days": 0}
+    op = mind.shown_attitude(w, nid, mood=False)
+    return bonds.level_from(a["talks"], a["days"], op, len(a.get("shared", []))), op
+
+
+def _check_ledger(run: Run, w, v, aid: str, state: dict):
+    from . import view as V
+
+    kind, _, arg = aid.partition(":")
+    nid = w.player.get("talking_to")
+    lent, state["lent"] = state.get("lent"), None
+    if kind == "lend" and nid:
+        # 借之前的交情：這一步已經借出去了，所以用上一步結束時記下的
+        state["lent"] = (nid, w.day, state.get("rapport_before", {}).get(nid, _rapport_of(w, nid)))
+    elif kind == "collect" and lent:
+        # 同一段對話裡，借出去的下一步就討回來：交情（層次、感覺到的態度）不能比借之前好
+        ln = w.loans.get(arg)
+        if ln and ln["status"] == "repaid" and ln["borrower"] == lent[0] and lent[1] == w.day == ln.get("opened_day"):
+            before, after = lent[2], _rapport_of(w, ln["borrower"])
+            if after[0] > before[0] or after[1] > before[1]:
+                run.flag("L1", "借了馬上收回，交情反而變好", who=ln["borrower"], before=before, after=after,
+                         day=w.day)
+    # 下一步用：這一步結束時，正在說話的人的交情
+    state["rapport_before"] = {nid: _rapport_of(w, nid)} if nid else {}
+    seen = Counter((d["day"], d["text"]) for d in V.deeds(w))
+    flagged = state.setdefault("dup_deeds", set())
+    for (day, text), k in seen.items():
+        if k > 1 and (day, text) not in flagged:
+            flagged.add((day, text))
+            run.flag("L1", "足跡同一天有兩條一樣的紀錄", day=day, text=text)
 
 
 def _check_self_options(run: Run, w, actions):

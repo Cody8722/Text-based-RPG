@@ -61,6 +61,21 @@ class OneThiefTests(unittest.TestCase):
         self.assertNotIn("我幹的", text)
         self.assertNotIn("是我", text)
 
+    def test_thief_keeps_his_own_story_in_one_talk(self):
+        """下手的人在這段對話裡已經把錢推給阿月，後來轉述別人指認劉六，不改口（第二輪 playcheck R1 抓到的）。"""
+        w = self.w
+        w.learn("xiaohu", self.crime, "self", view={"actor": "xiaohu"})
+        w.learn("xiaohu", self.acc, "zhou")
+        other = w.add_fact("accusation", {"accuser": "wang", "accused": "liu6", "victim": "tie"}, place="dojo",
+                           data={"crime": self.crime, "speculation": True}, truth=False, log=False)
+        w.learn("xiaohu", other, "wang")
+        dialogue.start_talk(w, "xiaohu")
+        first = speech.story_text(w, [w.facts[self.acc]], speaker="xiaohu")
+        second = speech.story_text(w, [w.facts[other]], speaker="xiaohu")
+        self.assertIn("阿月", first)
+        self.assertNotRegex(second, r"鐵師傅丟的錢(?:八成)?是劉六拿的$")
+        self.assertIn("阿月", second)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -288,7 +288,11 @@ WHY = {
     "pend:shout": "你當場喊破", "pend:silent": "你裝作沒看見",
     "pend:give": "你出錢幫了忙", "pend:lend": "你借錢幫了忙", "pend:partial": "你把身上的錢都給了", "pend:refuse": "你沒幫這個忙", "pend:comfort": "你陪對方說了會兒話",
     "pend:accept": "你到對方家裡吃了頓飯", "pend:decline": "你婉謝了邀請",
+    "ask_loan": "你開口跟對方借錢", "repay_own": "你把欠的錢還了", "borrow": "你跟對方借了錢",
 }
+# 只會讓交情變冷的事：交情變好時不拿它們當原因
+COOLING_WHY = {WHY["collect"], WHY["pend:watch"], WHY["pend:silent"], WHY["pend:refuse"], WHY["pend:decline"],
+               WHY["ask_loan"]}
 
 
 def why_of(action_id: str) -> str | None:
