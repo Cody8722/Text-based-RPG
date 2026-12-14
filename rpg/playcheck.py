@@ -252,10 +252,12 @@ class Run:
             lst.append({"seed": self.seed, "bg": self.bg, "policy": self.policy, **sample})
 
 
-def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
+def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_holdout: bool = False) -> Run:
+    from . import holdout
     from .game import Game
     from .narrator import Narrator
 
+    holdout.refuse("playcheck", [seed], allow_holdout)
     run = Run(seed, bg, policy, days)
     rng = random.Random(f"playcheck:{policy}:{bg}:{seed}")
     state: dict = {}
@@ -895,12 +897,15 @@ def _walk_keys(obj, path=()):
 
 # ---------------------------------------------------------------- 彙總
 def check(seeds: int = 10, days: int = 30, policies=POLICIES, backgrounds=None, first_seed: int = 1,
-          progress=None) -> dict:
+          progress=None, allow_holdout: bool = False) -> dict:
+    from . import holdout
+
+    holdout.refuse("playcheck", range(first_seed, first_seed + seeds), allow_holdout)
     runs = []
     for bg in backgrounds or P.BACKGROUNDS:
         for policy in policies:
             for s in range(first_seed, first_seed + seeds):
-                runs.append(play_one(s, bg, policy, days))
+                runs.append(play_one(s, bg, policy, days, allow_holdout=allow_holdout))
                 if progress:
                     progress(runs[-1])
     return summarize(runs)
