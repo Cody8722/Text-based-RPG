@@ -8,7 +8,7 @@ LLM 完全不參與這一層。
 
 from __future__ import annotations
 
-from . import care, limits, mind, sim, stance, views
+from . import care, limits, mind, sim, speech, stance, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
 
@@ -198,7 +198,7 @@ def r_gossip(w, n):
             from .content import text as T
 
             names = T.seen_names(w, {"a": n["id"], "b": listener})   # 叫不出名字的人，旁白只說身分
-            sim.beat(w, "overheard", f"你聽見{names['a'][0]}壓低聲音對{names['b'][0]}說：「{T.fact_text(w, w.facts[shared], speaker=n['id'], listener=listener)}」", shared)
+            sim.beat(w, "overheard", speech.overheard(w, names['a'][0], names['b'][0], w.facts[shared], n["id"], listener), shared)
 
 
 # ---------------- 揣測：還沒破的竊案，大家聊著聊著就有了「嫌犯」 ----------------
