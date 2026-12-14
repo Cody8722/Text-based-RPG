@@ -29,6 +29,8 @@ def do(w, text: str, llm=None):
     if (dest := wants_to_go(w, t)) is not None:
         w.flags["_do_opts"] = []
         return go_toward(w, dest)
+    if (soc := social(w, (text or "").strip()[:200])) is not None:
+        return soc(w)
     if (cat := everyday_kind(t)) is not None:
         return offer_everyday(w, cat)
     if chore := tidy_up(t):
@@ -148,6 +150,8 @@ def route_existing(w, it, kind, ref):
     p = w.player
     verb = it["verb"]
     if verb == "talk" and kind == "person":
+        if it.get("social"):
+            return social_talk(w, ref, it)
         if p.get("talking_to") != ref:
             return dialogue.start_talk(w, ref)
         return dialogue.do_talk(w, "chat")
@@ -318,6 +322,176 @@ def go_toward(w, dest: str):
     if len(path) > 1:
         sim.beat(w, "system", f"{LOCATIONS[dest]['name']}還要再過去一段，你先往{LOCATIONS[path[0]]['name']}走。")
     player_mod.do_move(w, path[0])
+
+
+# ---------------------------------------------------------------- 跟人打聽、把事情告訴人、替人幫手
+# 「向繡娘打聽小虎」「把剛剛聽到的事告訴捕頭」「幫陳伯搬東西」：對上談話裡本來就有的選項（打聽某人、告訴對方一件事、
+# 問問有沒有活），照那個選項原本的規則做。這裡只負責聽懂「跟誰」「問誰的事」；對象只做精確比對（玩家認得的叫法）。
+# 對象一律是眼前的人：被打聽的人不在這裡不要緊，問的是眼前這位。
+ASK_ABOUT_WORDS = ["打聽", "探聽", "打探", "問起", "問問", "請教", "問"]
+TELL_WORDS = ["告訴", "轉告", "稟報", "通報", "報官", "說給", "講給", "說", "講"]
+TELL_WHAT = ["聽到", "聽來", "聽說", "看到", "看見", "見到", "撞見", "那件事", "這件事", "那些事", "消息", "風聲", "的事"]
+LEADS = ["向", "跟", "對", "找", "和", "同", "請教", "問問", "問", "告訴", "轉告", "稟報", "幫", "替", "給"]
+ABOUT_LEADS = ["打聽", "探聽", "打探", "問起", "關於", "有沒有見過", "見過", "知不知道"]
+HELP_WORK = ["搬", "扛", "幹活", "打雜", "做工", "做活", "看攤", "出力", "幫忙", "幫手", "搭把手", "做事", "打下手"]
+TELL_KINDS = ("tell",)
+ACCUSE_WORDS = ["偷", "賊", "扒", "摸走"]
+
+
+def _person_words(w, nid: str, here: bool, heard: set) -> list[tuple[list[str], str]]:
+    """玩家叫得出這個人的說法，以及認得的程度：seen（眼前、認得出來）/ name（只聽過名字，對不上眼前哪一位）/
+    away（認得、不在眼前）。"""
+    n = w.npcs[nid]
+    met = nid in w.player["met"]
+    names = [x for x in [*n.get("aliases", []), n.get("call"), n.get("name")] if x and len(x) >= 2]
+    if here:
+        out = [((names if met else []) + intent_mod.seen_words(n), "seen")]
+        if not met and nid in heard:
+            out.append((names, "name"))
+        return out
+    return [(names, "away")] if met or nid in heard else []
+
+
+def mentions(w, text: str) -> list[dict]:
+    """句子裡提到的人（玩家認得的叫法，取最長的說法，不重疊）。"""
+    here = set(w.present_npcs(w.player["location"]))
+    if w.player["location"] == "yamen":
+        here |= {i for i, n in w.npcs.items() if n["status"] == "jailed"}
+    from .content import text as T
+
+    heard = T.heard_names(w)
+    hits = []
+    for nid in sorted(w.npcs):
+        for words, how in _person_words(w, nid, nid in here, heard):
+            for x in words:
+                i = text.find(x)
+                while i >= 0:
+                    hits.append({"nid": nid, "at": i, "end": i + len(x), "how": how, "word": x})
+                    i = text.find(x, i + 1)
+    hits.sort(key=lambda h: (h["at"], -(h["end"] - h["at"])))
+    out, upto = [], -1
+    for h in hits:
+        if h["at"] >= upto:
+            out.append(h)
+            upto = h["end"]
+    return out
+
+
+def _after(text: str, h: dict, words) -> bool:
+    return any(text[:h["at"]].endswith(x) for x in words)
+
+
+def social(w, text: str):
+    """看看這句話是不是「跟某人打聽／告訴某人／替某人幫手」。是的話回傳要做的事（一個函式），不是就回傳 None。"""
+    t = text
+    ask = any(x in t for x in ASK_ABOUT_WORDS)
+    tell = any(x in t for x in TELL_WORDS[:6]) or (any(x in t for x in TELL_WORDS) and any(x in t for x in TELL_WHAT)
+                                                    and "說說" not in t)   # 「說說最近的事」是閒聊
+    work = any(x in t for x in HELP_WORK) and any(x in t for x in ("幫", "替", "給", "搭"))
+    if not (ask or tell or work):
+        return None
+    if intent_mod.verb_hits(intent_mod.normalize(t)) & {"strike", "treat", "apply", "give", "take"}:
+        return None      # 句子裡有明確的「對人做什麼」：交給意圖解析
+    ms = mentions(w, t)
+    to = next((h for h in ms if _after(t, h, LEADS) and not _after(t, h, ABOUT_LEADS)), None)
+    about = next((h for h in ms if h is not to and (to is None or h["nid"] != to["nid"])
+                  and (_after(t, h, ABOUT_LEADS) or ask)), None)
+    if to is None and about is not None and not ask:
+        to, about = about, None
+    if to is None:
+        to = next((h for h in ms if h is not about and h["how"] == "seen"), None)
+    if to is not None and to["how"] == "away":
+        def gone(w):      # 對象認得但不在眼前：老實說不在（不說他在哪裡）
+            w.flags["_do_opts"] = []
+            sim.beat(w, "system", f"{to['word']}不在這裡。")
+        return gone
+    kind = "work" if work and not ask else "tell" if tell and not ask else "ask"
+    if kind == "work" and to is None:
+        return None      # 沒說替誰幹活：照「找活幹」對上選單上的活（碼頭扛貨、擺攤……）
+    if kind == "ask" and about is None and to is None and not w.player.get("talking_to") and \
+            not any(x in t for x in ("打聽", "探聽", "打探")):
+        return None      # 光說「問」又沒有對象：可能是別的意思（問診、問路），交給意圖解析
+    about_id = about["nid"] if about else None
+    if about_id == "player":
+        about_id = None
+
+    def run(w):
+        p = w.player
+        w.flags["_do_opts"] = []
+        it = {"verb": "talk", "social": kind, "about": about_id, "text": t, "modality": None, "means": None,
+              "purpose": None, "hypothesis": None}
+        if to is not None and to["how"] == "seen":
+            return resolve(w, {**it, "target": f"p:{to['nid']}"})
+        # 沒說跟誰，或說了一個還對不上臉的名字：問的是眼前的人——正在說話的、剛關注的、或這裡唯一的那一位
+        here = [c for c in intent_mod.candidates(w)["targets"] if c["kind"] == "person"]
+        if to is None:
+            focus = p.get("talking_to") or p.get("focus_person")
+            pick = next((c for c in here if c["id"] == f"p:{focus}"), None) or (here[0] if len(here) == 1 else None)
+            if pick:
+                return resolve(w, {**it, "target": pick["id"]})
+        if not here:
+            sim.beat(w, "system", "這裡沒有人可以說話。")
+            return
+        lead = f"你還認不出哪一位是{to['word']}。" if to is not None else ""
+        verb = {"ask": "打聽", "tell": "說這件事", "work": "幫手"}[kind]
+        tail = f"{_about_label(w, about_id)}的事" if kind == "ask" and about_id else ""
+        w.flags["_do_opts"] = [{**it, "target": c["id"],
+                                "label": f"{'向' if kind == 'ask' else '跟' if kind == 'tell' else '替'}{c['label']}"
+                                         f"{verb if kind != 'ask' else '打聽' + tail}"} for c in here[:4]]
+        sim.beat(w, "system", lead + "你想找哪一位？")
+    return run
+
+
+def _about_label(w, ref):
+    from .content import text as T
+
+    return T.known_label(w, ref) if ref else ""
+
+
+def social_talk(w, nid: str, it: dict):
+    """對上談話裡本來就有的選項：先開口（還沒在跟對方說話的話），再照那個選項做；能不能做全照原本的規則。"""
+    from . import dialogue, vocation
+
+    p = w.player
+    if p.get("talking_to") != nid:
+        dialogue.start_talk(w, nid)
+        if p.get("talking_to") != nid:
+            return
+    name = w.name(nid)
+    kind = it["social"]
+    acts = dialogue.talk_actions(w, nid)
+    if kind == "ask":
+        ref = it.get("about")
+        if ref and ref != nid:
+            return dialogue.do_talk(w, f"ask_about:{ref}")
+        return dialogue.do_talk(w, "ask_news")
+    if kind == "work":
+        if any(a["id"] == "work" for a in acts):
+            return dialogue.do_talk(w, "work")
+        if not vocation.can_work(w):
+            why = "今天的力氣已經用完了，明天再說。"
+        elif nid != w.properties["tavern"]["owner"] and nid not in ("chenbo", "sun"):
+            why = f"{name}那兒沒有要人搭手的活。"
+        elif w.period not in (1, 2, 3):
+            why = f"這個時辰{name}那兒沒什麼活要人幫。"
+        else:
+            why = f"你跟{name}還不算熟，人家不好意思使喚你。"
+        sim.beat(w, "system", why)
+        return
+    # 告訴對方一件事：列出能跟這個人說的事讓玩家挑（說的是玩家自己記得的版本）
+    groups = ("tell", "accuse") if nid == "zhao" and any(x in it["text"] for x in ACCUSE_WORDS) else ("tell",)
+    opts = [a for a in acts if a["group"] in groups and a.get("hint") != "info"]
+    ref = it.get("about")
+    if ref:
+        from .content import text as T
+
+        label = T.known_label(w, ref)
+        opts = [a for a in opts if label in a["label"]] or opts
+    if not opts:
+        sim.beat(w, "system", f"你想了想，一時沒有什麼新消息可以跟{name}說。")
+        return
+    w.flags["_do_opts"] = [{"action": a["id"], "label": a["label"]} for a in opts[:4]]
+    sim.beat(w, "system", "你想說的是哪一件？")
 
 
 # ---------------------------------------------------------------- 選單上本來就有的事

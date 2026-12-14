@@ -342,6 +342,12 @@ def wear_out(w, nid, opinion_cost: int = 0):
     w.player["talking_to"] = None
 
 
+# 結束談話：天天都要跟人道別，同一句輪著用（措辭用文字專用亂數，不動世界）
+BYE = ["你跟{n}道了別。", "你跟{n}點點頭，告辭了。", "你跟{n}說了聲改天再聊，轉身走開。",
+       "你向{n}拱了拱手，就此別過。", "說完這些，你跟{n}告了辭。", "你朝{n}擺擺手，先走一步。",
+       "話說到這裡，你跟{n}揮了揮手。", "你跟{n}說還有事要辦，先告退了。"]
+
+
 def do_talk(w, action_id, text=None):
     nid = w.player["talking_to"]
     kind, _, arg = action_id.partition(":")
@@ -352,7 +358,7 @@ def do_talk(w, action_id, text=None):
     p = w.player
     if kind == "end_talk":
         p["talking_to"] = None
-        sim.beat(w, "action", f"你跟{w.name(nid)}道了別。")
+        sim.beat(w, "action", speech.pick(w, "_bye", BYE).format(n=w.name(nid)))
         return
     handler = HANDLERS.get(kind)
     if handler:
@@ -965,7 +971,9 @@ def h_alms(w, nid, _):
     fid = w.pick_weighted(opts)
     if fid:
         shared = behaviors.tell(w, nid, "player", fid)
-        say(w, nid, f"{w.name(nid)}側著頭，壓低聲音：「{speech.spoken(w, w.facts[shared], speaker=nid, owner=nid)}。」")
+        f = w.facts[shared]
+        how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
+        say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
     else:
         say(w, nid, f"{w.name(nid)}想了半天：「最近……倒是安靜得很。」")
 

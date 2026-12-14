@@ -32,6 +32,12 @@
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」。
+- R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
+  壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
+  被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
+
+提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
+「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
 
 這是統計式的掃描：人名、錢、身體的字眼都是詞表比對，會有少量誤報。每條違規都附樣本，方便人看。
 """
@@ -51,10 +57,10 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上"}
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
@@ -89,6 +95,11 @@ FREE_TEXTS = ("偷聽旁邊的人在說什麼", "幫他搬東西", "仔細看看
 SELF_TARGET_TEXT = ("對你自己", "替你自己", "打你自己", "跟你自己", "給你自己", "你自己痛得", "你自己整個人", "你自己長長")
 SAY_TEXTS = ("最近鎮上有什麼新鮮事？", "你認識這裡的人嗎？", "我是外地來的。")
 SOCIAL_GROUPS = ("talk", "ask")
+# 提醒（不擋版）：同一句敘事在一局裡出現太多次（試玩：客棧床板那句 61 天出現 48 次）。
+# 只數旁白（action 片段），數字換成 N 再比；必經的句子（走到哪裡）不算。
+REPEAT_PER_DAY = 0.5                   # 一局裡同一句超過「天數 × 這個數」次就提醒（30 天＝15 次、60 天＝30 次）
+REPEAT_KINDS = {"action"}
+REPEAT_SKIP = ("你來到", "你走到", "你回到")
 
 
 # ---------------------------------------------------------------- 小工具
@@ -218,6 +229,7 @@ class Run:
         self.daily_odd: dict[int, Counter] = defaultdict(Counter)                     # A6：每天不是做活、沒擲骰的進帳
         self.daily_work: Counter = Counter()
         self.unclassified: Counter = Counter()
+        self.lines: Counter = Counter()                         # 提醒：每句旁白出現幾次
         self.steps = 0
         self.crashed = False
         self.money = 0
@@ -346,6 +358,9 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
             _check_wording(run, w, v, beats, aid)
+            _count_lines(run, beats)
+            # ---- R3
+            _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
@@ -394,6 +409,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
     for day, srcs in sorted(run.daily_odd.items()):
         if sum(srcs.values()) > DAILY_WORK_CAP:
             run.flag("A6", "不是做活也沒擲骰的進帳一天超過上限", day=day, amount=sum(srcs.values()), sources=dict(srcs))
+    _check_repeats(run)
     if policy == "honest":
         for need in ("吃飯", "睡覺", "做活賺錢", "交談", "聽到傳聞"):
             if not run.loop[need]:
@@ -401,9 +417,33 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
     return run
 
 
-# ---------------------------------------------------------------- R1：閒話與轉告讀得通
 import re  # noqa: E402
 
+# ---------------------------------------------------------------- 提醒：重複的敘事
+SENTENCE = re.compile(r"[^。！？]+[。！？]?")
+DIGITS = re.compile(r"\d+")
+
+
+def _count_lines(run: Run, beats):
+    for b in beats:
+        if b.get("kind") not in REPEAT_KINDS:
+            continue
+        for sent in SENTENCE.findall(b.get("text") or ""):
+            sent = sent.strip()
+            if len(sent) >= 6 and not sent.startswith(REPEAT_SKIP):
+                run.lines[DIGITS.sub("N", sent)] += 1
+
+
+def _check_repeats(run: Run):
+    """同一句旁白一局裡出現超過「天數 × REPEAT_PER_DAY」次：只列在「注意」，不算未通過。"""
+    limit = max(5, int(run.days * REPEAT_PER_DAY))
+    for line, n in run.lines.most_common():
+        if n <= limit:
+            break
+        run.flag("note", "同一句敘事一局裡出現太多次", line=line[:60], count=n, limit=limit)
+
+
+# ---------------------------------------------------------------- R1：閒話與轉告讀得通
 SORRY_TAILS = ("你自己小心點", "能躲就躲", "沒傷著哪吧", "錢袋可得看緊點")
 # 玩家自己做的事，被當成消息講回給玩家（「你仔細察看了我」「我昨天請你到家裡吃了頓飯」）
 OWN_DEED = re.compile(r"(?:^|[，。；—「])(?:我聽說了，|滿街都在說，|我親眼看見的，|那天我可就在旁邊——)?"
@@ -518,6 +558,42 @@ def _check_wording(run: Run, w, v, beats, aid: str):
             refs = {r for x in story for r in x["roles"].values()}
             if all(r == "player" or r in p["met"] or r in heard for r in refs):
                 run.flag("R1", "見聞錄寫「某人」，但人玩家都認得", text=str(e.get("text"))[:160], day=w.day)
+
+
+# ---------------------------------------------------------------- R3：閒話的口氣對得上
+# 說話的人自己就是消息的主角（生病、進鎮、送藥、輸錢）：句子以「我」起頭講自己的事
+OWN_NEWS = re.compile(r"(?:^|[，。！？——])我(?:今天|昨天|前天|前幾天|前陣子)?(?:能下床|病倒|的身子|這身子|的病|這病|在賭坊|"
+                      r"給[^，。」]{1,6}送了|拿了\d+文給|剛到|才到|這趟|進鎮|起就躺|是[^，。」]{0,4}才進鎮)")
+OWN_NEWS_BROKEN = re.compile(r"行商我|生面孔[：，]叫?我[，。]|生面孔：我")
+GOSSIP_INTRO = ("你聽說了沒？", "那件事又有後續了", "後來又鬧大了", "後來又有了下文")
+GOSSIP_TAILS = ("但願能熬過去", "這話出了我的嘴", "你可別說是我說的", "人啊，說倒就倒", "現在街上都在講", "滿鎮子都傳遍了",
+                "真假我可不敢保證", "這事誰不知道")
+MARKER = re.compile(r"（[^（）」]{1,8}）")
+EYE_ASK = re.compile(r"(?:我親眼看見的|當時我就在旁邊|那天我可就在旁邊|看得清清楚楚)[^。」]*？")
+HEARSAY_VICTIM = re.compile(r"(?:滿街都在說|我聽說了|都跟我講了|聽[^，。「」]{1,6}說)，[^。」]*?"
+                            r"(?:揍了我|打了我|打傷了我|對我動了手|跟我動了手|把我打|偷走了我|順走了我)")
+
+
+def _check_gossip_voice(run: Run, w, beats, aid: str):
+    """R3：自己的事當閒話講、內部標記漏到對白、親眼看見卻用問句、被害人從閒話裡得知自己的遭遇。"""
+    for b in beats:
+        t = b["text"]
+        if "「" not in t:
+            continue
+        frame, quote = t.split("「", 1)
+        sample = dict(text=t[:160], action=aid, day=w.day)
+        own = OWN_NEWS.search(quote)
+        if OWN_NEWS_BROKEN.search(quote):
+            run.flag("R3", "自己的消息當閒話講", **sample)
+        elif own and ("壓低聲音" in frame or any(x in quote[:own.start() + 1] for x in GOSSIP_INTRO) or
+                      any(x in quote[own.end():] for x in GOSSIP_TAILS)):
+            run.flag("R3", "自己的消息當閒話講", **sample)
+        if MARKER.search(quote):
+            run.flag("R3", "對白裡有括號標記", **sample)
+        if EYE_ASK.search(quote):
+            run.flag("R3", "說親眼看見卻用問句", **sample)
+        if HEARSAY_VICTIM.search(quote):
+            run.flag("R3", "被害人從閒話得知自己的遭遇", **sample)
 
 
 # 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
