@@ -525,8 +525,15 @@ def demeanor(w, n: dict) -> str:
         cues.append("神色焦躁，坐立不安")
     elif n["stress"] >= 60:
         cues.append("看起來心事重重")
-    elif n["stress"] <= 15 and not cues:
-        cues.append("神情輕鬆")
+    if not cues:
+        # 長期的壓力不高，但剛吃過虧（輸錢、被抓、挨打、病倒……）：臉上藏不住，不會是「神情輕鬆」
+        from .. import mood
+
+        blow = mood.recent_blow(w, n["id"])
+        if blow:
+            cues.append(mood.FACE[blow])
+        elif n["stress"] <= 15:
+            cues.append("神情輕鬆")
     if not n.get("employed", True):
         cues.append("看起來無所事事")
     return "，".join(cues[:2]) if cues else "看不出什麼異樣"

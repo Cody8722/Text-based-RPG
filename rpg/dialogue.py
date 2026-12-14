@@ -481,6 +481,11 @@ def state_line(w, nid) -> str | None:
         return speech.pick(w, nid, ["「沒事，摔了一跤。」說話時扯到傷口，眉頭一皺。", "「這點傷，死不了。」"])
     if n["stress"] >= 75:
         return speech.pick(w, nid, ["「最近煩心事多，你別見怪。」", "「唉……」一聲長嘆，好像有話卡在喉嚨裡。"])
+    from . import mood
+
+    blow = mood.recent_blow(w, nid)     # 剛吃過虧的人，不會說「還過得去」
+    if blow:
+        return speech.pick(w, nid, mood.SAY[blow])
     return None
 
 
@@ -698,7 +703,12 @@ def h_ask_self(w, nid, _):
             rebuff(w, nid)
             return
         else:
-            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))}")
+            from . import mood
+
+            blow = mood.recent_blow(w, nid)
+            # 不想跟你說心裡話，但身上的傷、病是藏不住的：不會嘴硬說「還過得去」
+            pool = mood.GUARDED.get(blow) or (T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))
+            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, pool)}")
         if n["stress"] >= 60:
             sim.beat(w, "action", f"可是{w.name(nid)}眼神閃了一下，看得出心裡壓著事。")
         elif n["stress"] >= 30 or n.get("need_fact"):
