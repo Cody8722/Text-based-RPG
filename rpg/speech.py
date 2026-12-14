@@ -156,6 +156,12 @@ def _story_key(f: dict) -> str:
         return f"debt:{r.get('debtor')}"
     if t == "fight":
         return "fight:" + ":".join(sorted([str(r.get("attacker")), str(r.get("victim"))]))
+    if t == "quarrel":         # 吵架跟同一對人的打架是同一個故事（吵著吵著就動手）
+        return "fight:" + ":".join(sorted([str(r.get("a")), str(r.get("b"))]))
+    if t == "thief_stopped":
+        return f"crime:{r.get('attacker')}"
+    if t == "collapse":
+        return f"health:{r.get('who')}"
     if t == "revenge_vow":
         return "fight:" + ":".join(sorted([str(r.get("who")), str(r.get("target"))]))
     if t in ("ill", "worse", "recovered", "death", "grieving"):
@@ -267,6 +273,8 @@ SPOKEN = {
     "invited": ["{host}{when}請{guest}到家裡吃了頓飯"],
     "vouch": ["{guard}{when}要帶走{for}，是{voucher}出面作的保", "{when}{voucher}替{for}作了保，{guard}才沒把人帶走"],
 }
+CAUGHT_RUN = ["{when}{thief}在{place}摸了{victim}的錢袋想跑，被{catcher}攔了下來",
+              "{thief}{when}扒了{victim}的錢袋，沒跑出幾步就被{catcher}揪住了"]
 ARRIVAL_NAMELESS = "{when}鎮上來了個生面孔，看樣子是{role}"   # 玩家叫不出名字的生面孔
 
 # 說話的人自己就是這件事的主角：換成自己講自己的說法（「行商我進鎮了」「鎮上來了個生面孔，叫我」讀不通）
@@ -298,6 +306,8 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
     n = namer(w, speaker, listener)
     pool = SELF_SPOKEN[f["type"]] if self_told(f, speaker) else SPOKEN.get(f["type"])
+    if f["type"] == "caught_stealing" and f["roles"].get("catcher"):
+        pool = CAUGHT_RUN       # 扒手拔腿就跑、被旁人攔下（street.py）：抓到人的不是失主
     if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
@@ -544,7 +554,7 @@ STANCE = {
 
 
 # 親眼看到才值得說「我就在旁邊」的事
-EYE_TYPES = {"theft", "caught_stealing", "fight", "debt_warning", "debt_threat", "debt_beating", "property_seized",
+EYE_TYPES = {"theft", "caught_stealing", "fight", "quarrel", "collapse", "thief_stopped", "debt_warning", "debt_threat", "debt_beating", "property_seized",
              "arrest", "bribe", "rescue", "persuade", "gamble_loss", "gamble_win", "fire", "dog_bite", "death",
              "help_money", "act", "release", "evicted"}
 
@@ -718,7 +728,7 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
 
 
 # ---------------------------------------------------------------- NPC 提起你做過的事
-GOOD_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine"}
+GOOD_TYPES = {"rescue", "persuade", "thief_stopped", "collapse", "debt_paid_by", "help_money", "medicine"}
 MINOR_TYPES = {"player_work", "loan", "trained", "loan_repaid", "debt_warning", "need", "accusation", "clue",
                # 以下由各自的模組在見面時提起（accuse.remark、promises.remark、prying.remark）
                "case_solved", "accusation_upheld", "false_accusation", "wild_accusations", "denial", "prying", "inquiry_dropped",

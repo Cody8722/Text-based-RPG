@@ -83,7 +83,7 @@ def unlock_lines(w, nid: str, lv: int) -> list[str] | None:
 # 每個人每天最多算一次，見 SHARED_KINDS／SHARED_PEND）
 SHARED_NEED = {4: 2, 5: 4}
 SHARED_KINDS = {"give", "lend", "give_med", "work", "pay_for", "bail", "bribe_release", "train", "diagnose", "cure"}
-SHARED_PEND = {"pend:stop", "pend:pay", "pend:talk", "pend:shout", "pend:give", "pend:lend", "pend:partial",
+SHARED_PEND = {"pend:stop", "pend:pay", "pend:talk", "pend:shout", "pend:catch", "pend:help", "pend:give", "pend:lend", "pend:partial",
                "pend:comfort", "pend:accept"}
 
 
@@ -173,7 +173,7 @@ def will_extend_credit(w, nid: str, amount: int) -> bool:
 # ---------------------------------------------------------------- 融入
 STAGES = [("outsider", "外地人"), ("lodger", "落腳的外地人"), ("familiar", "熟面孔"), ("local", "鎮上人")]
 STAGE_BONUS = [0, 0, 1, 2]
-HELP_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine", "loan"}
+HELP_TYPES = {"rescue", "persuade", "thief_stopped", "collapse", "debt_paid_by", "help_money", "medicine", "loan"}
 # 各階的門檻：(至少住了幾天, 至少幾個熟人, 至少幾個朋友, 分數至少多少)
 STAGE_GATES = [(0, 0, 0, 0), (2, 0, 0, 3), (5, 3, 0, 18), (10, 5, 3, 38)]
 LOCAL_HELPS = 1   # 成為「鎮上人」之前，至少要真的幫過一個人
@@ -206,7 +206,7 @@ def standing_inputs(w) -> dict:
     deeds = [w.facts[f] for f in p["deeds"] if f in w.facts]
     helps = sum(1 for f in deeds if f["type"] in HELP_TYPES and (f["roles"].get("giver") == "player" or f["roles"].get("helper") == "player"
                                                                     or f["roles"].get("payer") == "player" or f["roles"].get("lender") == "player"))
-    caught = sum(1 for f in deeds if f["type"] == "caught_stealing")
+    caught = sum(1 for f in deeds if f["type"] == "caught_stealing" and f["roles"].get("thief") == "player")   # 喊破別人偷東西不算
     caught += sum(1 for f in w.facts_known("player") if f["type"] == "arrest" and f["roles"].get("suspect") == "player")
     overdue = sum(1 for ln in w.open_loans(borrower="player") if ln["due_day"] < w.day)
     levels = [level(w, nid) for nid in p["met"] if nid in w.npcs and w.npcs[nid]["status"] in ("normal", "jailed")]
@@ -288,6 +288,7 @@ WHY = {
     "pend:shout": "你當場喊破", "pend:silent": "你裝作沒看見",
     "pend:give": "你出錢幫了忙", "pend:lend": "你借錢幫了忙", "pend:partial": "你把身上的錢都給了", "pend:refuse": "你沒幫這個忙", "pend:comfort": "你陪對方說了會兒話",
     "pend:accept": "你到對方家裡吃了頓飯", "pend:decline": "你婉謝了邀請",
+    "pend:catch": "你出手攔賊", "pend:help": "你上前扶了一把", "pend:back_a": "你在爭吵裡幫了腔", "pend:back_b": "你在爭吵裡幫了腔",
     "ask_loan": "你開口跟對方借錢", "repay_own": "你把欠的錢還了", "borrow": "你跟對方借了錢",
 }
 # 只會讓交情變冷的事：交情變好時不拿它們當原因

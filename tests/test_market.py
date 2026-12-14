@@ -445,7 +445,7 @@ class ShockTests(unittest.TestCase):
         w0 = opening()
         w = self.force("levy")
         self.assertGreater(market.meal_price(w), player_mod.DAILY_COST)
-        richest = max(w.npcs, key=lambda n: w0.npcs[n]["money"])
+        richest = max(w0.npcs, key=lambda n: w0.npcs[n]["money"])     # 只比開局就在的人（之後可能來了新面孔）
         self.assertLess(w.npcs[richest]["money"], w0.npcs[richest]["money"] + 400)
         self.assertGreater(market.demand(w, "lore")[0], market.demand(w0, "lore")[0])
 

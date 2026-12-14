@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, market, rapport, reactions, scene, sim, speech, views, vocation
+from . import act, behaviors, bonds, dialogue, market, rapport, reactions, scene, sim, speech, street, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -333,6 +333,19 @@ def pending_actions(w: World) -> list[dict]:
     elif pd["kind"] == "theft_seen":
         out.append(act_("pend:shout", "大喊一聲，當場揭穿", "pending"))
         out.append(act_("pend:silent", "裝作沒看見", "pending"))
+    elif pd["kind"] == "quarrel":
+        back_a, back_b = scene.quarrel_labels(w, pd)
+        out.append(act_("pend:talk", "上前勸開", "pending"))
+        out.append(act_("pend:back_a", back_a, "pending"))
+        out.append(act_("pend:back_b", back_b, "pending"))
+        out.append(act_("pend:watch", "在一旁看著", "pending"))
+    elif pd["kind"] == "thief_run":
+        out.append(act_("pend:catch", scene.catch_label(w, pd), "pending"))
+        out.append(act_("pend:shout", "跟著大喊，招呼旁人一起攔", "pending"))
+        out.append(act_("pend:watch", "讓到一旁", "pending"))
+    elif pd["kind"] == "collapse":
+        out.append(act_("pend:help", scene.help_label(w, pd), "pending"))
+        out.append(act_("pend:watch", "看看旁人怎麼辦", "pending"))
     elif pd["kind"] == "player_threat":
         ln = w.loans.get(pd["loan"])
         if ln and p["money"] >= ln["due_amount"]:
@@ -1036,6 +1049,12 @@ def resolve_pending(w: World, choice: str):
         resolve_theft_seen(w, pd, choice)
     elif pd["kind"] == "player_threat":
         resolve_player_threat(w, pd, choice)
+    elif pd["kind"] == "quarrel":
+        resolve_quarrel(w, pd, choice)
+    elif pd["kind"] == "thief_run":
+        resolve_thief_run(w, pd, choice)
+    elif pd["kind"] == "collapse":
+        resolve_collapse(w, pd, choice)
     else:
         bonds.resolve(w, pd, choice)
 
@@ -1127,6 +1146,80 @@ def resolve_theft_seen(w: World, pd: dict, choice: str):
         sim.beat(w, "action", f"「站住！」你一聲大喝，{T.seen_name(w, thief)}渾身一僵，錢撒了一地。所有人都轉過頭來。", cid)
     else:
         sim.beat(w, "action", f"你移開了視線，假裝什麼都沒看見。這件事，現在只有你和{T.seen_name(w, thief)}知道。")
+
+
+def resolve_quarrel(w: World, pd: dict, choice: str):
+    """當街吵架：勸開、幫其中一邊說話，或在一旁看著（照規則自己了結，可能動起手來）。"""
+    a, b, loc, cause = pd["attacker"], pd["victim"], pd["place"], pd.get("cause")
+    (_, a2), (_, b2) = scene._pair(w, a, b)     # 兩個不認識的人身分一樣時，分得出是哪一個
+    nm = {a: a2, b: b2}
+    if choice == "talk":
+        chance = 25 + (w.opinion(a, "player") + w.opinion(b, "player")) / 4 + w.npcs[a]["traits"]["kind"] * 2 + \
+            (10 if w.player["background"] == "scholar" else 0)
+        if w.roll(chance):
+            fid = w.add_fact("persuade", {"helper": "player", "target": b, "attacker": a}, place=loc, importance=3,
+                             known_by=[a, b], witnesses=sim.witnesses_at(w, loc, exclude=(a, b, "player")))
+            deed(w, fid)
+            street.settle_quarrel(w, a, b, loc, cause, mediator="player")
+            sim.beat(w, "action", f"你擠到兩人中間，一手按住一邊，好說歹說。{a2}哼了一聲，"
+                                  f"{b2}也別過臉去，兩個人總算各自散了。", fid)
+            return
+        w.adjust_opinion(a, "player", -3)
+        sim.beat(w, "action", "你上前想勸，兩個人誰也不理你，嗓門反倒更大了。")
+        street.settle_quarrel(w, a, b, loc, cause)
+    elif choice in ("back_a", "back_b"):
+        backed, other = (a, b) if choice == "back_a" else (b, a)
+        w.adjust_opinion(backed, "player", 12)
+        w.adjust_opinion(other, "player", -18)
+        w.stress(other, 8)
+        fid = street.settle_quarrel(w, a, b, loc, cause, backer="player", backed=backed)
+        deed(w, fid)
+        sim.beat(w, "action", f"你站到{nm[backed]}那一邊，幫著說了幾句。{nm[other]}"
+                              f"狠狠瞪了你一眼，甩手走了。", fid)
+    else:
+        street.settle_quarrel(w, a, b, loc, cause)
+
+
+def resolve_thief_run(w: World, pd: dict, choice: str):
+    """扒手被喊破、揣著錢就跑：伸手攔、招呼旁人一起攔，或讓到一旁。錢是失主的，攔下就還回去。"""
+    t, v, loc, got = pd["thief"], pd["victim"], pd["place"], pd.get("amount", 0)
+    if choice == "catch":
+        mine = behaviors.strength(w, "player") + w.rng.uniform(0, 6)
+        theirs = behaviors.strength(w, t) + w.rng.uniform(0, 6) + street.RUN_HEAD_START
+        if mine >= theirs:
+            cid = street.caught(w, t, v, loc, got, "player")
+            w.learn("player", cid, "witness")
+            fid = w.add_fact("thief_stopped", {"helper": "player", "target": v, "attacker": t}, place=loc,
+                             data={"amount": got}, importance=4, causes=[cid], known_by=[t, v],
+                             witnesses=sim.witnesses_at(w, loc, exclude=(t, v, "player")))
+            deed(w, fid)
+            w.adjust_opinion(t, "player", -40)
+            sim.beat(w, "action", f"你一步跨出去，正好擋在{scene.again(w, t)}跟前。對方一頭撞上來，被你反手扭住胳膊，"
+                                  f"錢袋掉在地上。{scene.again(w, v)}撲過來撿起錢袋，連聲道謝。", fid)
+            return
+        took = w.rng.randint(0, 8)
+        w.hurt("player", took)
+        sore = "肩膀撞得生疼。" if took >= 5 else ""
+        sim.beat(w, "action", f"你伸手去抓，{scene.again(w, t)}一矮身從你胳膊底下鑽了過去。{sore}")
+        street.chase(w, t, v, loc, got)
+    elif choice == "shout":
+        sim.beat(w, "action", "你跟著扯開嗓子：「攔住他！」")
+        street.chase(w, t, v, loc, got, help_pct=street.SHOUT_HELP)
+    else:
+        street.chase(w, t, v, loc, got)
+
+
+def resolve_collapse(w: World, pd: dict, choice: str):
+    """有人當街倒下：上前扶，或看看旁人怎麼辦（有人扶就扶回去，沒人理就在地上多躺一會兒）。"""
+    nid, loc, why = pd["who"], pd["place"], pd.get("why", "weak")
+    if choice == "help" and w.free(nid):
+        name = scene.again(w, nid)
+        fid = street.fallen(w, nid, loc, why, helper="player")
+        deed(w, fid)
+        sim.beat(w, "action", f"你趕緊上前把{name}扶起來，讓人靠著牆根坐下，緩了好一會兒，臉上才回了點血色。"
+                              f"歇夠了，扶著牆慢慢往住處走了。", fid)
+        return
+    street.fallen(w, nid, loc, why)
 
 
 def collector_confronts_player(w: World, ln: dict, collector: str, stage: int):

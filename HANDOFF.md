@@ -97,6 +97,8 @@ rpg/
   verdicts.py     見聞錄的「已證實／已推翻」：只來自玩家自己得知真相的途徑（聽說破案、親眼看見），真相大白時的回顧
   bonds.py        交情的層次（陌生人→自己人、疏遠／記仇／敵視）與解鎖、融入鎮上的四階、熟人出事會找上你、風聲（敘事壓力）
   care.py         救命：家人病危時更常出門張羅、買藥優先於喝酒閒聊與還債、大夫擲骰賒帳或減價、家裡先備一帖（全是擲骰，沒有保底）
+  street.py       當街的場面：吵架、扒手被喊破就跑、當街倒下（人擠人的地方才有；玩家在場醒著才開分岔，不在就自己了結）
+  scenestats.py   能碰上的場面有多少（`python -m rpg.cli scenes --policy work|wander|haunt`；只印數字）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
@@ -265,6 +267,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、/chains、/world（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
+python -m rpg.cli scenes --seeds 40 --days 60 --policy haunt   # 各種當街場面全鎮幾次、玩家親眼幾次（只印數字）
 python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
