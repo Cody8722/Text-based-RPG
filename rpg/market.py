@@ -5,7 +5,7 @@
 - 搶同行的生意：玩家看病收的錢，是同行少看的病人——清晨從同行的進帳扣掉一半（`daily`）。
   連著幾天，同行會有反應：照自己的性子與對玩家的看法，來談合作、讓價、或在背後說話（`note_competition`）。
 - 藥價（`medicine_price`）回傳價錢與原因代號；`PRICE_REASONS` 是賣藥的人會怎麼說（玩家是聽賣藥的人說的，所以知道）。
-- 鎮外衝擊（`shocks_daily`）：大約每五到七天一次，持續兩三天；同時改變物價、鎮上的人、玩家能做的事。
+- 鎮外衝擊（`shocks_daily`）：隔幾天之後每天擲骰，平均大約每五到七天一次，持續兩三天；同時改變物價、鎮上的人、玩家能做的事。
 - 窮的牙齒：挨餓、露宿讓人虛，虛了做活打折扣（`vigor`）；翻身的路：熟人賒一頓飯、有人看不下去塞錢、碼頭零工。
 - 出身的壓力：帶著一大筆錢進鎮的人吃不慣粗茶淡飯（頭幾天花得多），也容易被人盯上（`mark_daily`）。
 """
@@ -156,11 +156,12 @@ def _stall_color(w, domain: str, odds: dict) -> str:
 
 
 # ---------------------------------------------------------------- 具名的病人
-NAMED_PCT = 35
+NAMED_PCT = 42        # 舊版「35%＋第四趟保底」平均下來約 42%，拿掉保底後維持同樣的平均
 
 
 def named_patient(w, domain: str) -> str | None:
-    """擺攤看病時，鎮上看得出不舒服的人可能找上門來（連著三趟沒人來，第四趟就有）。前兩天才看過的不會馬上回來。"""
+    """擺攤看病時，鎮上看得出不舒服的人可能找上門來：每一趟各自擲骰，沒有「幾趟沒人來就保證有」。
+    前兩天才看過的不會馬上回來。"""
     if family(domain) != "med":
         return None
     p = w.player
@@ -169,11 +170,8 @@ def named_patient(w, domain: str) -> str | None:
             and w.npcs[nid]["location"] != "yamen"]
     if not cand:
         return None
-    miss = p.get("named_miss", 0)
-    if miss < 3 and not w.roll(NAMED_PCT):
-        p["named_miss"] = miss + 1
+    if not w.roll_logged("named_patient", NAMED_PCT, candidates=len(cand)):
         return None
-    p["named_miss"] = 0
     return w.rng.choice(sorted(cand))
 
 
@@ -604,31 +602,43 @@ def tab_daily(w):
 
 # ---------------------------------------------------------------- 帶著大錢進鎮的人
 MARK_MONEY = 40
+MARK_FRESH_DAYS = 4      # 剛進鎮這幾天，一身好衣裳最顯眼
+MARK_FRESH_PCT = 40      # 還沒被摸過的頭幾天，每天被盯上的機率
+MARK_LATER_PCT = 12      # 之後錢袋鼓（≥80 文）時，每天的機率
+MARK_LATER_MONEY = 80
 
 
 def mark_daily(w):
-    """出身闊綽（`upkeep` 有設定）的人容易被盯上：頭幾天裡必定有一次，之後錢多就偶爾再來。"""
+    """出身闊綽（`upkeep` 有設定）的人容易被盯上：剛進鎮、還沒被摸過的頭幾天機率高，之後錢多就偶爾再來。
+    每天各自擲骰（夾在 3～97%），每一次都記進隱藏的擲骰日誌；沒有排定「哪一天一定會發生」。"""
     from .player import BACKGROUNDS, jailed
 
     p = w.player
     if not p.get("arrived", True) or jailed(w) or not BACKGROUNDS.get(p["background"], {}).get("upkeep"):
         return
-    arrived = w.day_offset + 1
-    if "mark_day" not in p:
-        p["mark_day"] = arrived + w.rng.randint(1, 3)
-    due = w.day == p["mark_day"] or (w.day > p["mark_day"] and p["money"] >= 80 and w.roll(12))
-    if not due or p["money"] < MARK_MONEY:
-        if w.day == p["mark_day"]:
-            p["mark_day"] += 1     # 錢不夠多就再等等
+    since = w.day - (w.day_offset + 1)          # 進鎮後第幾天；進鎮當天還沒在人堆裡擠過
+    if since < 1 or p["money"] < MARK_MONEY:
         return
-    thieves = [nid for nid, n in w.npcs.items() if w.free(nid) and n["traits"]["honesty"] <= 4 and not n.get("bedridden")]
-    if not thieves:
+    fresh = since <= MARK_FRESH_DAYS and not p.get("marked")
+    if fresh:
+        pct = MARK_FRESH_PCT
+    elif p["money"] >= MARK_LATER_MONEY:
+        pct = MARK_LATER_PCT
+    else:
         return
-    t = w.rng.choice(sorted(thieves))
+    if not w.roll_logged("heir_pickpocket", pct, fresh=fresh, money=p["money"]):
+        return
+    from .behaviors import thief_weight
+
+    t = w.pick_weighted([(nid, thief_weight(n)) for nid, n in sorted(w.npcs.items())
+                         if w.free(nid) and not n.get("bedridden")])     # 老實人也可能，只是份量很小
+    if not t:
+        return
     got = w.transfer("player", t, max(8, p["money"] // 6))
     fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place="market", data={"amount": got},
                      secrecy="secret", importance=3, known_by=[t])
     w.flags.setdefault("_undiscovered", []).append(fid)
+    p["marked"] = p.get("marked", 0) + 1
     p.setdefault("pressure", []).append({"day": w.day, "kind": "pickpocket"})
     sim.beat(w, "system", f"你數了數錢袋，少了{got}文——昨天在人堆裡擠過，一身好衣裳太顯眼，不知道什麼時候被人摸了去。")
 
@@ -651,7 +661,8 @@ SHOCKS = {
                   "start": "這幾天忽冷忽熱，鎮上不少人著了風寒，咳嗽聲此起彼落",
                   "end": "天氣穩了下來，街上咳嗽的人少了。"},
 }
-SHOCK_GAP = (5, 7)      # 一次衝擊開始到下一次開始，隔幾天
+SHOCK_GAP = (4, 6)      # 一次衝擊開始之後，至少隔幾天才可能有下一次
+SHOCK_DUE_PCT = 60      # 到期之後每天擲一次要不要來（不排定哪一天一定來；平均間隔約跟舊的五到七天一樣）
 
 
 def active_shock(w) -> dict | None:
@@ -682,7 +693,7 @@ def shocks_daily(w):
     if active_shock(w):
         during(w, w.flags["_shock"])
         return
-    if w.day < w.flags["_shock_next"]:
+    if w.day < w.flags["_shock_next"] or not w.roll(SHOCK_DUE_PCT):
         return
     kind = w.rng.choice(sorted(k for k in SHOCKS if not (sh and sh["kind"] == k)))
     lo, hi = SHOCKS[kind]["days"]

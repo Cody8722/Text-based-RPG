@@ -1,7 +1,7 @@
 """交情的層次、融入鎮上、熟人出事會找上你、事情鬧大之前的風聲。
 
 全部是白盒規則：門檻與機率都寫在這個檔案上半部的表裡，要擲骰的地方一律走 `world.rng`，
-每一次「把事情拉到玩家眼前」的擲骰都記進隱藏的 `flags["_arc_log"]`（跟調皮編織者的 mischief_log 同一個精神：
+每一次跟玩家有關的擲骰（熟人來找、邀請、風聲傳到耳裡）都記進隱藏的 `flags["_arc_log"]`（跟調皮編織者的 mischief_log 同一個精神：
 可以事後查，玩家看不到）。
 
 - 交情的層次（level）：NPC 這一側的真實交情＝你們來往過的紀錄（rapport.acquaint，雙方都記得的事）＋ NPC 心裡對你的態度。
@@ -10,11 +10,11 @@
   人物頁顯示的是玩家感覺到的那一份（rapport 記下的印象），不是 NPC 心裡的數字。
 - 融入（standing）：住了幾天、幫過幾個人、被請到家裡幾回、認識多少熟人、有沒有賴帳或被抓過——
   一天結算一次，分四階（外地人→住客→熟面孔→鎮上人）。影響別人怎麼稱呼你、熟人肯為你做到什麼程度、話說得多深。
-- 熟人出事（branches）：交情到「熟人」以上的人遇上難處，會有機率自己來找你（plea）；
-  他們跟人起衝突、被人上門討債時，有機率剛好鬧在你眼前（draw）。陌生人的事照舊，你碰巧在場才看得到。
+- 熟人出事（branches）：交情到「熟人」以上的人遇上難處，會有機率自己來找你（plea）。
+  事情本身一律在當事人原本所在的地方發生，世界不替玩家挪人：你碰巧在場才看得到、插得上手，不在就事後聽說。
 - 風聲（arcs）：每天清晨看一次鎮上的「壓力」：同一個人短期內接連出事、兩個人的恩怨越積越深、一件祕密知道的人越來越多。
   壓力過了門檻，會長出一條真實的「風聲」事實，由知情的街坊傳開；認識你的人聽到了，會來跟你說。
-  你聽過風聲的那件事要爆發時，被拉到你眼前的機率再加一點——結果照樣由原本的規則與骰子決定。
+  風聲只是讓你事前知道；那件事在哪裡爆發、誰看到，照世界原本的作息。
 """
 
 from __future__ import annotations
@@ -278,13 +278,12 @@ def involved_in(pd: dict | None) -> set[str]:
     return {pd[k] for k in keys if isinstance(pd.get(k), str) and pd[k] != "player"}
 
 
-# ---------------------------------------------------------------- 熟人出事：找上你、鬧到你眼前
+# ---------------------------------------------------------------- 熟人出事：找上你
+# 事情一律在當事人原本所在的地方發生：世界不為玩家挪人（2026-12 作者決定，見 docs/vision-checks/）。
+# 玩家剛好在同一處就看得到、插得上手；不在就事後聽說——熟人有難處會自己來找你開口（seek_player）。
 PUBLIC_PLACES = {"street", "market", "tavern", "inn", "gate", "temple", "dock", "pharmacy"}
 SEEK_PCT = {2: 10, 3: 15, 4: 20, 5: 25}     # 每個時辰，有難處的熟人來找你的機率（%）
 SEEK_LUCK_BONUS = 6                        # 這個人最近接連倒楣（風聲起了）再加
-DRAW_PCT = {2: 10, 3: 16, 4: 22, 5: 28}    # 熟人跟人起衝突／被上門討債時，剛好鬧在你眼前的機率（%）
-DRAW_SIGNAL_BONUS = 25                     # 你已經聽過這件事的風聲，再加
-DRAW_CAP = 40
 INVITE_PCT = 30                            # 午後、傍晚，夠交情的人在你身邊時，開口請你去家裡吃飯的機率（%）
 INVITE_GAP = 5                             # 同一個人多久才會再請一次（天）
 SIGNAL_OVERHEAR_PCT = 20                   # 在人多的地方聽見旁人議論的機率（%）
@@ -306,31 +305,6 @@ def player_reachable(w) -> bool:
     p = w.player
     return (p.get("arrived", True) and p.get("location") in PUBLIC_PLACES and not w.pending
             and p.get("jailed_until", 0) < w.day and w.period != 5)
-
-
-def draw_here(w, subjects, kind: str) -> bool:
-    """subjects 之間（或身上）要出事了、而玩家不在那裡：依你跟當事人的交情與你聽過的風聲，擲骰決定會不會剛好鬧在你眼前。
-    中了就把當事人移到玩家身邊（事情本身照原本的規則發生）。"""
-    if not player_reachable(w):
-        return False
-    loc = w.player["location"]
-    subs = [s for s in subjects if s in w.npcs]
-    if not subs or all(w.npcs[s]["location"] == loc for s in subs):
-        return False
-    pct = max(DRAW_PCT.get(min(5, level(w, s)), 0) for s in subs)
-    signal = signal_known(w, subs)
-    if signal:
-        pct += DRAW_SIGNAL_BONUS
-    if pct <= 0:
-        return False
-    pct = min(DRAW_CAP, pct)
-    hit = w.roll(pct, lo=0, hi=DRAW_CAP)
-    log(w, kind="draw", what=kind, who=list(subs), pct=pct, signal=signal, hit=hit, place=loc)
-    if hit:
-        for s in subs:
-            w.npcs[s]["location"] = loc
-        w.bump("drawn_to_player")
-    return hit
 
 
 # 熟人出了什麼事，會來找你說（自己是受害的一方、自己也知道這件事）。值：(他的角色, 想借多少)
@@ -414,7 +388,7 @@ def seek_player(w):
         pct = SEEK_PCT[min(5, effective(w, nid))] + (SEEK_LUCK_BONUS if arc_heat(w, f"luck:{nid}") else 0)
         cands.append((nid, tr, pct))
     for nid, (fid, what, amount), pct in cands:
-        hit = w.roll(pct, lo=0, hi=50)
+        hit = w.roll(pct, hi=50)
         log(w, kind="seek", who=[nid], what=what, pct=pct, hit=hit, place=loc)
         if not hit:
             continue
@@ -451,7 +425,7 @@ def maybe_invite(w):
         last = st["invited"].get(nid)
         if last is not None and w.day - last < INVITE_GAP:
             continue
-        hit = w.roll(INVITE_PCT, lo=0, hi=50)
+        hit = w.roll(INVITE_PCT, hi=50)
         log(w, kind="invite", who=[nid], pct=INVITE_PCT, hit=hit, place=w.player["location"])
         if hit:
             st["invited"][nid] = w.day
@@ -465,9 +439,6 @@ def period_hook(w):
     if w.pending or not w.player.get("arrived", True) or w.player.get("location") is None:
         return
     tell_signal(w)
-    stir_feud(w)
-    if w.pending:
-        return
     seek_player(w)
     if not w.pending:
         maybe_invite(w)
@@ -587,7 +558,7 @@ def find_voucher(w) -> str | None:
         pct = VOUCH_BASE + n["traits"]["honesty"] * 3 + n["traits"]["courage"] * 2 + w.opinion("zhao", nid) / 2
         cands.append((effective(w, nid), nid, max(0, min(85, pct))))
     for _, nid, pct in sorted(cands, reverse=True):
-        hit = w.roll(pct, lo=0, hi=85)
+        hit = w.roll(pct, hi=85)
         log(w, kind="vouch", who=[nid], pct=pct, hit=hit)
         if hit:
             return nid
@@ -746,8 +717,8 @@ def note_burst(w, subjects, kind: str, place: str | None):
         a["bursts"].append({"day": w.day, "what": kind, "place": place, "present": present,
                             "signal_known": a.get("signal") in w.player["knows"]})
         del a["bursts"][:-5]
-        log(w, kind="burst", arc=key, what=kind, who=list(subjects), present=present,
-            signal_known=a.get("signal") in w.player["knows"])
+        log(w, kind="burst", arc=key, what=kind, who=list(subjects), present=present, place=place,
+            signal=a.get("signal"), signal_known=a.get("signal") in w.player["knows"])
 
 
 def tell_signal(w):
@@ -773,7 +744,7 @@ def tell_signal(w):
             nid, pct, how = tellers[0], SIGNAL_OVERHEAR_PCT, "overhear"
         else:
             continue
-        hit = w.roll(pct, lo=0, hi=50)
+        hit = w.roll(pct, hi=50)
         log(w, kind="tell_signal", arc=key, who=[nid], how=how, pct=pct, hit=hit)
         if hit:
             w.learn("player", fid, nid)
@@ -784,42 +755,6 @@ def tell_signal(w):
                 who = w.name(nid) if nid in p["met"] else w.npcs[nid]["role"]
                 sim.beat(w, "news", f"旁邊的{who}正跟人說著：「{line}。」", fid)
             return
-
-
-MEET_PCT = 15   # 你聽過兩人鬧僵的風聲、其中一人在你身邊：另一個人剛好也走過來的機率（%）
-
-
-def stir_feud(w):
-    """輕推：恩怨正在升溫、你也聽過風聲，其中一方就在你身邊——另一方可能剛好也來了。
-    碰了面會不會動手，照原本的規則（behaviors.w_fight：要有記恨、脾氣、打得過）決定；不夠格就只是擦身而過。"""
-    if not player_reachable(w):
-        return
-    from . import behaviors
-
-    p = w.player
-    loc = p["location"]
-    here = set(w.present_npcs(loc))
-    for key, a in sorted(arcs(w).items()):
-        if a["kind"] != "feud" or not a.get("open") or a.get("signal") not in p["knows"]:
-            continue
-        x, y = a["who"]
-        if (x in here) == (y in here):
-            continue
-        other = y if x in here else x
-        o = w.npcs[other]
-        if not w.free(other) or o.get("bedridden") or o["health"] < 60:
-            continue
-        hit = w.roll(MEET_PCT, lo=0, hi=50)
-        log(w, kind="meet", arc=key, who=[x, y], pct=MEET_PCT, hit=hit, place=loc)
-        if not hit:
-            continue
-        o["location"] = loc
-        for nid in (x, y):
-            n = w.npcs[nid]
-            if behaviors.w_fight(w, n) > 0 and behaviors.fight_target(w, n)[0] in (x, y):
-                behaviors.r_fight(w, n)
-                break
-        return
 
 
 def day_start(w):

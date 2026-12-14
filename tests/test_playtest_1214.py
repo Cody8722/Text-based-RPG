@@ -133,7 +133,7 @@ class PendingSceneTests(unittest.TestCase):
     def test_acceptance_every_pending_has_a_scene_above_it(self):
         """驗收：玩下去遇到的每一個分岔，回傳的片段裡都有交代當事人的敘事。"""
         seen = 0
-        for seed in range(1, 25):
+        for seed in range(1, 41):
             w = opening(seed)
             rng = random.Random(seed)
             for _ in range(120):

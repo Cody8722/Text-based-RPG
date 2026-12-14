@@ -30,6 +30,7 @@ BACKGROUNDS = {
 }
 
 INN_PRICE = 12
+TEMPLE_THEFT_PCT = 35   # 睡廟簷下、身邊有手腳不乾淨的人時，錢袋被摸走的機率（只剩老實人時夾到 3%）
 DRINK_PRICE = 5
 
 
@@ -689,11 +690,19 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
 
 
 def _night_thief(w: World, loc: str):
-    """睡在外頭，錢袋可能被摸走（身邊有手腳不乾淨的人、身上又有點錢時）。"""
+    """睡在外頭（廟簷下或隨處將就），錢袋可能被摸走。
+
+    跟其他偷竊同一套：身邊有手腳不乾淨的人就容易出事；只剩老實人也不是絕對不會（夾在 3% 以上），
+    出手的人照 behaviors.thief_weight 挑。每一次擲骰都記進隱藏的 `flags["_roll_log"]`。
+    """
+    from .behaviors import thief_weight
+
     p = w.player
-    thieves = [i for i in w.present_npcs(loc) if w.npcs[i]["traits"]["honesty"] <= 3]
-    if thieves and p["money"] >= 10 and w.roll(35):
-        t = w.rng.choice(thieves)
+    here = list(w.present_npcs(loc))
+    rough = any(w.npcs[i]["traits"]["honesty"] <= 3 for i in here)
+    tag = "temple_theft" if loc == "temple" else "night_theft"
+    if here and p["money"] >= 10 and w.roll_logged(tag, TEMPLE_THEFT_PCT if rough else 0, rough=rough, place=loc):
+        t = w.pick_weighted([(i, thief_weight(w.npcs[i])) for i in sorted(here)])
         got = w.transfer("player", t, max(5, p["money"] // 3))
         fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place=loc, data={"amount": got},
                          secrecy="secret", importance=3, known_by=[t])
