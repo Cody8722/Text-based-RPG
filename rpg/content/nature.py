@@ -194,6 +194,8 @@ SKILLS = {
                  "practices": [{"modality": "care", "magnitude": 4, "precision": 6, "reach": "touch", "label": "診治"}]},
     "herbal": {"name": "草藥學", "desc": "認得百草，知道什麼能救命、什麼會要命。",
                "domains": ["herbal", "medicine_trad"], "senses": {"smell": 2},
+               # 懂得認病（medicine_trad 的見識），但拿得出手換錢的是配藥草；號脈、看舌苔要學「醫術」
+               "crafts": ["herbal"],
                "practices": [{"modality": "chemical", "magnitude": 4, "precision": 5, "reach": "touch", "label": "用藥"}]},
     "sword": {"name": "劍術", "desc": "練過劍，知道刃該往哪裡走。手上有兵器才使得出來。",
               "domains": ["martial"], "senses": {"sight": 2}, "prowess": 0.8,
@@ -288,7 +290,7 @@ MODALITY_CUES = [
     ("cold", ["冰", "寒", "凍"]),
     ("cut", ["刀", "劍", "割", "切", "斬"]),
     ("chemical", ["毒", "藥"]),
-    ("qi", ["氣", "內力", "真氣"]),
+    ("qi", ["氣", "內力", "真氣", "內功", "運功"]),
     ("blunt", ["拳", "打", "揍", "踢", "力"]),
 ]
 MAGNITUDE_CUES = [(10, ["任何", "一切", "所有", "無限", "無敵", "最強", "毀天滅地"]), (7, ["非常", "極", "超強", "強大", "驚人"])]

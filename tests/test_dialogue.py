@@ -132,9 +132,11 @@ class StealTests(unittest.TestCase):
         w.player["money"] = 5
         w.pending = None
         w.roll = lambda *a, **k: False   # 這次一定失手
+        w.roll_logged = lambda *a, **k: False     # 玩家出手的擲骰走 roll_logged
         self.assertIn("steal", [a["id"] for a in player_mod.available_actions(w)])
         player_mod.perform(w, "steal")
         del w.roll
+        del w.roll_logged
         self.assertEqual(w.player["location"], "street", "thrown out")
         w.player["location"] = "market"
         w.pending = None

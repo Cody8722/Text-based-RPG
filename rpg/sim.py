@@ -11,7 +11,8 @@ from string import Formatter
 from . import behaviors, care, mind, reactions
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
-from .content.npcs import DRIFTER_GIVEN, DRIFTER_ROLES, DRIFTER_SURNAMES
+from .content.npcs import (DRIFTER_GENDER, DRIFTER_GIVEN_F, DRIFTER_GIVEN_M, DRIFTER_MARKS, DRIFTER_ROLES,
+                           DRIFTER_SURNAMES)
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World, make_npc
 
 MEDICINE_PRICE = 30
@@ -1031,7 +1032,16 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     nid = f"d{w.drifter_seq}"
     role, work, traits, look = DRIFTER_ROLES[role_index if role_index is not None else w.rng.randrange(len(DRIFTER_ROLES))]
     from .content.nature import DRIFTER_NATURE
-    name = w.rng.choice(DRIFTER_SURNAMES) + w.rng.choice(DRIFTER_GIVEN)
+    # 不跟鎮上任何人同名（活著、走了、過世的都算：同名會讓傳聞、見聞錄對不上人）；名字的男女跟身分對得上
+    taken = {x for m in w.npcs.values() for x in (m.get("name"), m.get("call"))}
+    gender = DRIFTER_GENDER.get(role)
+    given = DRIFTER_GIVEN_F if gender == "f" else DRIFTER_GIVEN_M if gender == "m" else DRIFTER_GIVEN_M + DRIFTER_GIVEN_F
+    names = [s + g for s in DRIFTER_SURNAMES for g in given if s + g not in taken]
+    name = w.rng.choice(names) if names else f"{w.rng.choice(DRIFTER_SURNAMES)}{given[0]}{w.drifter_seq}"
+    # 外貌：身分的樣子＋一個自己的特徵（盡量跟同身分的人不一樣）
+    seen = {m.get("appearance", "") for m in w.npcs.values() if m.get("role") == role}
+    marks = [mk for mk in DRIFTER_MARKS if not any(mk in a for a in seen)] or DRIFTER_MARKS
+    look = f"{look}{w.rng.choice(marks)}。"
     base = {"kind": 5, "greed": 5, "temper": 5, "courage": 5, "honesty": 5, "gossip": 4, "pride": 5, "vice": 3}
     base.update(traits)
     for k in base:
