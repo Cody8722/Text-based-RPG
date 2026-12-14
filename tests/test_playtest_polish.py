@@ -107,8 +107,10 @@ class FootprintTests(unittest.TestCase):
                 for _ in range(3):
                     if w.player.get("talking_to") and "chat" in ids(w):
                         player_mod.perform(w, "chat")
-                if w.player.get("talking_to"):
+                w.pending = None      # 聊天中途有人出事（分岔）：這個測試不管分岔
+                if w.player.get("talking_to") and "end_talk" in ids(w):
                     player_mod.perform(w, "end_talk")
+                w.player["talking_to"] = None
                 w.pending = None
             at(w, "dock", 3)
             if "work_dock" in ids(w):
