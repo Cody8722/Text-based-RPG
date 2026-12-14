@@ -63,7 +63,10 @@ def choose(w, policy: str, state: dict) -> str:
     if P.jailed(w):
         return ids[0]
     if p.get("talking_to"):
-        if policy != "idle" and "buy_tools" in kinds and state.get("tools_try") != w.day:
+        from . import vocation
+
+        wants_herbs = "herbal" in vocation.stall_trades(w) or state.get("gather_any")
+        if policy != "idle" and wants_herbs and "buy_tools" in kinds and state.get("tools_try") != w.day:
             state["tools_try"] = w.day
             return kinds["buy_tools"]
         if policy != "idle" and "sell_herbs" in kinds and state.get("sell_try") != w.day:
