@@ -39,6 +39,34 @@ def note_exchange(w, nid: str):
         footprint(w, FOOTPRINT_TIERS[now].format(n=w.name(nid)), key=f"fam:{nid}:{now}")
 
 
+BRUSH = {"stonewall": "接連打聽，被敷衍了", "weary": "問得太多，被打發了", "rebuff": "碰了釘子"}
+
+
+def brushed_off(w, nid: str, kind: str):
+    """對方拒答、敷衍、不想再聊：每一條路都留同樣的痕跡——
+    對方今天臉上掛著不耐煩（真的被問煩了，mind.shown_attitude 讀它），你也記得自己碰過這個釘子（人物頁寫出來）。"""
+    if nid not in w.npcs:
+        return
+    w.npcs[nid]["annoyed_day"] = w.day
+    w.player.setdefault("brushed", {})[nid] = {"day": w.day, "why": BRUSH[kind]}
+
+
+def brushed_word(w, nid: str) -> str | None:
+    b = w.player.get("brushed", {}).get(nid)
+    if not b or w.day - b["day"] > 6:
+        return None
+    return f"第{w.display_day(b['day'])}日{b['why']}"
+
+
+def note_shared(w, nid: str):
+    """跟這個人一起經歷了一件事（不是光聊天）：記下日子，每天最多一次。"""
+    a = acquaint(w.player).setdefault(nid, {"talks": 0, "days": 0, "last_day": None})
+    days = a.setdefault("shared", [])
+    if w.day not in days:
+        days.append(w.day)
+        del days[:-20]
+
+
 def familiarity_word(p: dict, nid: str) -> str:
     a = acquaint(p).get(nid)
     talks, days = (a["talks"], a["days"]) if a else (0, 0)
@@ -65,7 +93,8 @@ def observe(w, nid: str, announce: bool = False, why: str | None = None):
     imp = impressions(w.player)
     old = imp.get(nid)
     a = acquaint(w.player).get(nid) or {"talks": 0, "days": 0}
-    lv = bonds.level_from(a["talks"], a["days"], shown_op)
+    # 層次看的是平常的態度：今天被問煩了的那張臉，不會讓交情忽上忽下
+    lv = bonds.level_from(a["talks"], a["days"], mind.shown_attitude(w, nid, mood=False), len(a.get("shared", [])))
     if old is None:
         imp[nid] = {"band": band, "day": w.day, "change": None, "level": lv, "level_change": None}
         return
@@ -120,4 +149,5 @@ def shown(w, nid: str) -> dict:
         "change": (f"第{w.display_day(ch['day'])}日起，{T.RAPPORT_TREND[ch['dir']]}") if ch else None,
         "level": bonds.level_name(lv),
         "level_change": level_change,
+        "brushed": brushed_word(w, nid),
     }

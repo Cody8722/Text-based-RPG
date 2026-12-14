@@ -95,7 +95,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     t = w.npcs[teller]
     culprit = w.culprit_of(f)
     if culprit and f["type"] in ("theft", "fight", "debt_beating", "caught_stealing", "theft_report") and \
-            w.roll((10 - tr(t, "honesty")) * 4, lo=0, hi=60):
+            w.roll((10 - tr(t, "honesty")) * 4, hi=60):   # 再老實的人也有 3% 會說歪
         # 替罪的人不能是這件事裡本來就有的人（不然會傳成「某某偷了自己的錢」）
         disliked = [(o, -v) for o, v in t["opinions"].items() if v <= -25 and o in w.npcs
                     and o not in f["roles"].values() and w.npcs[o]["status"] in ("normal", "jailed")]
@@ -114,7 +114,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     slanted = slant(w, teller, listener, fid)
     if slanted:
         return slanted
-    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, lo=0, hi=60):
+    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, hi=60):
         suspect = usual_suspect(w, teller, f)
         if suspect:
             # 街坊揣測：「八成是某某幹的」——這是一條新的、真假未定的指控
@@ -138,7 +138,7 @@ def slant(w, teller: str, listener: str, fid: str) -> str | None:
     f = w.facts[fid]
     subject = stance.subject_of(f)
     st = stance.stance(w, teller, subject)
-    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), lo=0, hi=80):
+    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), hi=80):
         return None
     how = stance.direction(*st)
     if f["data"].get("slant") == how and f["data"].get("amount") is None:
@@ -407,15 +407,24 @@ def r_medicine(w, n):
 
 
 # ---------------- 偷 ----------------
+HONEST_STEAL_W = 0.15   # 沒有真正老實的人：再老實的人走投無路，也有很小的機會動手（2026-12 作者決定）
+
+
+def thief_weight(n) -> float:
+    """從一群人裡挑出手的那個：越不老實越可能；老實人的份量很小，但不是零。"""
+    h = tr(n, "honesty")
+    return float(5 - h) if h <= 4 else 0.05
+
+
 def w_steal(w, n):
     h = tr(n, "honesty") + min(0, stance.lean(n, "law")) / 3     # 被冤枉過的人：「反正官府也不講理」
     nd = sim.unmet_need(n)
     desperate = nd is not None or n["money"] < 5 or n.get("hungry_days", 0) >= 2
-    if h >= 7 or not desperate:
-        return 0
-    if h >= 5 and n["stress"] < 85:
+    if not desperate:
         return 0
     night = 2 if w.period in NIGHT_PERIODS else 0.6
+    if h >= 7 or (h >= 5 and n["stress"] < 85):
+        return HONEST_STEAL_W * night
     return (7 - h) * 1.3 * night * (1 + n["stress"] / 100)
 
 
@@ -584,9 +593,6 @@ def r_fight(w, n):
     reason = "報仇" if n["blame"].get(target, 0) >= 50 else ""
     from . import bonds
 
-    # 熟人跟人起衝突：可能剛好鬧在你眼前（白盒機率，記在 _arc_log）
-    if not sim.player_here(w, loc) and bonds.draw_here(w, (n["id"], target), "fight"):
-        loc = w.player["location"]
     bonds.note_burst(w, (n["id"], target), "fight", loc)
     if sim.player_here(w, loc):
         sim.open_pending_beating(w, n["id"], target, loc, None, mode="fight", reason=reason)
@@ -682,12 +688,17 @@ def r_flee(w, n):
     seen = ["laohe"] if via == "boat" else (["wu"] if w.free("wu") else [])
     from . import bonds
 
-    # 認識你的人（或你聽過風聲的人）要走：可能臨走前經過你身邊（白盒機率，記在 _arc_log）
-    farewell = bonds.draw_here(w, (n["id"],), "fled")
-    bonds.note_burst(w, (n["id"],), "fled", w.player["location"] if farewell else None)
-    if farewell:
+    # 人在哪裡走，就在哪裡走：玩家剛好在碼頭／城門才看得到；不在場的，事後從別人那裡聽說。
+    place = "dock" if via == "boat" else "gate"
+    here = w.player.get("arrived", True) and sim.player_here(w, place)
+    bonds.note_burst(w, (n["id"],), "fled", place)
+    if here:
         seen = seen + ["player"]
-        sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
+        if n["id"] in w.player["met"] and bonds.level(w, n["id"]) >= 1:
+            sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
+        else:
+            who = w.name(n["id"]) if n["id"] in w.player["met"] else n["role"]
+            sim.beat(w, "witness", f"一個背著小包袱的{who}低著頭從你身邊走過，頭也不回地出了鎮。")
     n["status"] = "fled"
     n["location"] = None
     fid = w.add_fact("fled", {"who": n["id"]}, place="dock" if via == "boat" else "gate", data={"via": via},

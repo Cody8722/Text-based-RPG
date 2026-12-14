@@ -44,6 +44,10 @@ STALL = {
     "engineering": ("在市集擺攤替人修補家什", "補了兩口鍋、修了一把斷了柄的鋤頭", 3, 50),
 }
 STALL_PERIODS = (1, 2, 3)   # 上午到傍晚
+STALL_EARLY = "攤販們還在卸貨搭棚，要到上午才開市，那時再來擺攤"
+STALL_LATE = "市集已經收了，擺攤要等明天上午"
+STALL_SLOTS = 4             # 一個時辰最多招呼得了幾位客人（一門手藝的進帳上限由此而來，各門手藝才不會差太遠）
+PATIENT_SLOTS = 2           # 一位具名的病人要看多久（以客人數算）
 STALL_PASSERS = 3           # 市集上除了眼前的熟面孔，一個時辰裡還會有幾個路人可能上門
 
 
@@ -96,6 +100,10 @@ def work_actions(w) -> list[dict]:
     loc = w.player["location"]
     here = (loc == "dock" and w.period not in NIGHT_PERIODS) or (loc == "market" and w.period in STALL_PERIODS)
     if not here:
+        if loc == "market" and stall_trades(w):
+            # 會擺攤的人來早了或來晚了：說清楚什麼時候開市，不讓攤子無聲無息地不見
+            why = STALL_EARLY if w.period < STALL_PERIODS[0] else STALL_LATE
+            return [act_("stall_closed", why, "here", hint="info")]
         return []
     if not can_work(w):
         return [act_("tired", "今天的力氣已經用完了，明天再說", "here", hint="info")]
@@ -120,6 +128,8 @@ def do_stall(w, domain: str):
     if patient:
         market.see_patient(w, patient, domain)
     customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
+    # 一個時辰就那麼點工夫：招呼得了的客人有限；具名的病人看得久，占掉兩個人的工夫
+    customers = min(customers, STALL_SLOTS - (PATIENT_SLOTS if patient else 0))
     each = price + (1 if odds["demand"] >= 1.5 else 0)     # 生意好的時候，價錢也硬氣些
     pay = customers * each
     color = market.stall_color(w, domain, odds)
@@ -188,9 +198,11 @@ def actions_for(w, nids, talking: bool = False) -> list[dict]:
     if talking and nids:
         nid = nids[0]
         done = p.get("shop_talk", {}).get(nid) == w.day
-        for d in shared_trades(w, nid):
-            if not done:
-                out.append(act_(f"shoptalk:{d}", f"跟{w.name(nid)}聊聊{DOMAIN_TALK[d][0]}上的事", "talk"))
+        # 同行的話一天只聊一回：兩人有好幾門共同的手藝，也只給一個入口（哪一門照日子輪），免得選項擠爆首層
+        trades = list(shared_trades(w, nid))
+        if trades and not done:
+            d = trades[w.day % len(trades)]
+            out.append(act_(f"shoptalk:{d}", f"跟{w.name(nid)}聊聊{DOMAIN_TALK[d][0]}上的事", "talk"))
     return out
 
 

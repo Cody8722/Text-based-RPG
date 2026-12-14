@@ -28,6 +28,7 @@ COST = {"move": 2, "look": 1, "wait": 3, "talk": 1, "work": 6, "train": 6, "gamb
 
 OPINION_MIN, OPINION_MAX = -100, 100
 HEALTH_MAX = 100
+ROLL_LOG_KEEP = 300           # 隱藏的擲骰日誌只留最近這麼多筆
 
 
 def clamp(v, lo, hi):
@@ -86,6 +87,16 @@ class World:
     def roll(self, pct: float, lo: float = 3, hi: float = 97) -> bool:
         """判定：成功率 pct（%），永遠夾在 lo～hi 之間——世界上沒有絕對的 0% 或 100%。"""
         return self.rng.random() * 100 < clamp(pct, lo, hi)
+
+    def roll_logged(self, tag: str, pct: float, lo: float = 3, hi: float = 97, **ctx) -> bool:
+        """跟 roll 一樣擲一次骰（消耗同樣的亂數），另外把這一次記進隱藏的 `flags["_roll_log"]`：
+        用在「專門落到玩家頭上」的事，事後查得到當時的機率與結果。"""
+        p = clamp(pct, lo, hi)
+        hit = self.rng.random() * 100 < p
+        lg = self.flags.setdefault("_roll_log", [])
+        lg.append({"day": self.day, "period": self.period, "tag": tag, "pct": round(p, 1), "hit": hit, **ctx})
+        del lg[:-ROLL_LOG_KEEP]
+        return hit
 
     def pick_weighted(self, items: list[tuple[object, float]]):
         items = [(x, w) for x, w in items if w > 0]

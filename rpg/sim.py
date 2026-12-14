@@ -501,9 +501,6 @@ def collection_visit(w: World, loan_id: str):
     if debtor != "player" and stage in (2, 3):
         from . import bonds
 
-        # 熟人被上門討債：可能剛好鬧在你眼前（白盒機率，記在 _arc_log）
-        if not player_here(w, loc) and bonds.draw_here(w, (debtor,), "debt"):
-            loc = w.player["location"]
         bonds.note_burst(w, (debtor,), "debt", loc)
     w.npcs[collector]["location"] = loc
     cause = [ln.get("fact")]
@@ -602,6 +599,9 @@ def open_pending_beating(w: World, attacker: str, victim: str, loc: str, ln: dic
         "loan": ln["id"] if ln else None,
         "reason": reason,
     }
+    from . import scene
+
+    scene.open_beating(w, w.pending)   # 先交代現場：誰對誰、為了什麼、旁人怎樣（玩家看得到的部分）
 
 
 def check_death(w: World, nid: str, cause_fid: str | None, cause_text: str, attacker: str | None = None):
@@ -639,7 +639,7 @@ def things_daily(w: World):
         c = CAUSES.get(t.get("cause") or "")
         if n["status"] != "normal" or not c or not c["flare_pct"]:
             continue
-        if w.roll(c["flare_pct"], lo=0, hi=50):
+        if w.roll(c["flare_pct"], hi=50):
             w.hurt(n["id"], c["hurt"])
             n["symptom_until"] = w.day + 1
             w.stress(n["id"], 8)
@@ -846,9 +846,6 @@ def do_arrest(w: World, case_id: str, suspect: str):
             return
         from . import bonds
 
-        # 熟人被抓（或你聽過風聲的人）：可能剛好在你眼前被帶走
-        if not player_here(w, n["location"]) and bonds.draw_here(w, (suspect,), "arrest"):
-            pass
         loc = n["location"]
         bonds.note_burst(w, (suspect,), "arrest", loc)
         n["status"] = "jailed"
@@ -881,18 +878,29 @@ def do_arrest(w: World, case_id: str, suspect: str):
 
 
 # ---------------- 行商 ----------------
+# 行商的來去也是擲骰：住到第幾天之後、離開幾天之後，每天各擲一次要不要動身——不排定「哪一天一定來／一定走」。
+TRADER_GAP = (3, 5)         # 離開後至少隔幾天才可能回來
+TRADER_RETURN_PCT = 60      # 之後每天回鎮的機率（平均約跟舊的「4～6 天後一定回來」一樣）
+TRADER_STAY = 2             # 回鎮後至少住幾天
+TRADER_LEAVE_PCT = 70       # 之後每天動身的機率
+
+
 def trader(w: World):
     hu = w.npcs.get("hu")
     if not hu or hu["status"] == "dead":
         return
     if hu["status"] == "normal" and hu.get("leave_day", 0) <= w.day:
+        if not w.roll(TRADER_LEAVE_PCT):
+            return
         hu["status"] = "away"
         hu["location"] = None
-        w.trader_next_day = w.day + w.rng.randint(4, 6)
+        w.trader_next_day = w.day + w.rng.randint(*TRADER_GAP)
         return
     if hu["status"] == "away" and w.day >= w.trader_next_day:
+        if not w.roll(TRADER_RETURN_PCT):
+            return
         hu["status"] = "normal"
-        hu["leave_day"] = w.day + 2
+        hu["leave_day"] = w.day + TRADER_STAY
         w.medicine_stock = min(MAX_MED_STOCK, w.medicine_stock + w.rng.randint(3, 5))
         w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
