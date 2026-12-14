@@ -927,7 +927,8 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
         who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
         who |= {"我"} if nid in refs else set()
         who |= {"你"} if "player" in refs else set()
-        used = {wd for sent in re.split(r"[。！？；」]", quote) if any(x and x in sent for x in who)
+        # 「……」也算一句話的結尾：口頭禪（「小虎昨天又沒吃飯……」）接著講正事時，口頭禪裡的時間詞不是在講這件事
+        used = {wd for sent in re.split(r"[。！？；」]|……", quote) if any(x and x in sent for x in who)
                 for wd in WHEN_WORDS if wd in sent}
         if used - allowed:
             run.flag("R5", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
@@ -1164,13 +1165,21 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
 
 
 # ---------------------------------------------------------------- L1：借還與足跡
-def _rapport_of(w, nid: str) -> tuple:
-    """此刻算出來的交情層次與平常的態度（不看今天被問煩的臉色，也不用畫面上可能沒更新的印象）。"""
+def _acq_days(w, nid: str) -> int:
+    from . import rapport
+
+    return (rapport.acquaint(w.player).get(nid) or {}).get("days", 0)
+
+
+def _rapport_of(w, nid: str, days: int | None = None) -> tuple:
+    """此刻算出來的交情層次與平常的態度（不看今天被問煩的臉色，也不用畫面上可能沒更新的印象）。
+    days：用這個天數算（不超過實際的），排除談話跨過半夜多算的一天。"""
     from . import bonds, mind, rapport
 
     a = rapport.acquaint(w.player).get(nid) or {"talks": 0, "days": 0}
+    d = a["days"] if days is None else min(days, a["days"])
     op = mind.shown_attitude(w, nid, mood=False)
-    return bonds.level_from(a["talks"], a["days"], op, len(a.get("shared", []))), op
+    return bonds.level_from(a["talks"], d, op, len(a.get("shared", []))), op
 
 
 def _check_ledger(run: Run, w, v, aid: str, state: dict):
@@ -1181,17 +1190,21 @@ def _check_ledger(run: Run, w, v, aid: str, state: dict):
     lent, state["lent"] = state.get("lent"), None
     if kind == "lend" and nid:
         # 借之前的交情：這一步已經借出去了，所以用上一步結束時記下的
-        state["lent"] = (nid, w.day, state.get("rapport_before", {}).get(nid, _rapport_of(w, nid)))
+        state["lent"] = (nid, w.day, state.get("rapport_before", {}).get(nid, _rapport_of(w, nid)),
+                         state.get("days_before", {}).get(nid))
     elif kind == "collect" and lent:
         # 同一段對話裡，借出去的下一步就討回來：交情（層次、感覺到的態度）不能比借之前好
         ln = w.loans.get(arg)
         if ln and ln["status"] == "repaid" and ln["borrower"] == lent[0] and lent[1] == w.day == ln.get("opened_day"):
             before, after = lent[2], _rapport_of(w, ln["borrower"])
+            # 談話聊過半夜：換日後的第一句話本來就多算一天交情（跟借不借錢無關），比的時候用借之前的天數
+            after = _rapport_of(w, ln["borrower"], days=lent[3]) if len(lent) > 3 else after
             if after[0] > before[0] or after[1] > before[1]:
                 run.flag("L1", "借了馬上收回，交情反而變好", who=ln["borrower"], before=before, after=after,
                          day=w.day)
     # 下一步用：這一步結束時，正在說話的人的交情
     state["rapport_before"] = {nid: _rapport_of(w, nid)} if nid else {}
+    state["days_before"] = {nid: _acq_days(w, nid)} if nid else {}
     seen = Counter((d["day"], d["text"]) for d in V.deeds(w))
     flagged = state.setdefault("dup_deeds", set())
     for (day, text), k in seen.items():

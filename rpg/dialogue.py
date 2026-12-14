@@ -572,11 +572,34 @@ def stale_own_news(w, nid, f) -> bool:
     return any(speech.event_day(w, x) >= day for x in known)
 
 
+def worth_telling(w, nid, opts: list) -> list:
+    """從 shareable 的候選裡拿掉對玩家不算消息的：自己的事玩家早就知道（stale_own_news）；
+    同一件事（追到原本那件事）這個人已經跟玩家講過某個版本了——不然同一段對話裡會把同一場架先說成甲打的、
+    再說成乙打的（走樣版本的故事鍵各自不同）。"""
+    heard = {w.root_fact(x)["id"] for x, k in w.player["knows"].items() if k.get("src") == nid and x in w.facts}
+    return [(fid, wt) for fid, wt in opts
+            if not stale_own_news(w, nid, w.facts[fid]) and w.root_fact(fid)["id"] not in heard]
+
+
+def note_told(w, nid, skey) -> tuple[bool, bool]:
+    """記下 nid 把這個故事講給玩家聽了（任何講法都要記：問消息、一口飯換一句話……）。
+    回傳（之前講過、今天才講過）。哪天講的是措辭的記性，放 World.text：同一天才講過，就不說「上回跟你提的」。"""
+    told = w.player.setdefault("told_by", {}).setdefault(nid, [])
+    told_before = skey in told
+    if not told_before:
+        told.append(skey)
+    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
+    told_today = told_day.get(skey) == w.day
+    told_day[skey] = w.day
+    return told_before, told_today
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = [(fid, wt) for fid, wt in behaviors.shareable(w, nid, "player", topic, types)
-            if not stale_own_news(w, nid, w.facts[fid])]
+    # 同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
+    # 不然同一段對話裡會把同一場架先說成甲打的、再說成乙打的（走樣版本的故事鍵各自不同）
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player", topic, types))
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -600,13 +623,7 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     if skey != key:
         before = len([f for f in speech.story_facts(w, "player", skey) if f["id"] != shared])
     facts = [f for f in speech.story_facts(w, "player", skey) if f["id"] in w.npcs[nid]["knows"] or f["id"] == shared]
-    told_before = skey in told   # 這個人自己之前跟玩家講過這件事
-    if not told_before:
-        told.append(skey)
-    # 上一回講這件事是哪天（措辭的記性，放 World.text）：同一天才講過，就不說「上回跟你提的」
-    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
-    told_today = told_day.get(skey) == w.day
-    told_day[skey] = w.day
+    told_before, told_today = note_told(w, nid, skey)
     say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
                               told_today=told_today))
     if shaky:
@@ -1271,17 +1288,18 @@ def h_alms(w, nid, _):
     w.adjust_opinion(nid, "player", 15)
     say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'thanks')}")
     # 瞎眼張的規矩：一口飯換一句話——他會挑一件你還不知道的事說（連平常不外傳的也可能）
-    opts = behaviors.shareable(w, nid, "player")
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
     if not opts:
         n = w.npcs[nid]
         saved = n["opinions"].get("player", 0)
         n["opinions"]["player"] = max(saved, 60)
-        opts = behaviors.shareable(w, nid, "player")
+        opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
         n["opinions"]["player"] = saved
     fid = w.pick_weighted(opts)
     if fid:
         shared = behaviors.tell(w, nid, "player", fid)
         f = w.facts[shared]
+        note_told(w, nid, speech.story_key(f))     # 之後再講到這件事，知道是今天才講過
         how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
         say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
     else:
