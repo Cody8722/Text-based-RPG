@@ -119,8 +119,8 @@ def choose(w, policy: str, state: dict) -> str:
             nxt = path_step(loc, w.npcs[seller]["location"])
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
-    if herbal and not herbs.has_tools(w) and policy != "idle":
-        # 沒人有貨可買：自己綁一副（木柄藤條上山砍、鐵件跟船家或行商買）
+    if herbal and not herbs.has_tools(w) and policy != "idle" and not herbs.active_sellers(w):
+        # 鎮上沒人賣藥鋤了（暫時賣完的話就等行商補貨）：自己綁一副（木柄藤條上山砍、鐵件跟船家或行商買）
         got = herbs.inv(w)
         if "make_tools" in kinds:
             return "make_tools"
