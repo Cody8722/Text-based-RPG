@@ -25,7 +25,7 @@ def src_label(w, src: str) -> str:
     if src == "notice":
         return "告示"
     if src in w.npcs:
-        return f"聽{w.name(src)}說"
+        return f"聽{T.ref_name(w, src)}說"
     return "聽說"
 
 
@@ -64,18 +64,32 @@ def journal_marks(w, create: bool = False) -> dict:
     return w.player.get("mind", {}).get("journal", {})
 
 
+def story_people(w, f: dict) -> list:
+    """這條事實裡，玩家的版本提到的人（玩家不知道是誰做的，就不算那個人）。"""
+    v = (w.player["knows"].get(f["id"]) or {}).get("view")
+    return [v.get("actor"), v.get("host")] if v is not None else list(f["roles"].values())
+
+
 def journal(w, limit: int = 400) -> list[dict]:
     """見聞錄：以「一件事」為單位。同一個人接連出的事合成一條，顯示最新的日子與消息來源。
     聽起來是同一件事、說法卻不同的幾條，帶同一個 group（只是並排，不標真假）。
     pin／mark 是玩家自己的記號（mark：believe 我信、doubt 我不信），只反映玩家的看法。"""
+    with T.player_view(w):     # 人名照玩家知道的叫：聽過名字才叫名字（content/text.py）
+        return _journal(w, limit)
+
+
+def _journal(w, limit: int) -> list[dict]:
     marks = journal_marks(w)
     pos = learned_order(w)
+    heard = T.heard_names(w)
     out = []
     for facts in speech.stories_of(w, "player").values():
         latest = facts[-1]
         key = entry_key(w, facts, pos)
         info = w.player["knows"][latest["id"]]
-        people = sorted({w.name(r) for f in facts for r in f["roles"].values() if r in w.npcs})
+        refs = sorted({r for f in facts for r in story_people(w, f) if r in w.npcs})
+        people = sorted({T.known_name(w, r, heard) for r in refs})
+        unclear = T.unclear_note(w, refs, heard)
         # 記號跟著這件事走：故事後來多了新的消息、換了代表的那一條，記號也不會掉
         own = [marks[f["id"]] for f in facts if f["id"] in marks]
         own.sort(key=lambda m: m.get("seq", 0))
@@ -91,6 +105,7 @@ def journal(w, limit: int = 400) -> list[dict]:
             **verdicts.entry_verdict(w, facts),
             **({"source_record": rec} if (rec := verdicts.source_record(w, info["src"])) else {}),
             "people": people,
+            **({"unclear": unclear} if unclear else {}),
             "pin": bool(mk.get("pin")),
             "mark": mk.get("mark"),
             "group": None,

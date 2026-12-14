@@ -105,7 +105,7 @@ def namer(w, speaker: str | None, listener: str = "player"):
             return "我"
         if ref == "player":
             return "你" if listener == "player" else _called(w)
-        return w.name(ref)
+        return T.ref_name(w, ref)
 
     return n
 

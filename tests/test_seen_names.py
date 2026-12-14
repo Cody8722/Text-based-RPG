@@ -9,7 +9,7 @@ import unittest
 
 from support import new_world
 
-from rpg import behaviors, sim
+from rpg import behaviors, sim, view
 from rpg import player as player_mod
 from rpg.content import text as T
 
@@ -78,6 +78,69 @@ class SeenNameTests(unittest.TestCase):
                     for i in here:
                         self.assertNotIn(w.npcs[i]["call"], outside, b["text"])
         self.assertGreater(checked, 0)
+
+
+class KnowingSomeoneTests(unittest.TestCase):
+    """認得一個人有兩種方式：見過臉、聽過名字，各自成立（Cody 2026-12-14）。見聞錄寫清楚哪一半不清楚。"""
+
+    def strangers(self, w, k=2):
+        return [i for i in sorted(w.npcs) if w.npcs[i]["status"] == "normal" and i not in w.player["met"]][:k]
+
+    def test_witnessed_stranger_journal_says_name_unknown(self):
+        w = new_world(21, "drifter")
+        a, b = self.strangers(w)
+        gather(w, [a, b], w.player["location"])
+        player_mod.after_action(w)                     # 在同一個地方待過：見過臉
+        w.add_fact("fight", {"attacker": a, "victim": b}, place=w.player["location"], importance=3,
+                   witnesses=["player"], log=False)
+        e = next(x for x in view.journal(w) if x["source"] == "親眼所見")
+        self.assertNotIn(w.npcs[a]["call"], e["text"] + " ".join(e["people"]))
+        self.assertIn(f"一個{w.npcs[a]['role']}：不清楚名字", e["unclear"])
+        self.assertTrue(T.knows_face(w, a))
+        self.assertFalse(T.knows_name(w, a))
+
+    def test_heard_name_journal_says_face_unknown(self):
+        w = new_world(22, "drifter")
+        a, b = self.strangers(w)
+        teller = next(i for i in sorted(w.npcs) if i not in (a, b) and w.npcs[i]["status"] == "normal")
+        w.player["met"].append(teller)
+        fid = w.add_fact("fight", {"attacker": a, "victim": b}, place="market", importance=3, known_by=[teller], log=False)
+        w.learn("player", fid, teller)
+        e = next(x for x in view.journal(w) if x["source"] == f"聽{w.name(teller)}說")
+        self.assertIn(w.npcs[a]["call"], e["text"])
+        self.assertIn(f"{w.npcs[a]['call']}：不清楚長相", e["unclear"])
+        self.assertTrue(T.knows_name(w, a))
+        self.assertFalse(T.knows_face(w, a))
+        # 聽過名字，但當面遇到時對不上臉：在場清單照樣只說身分
+        gather(w, [a], w.player["location"])
+        row = next(r for r in view.present(w) if r["key"] == a)
+        self.assertIsNone(row["name"])
+        self.assertEqual(row["label"], f"一個{w.npcs[a]['role']}")
+
+    def test_overheard_teller_is_not_named_in_source(self):
+        w = new_world(23, "drifter")
+        a, b = self.strangers(w)
+        fid = w.add_fact("fight", {"attacker": b, "victim": "laohe"}, place="market", importance=3, known_by=[a], log=False)
+        w.learn("player", fid, a)                      # 隔桌聽來的：說話的人沒報過名字
+        e = next(x for x in view.journal(w) if x["key"] == fid or fid in x["key"])
+        self.assertEqual(e["source"], f"聽一個{w.npcs[a]['role']}說")
+
+    def test_met_people_have_no_note(self):
+        w = new_world(24, "drifter")
+        a, b = self.strangers(w)
+        w.player["met"] += [a, b]
+        w.add_fact("fight", {"attacker": a, "victim": b}, place="market", importance=3, witnesses=["player"], log=False)
+        for e in view.journal(w):
+            self.assertNotIn("unclear", e)
+
+    def test_ask_label_uses_what_player_knows(self):
+        w = new_world(25, "drifter")
+        a, b = self.strangers(w)
+        self.assertEqual(T.known_label(w, a), f"一個{w.npcs[a]['role']}")
+        w.player["last_seen"][a] = {"day": w.day, "place": "market"}
+        self.assertEqual(T.known_label(w, a), f"見過的那個{w.npcs[a]['role']}")
+        w.player["met"].append(a)
+        self.assertEqual(T.known_label(w, a), w.npcs[a]["call"])
 
 
 if __name__ == "__main__":

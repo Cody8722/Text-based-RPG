@@ -6,11 +6,95 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from .locations import LOCATIONS
+
+# 玩家視角：見聞錄這類「玩家自己記得的事」用玩家知道的叫法——聽過名字才叫名字，不然只說身分。
+_PLAYER_VIEW: ContextVar = ContextVar("player_view", default=None)
+
+
+@contextmanager
+def player_view(w):
+    """在這個區塊裡產生的文字，人名一律照玩家知道的來叫（known_name）。只影響措辭。"""
+    tok = _PLAYER_VIEW.set({"w": w, "heard": heard_names(w)})
+    try:
+        yield
+    finally:
+        _PLAYER_VIEW.reset(tok)
+
+
+def ref_name(w, ref):
+    """說故事、記見聞時怎麼叫一個人：平常是他的稱呼；在 player_view 裡照玩家知道的叫。"""
+    ctx = _PLAYER_VIEW.get()
+    if ctx is not None and ref in w.npcs:
+        return known_name(w, ref, ctx["heard"])
+    return w.name(ref)
 
 
 def _n(w, ref):
-    return w.name(ref) if ref else "某人"
+    return ref_name(w, ref) if ref else "某人"
+
+
+# ---------------- 玩家認得一個人的兩種方式：見過臉、聽過名字 ----------------
+# 見過面（臉）：在同一個地方待過（player["last_seen"] 記著）。聽過名字：從別人嘴裡、告示上聽到過。
+# 兩者各自成立；對得上（當面報過名字，記在 player["met"]）才知道「這張臉就是那個名字」。
+def heard_names(w) -> set:
+    """玩家從別人口中、告示上聽過名字的人（從玩家知道的事與來源推出來，不另外記）。"""
+    out = set()
+    for fid, info in w.player["knows"].items():
+        src = info.get("src")
+        if src not in w.npcs and src not in ("town", "notice"):
+            continue
+        f = w.facts.get(fid)
+        if not f:
+            continue
+        v = info.get("view")
+        refs = (v.get("actor"), v.get("host")) if v is not None else f["roles"].values()
+        out.update(r for r in refs if r in w.npcs)
+    return out
+
+
+def knows_face(w, ref) -> bool:
+    return ref in w.player["met"] or ref in w.player.get("last_seen", {})
+
+
+def knows_name(w, ref, heard: set | None = None) -> bool:
+    return ref in w.player["met"] or ref in (heard if heard is not None else heard_names(w))
+
+
+def known_name(w, ref, heard: set | None = None) -> str:
+    """玩家記得的叫法：聽過名字就叫名字，不然只說身分。"""
+    n = w.npcs.get(ref)
+    if not n:
+        return w.name(ref)
+    return n["call"] if knows_name(w, ref, heard) else f"一個{n['role']}"
+
+
+def known_label(w, ref, heard: set | None = None) -> str:
+    """選項上怎麼稱呼一個人：聽過名字叫名字；只見過臉的是「見過的那個某某」；都沒有就是「一個某某」。"""
+    n = w.npcs.get(ref)
+    if not n:
+        return w.name(ref)
+    if knows_name(w, ref, heard):
+        return n["call"]
+    return f"見過的那個{n['role']}" if knows_face(w, ref) else f"一個{n['role']}"
+
+
+def unclear_note(w, refs, heard: set | None = None) -> str:
+    """見聞錄裡的人，玩家哪一半不清楚：聽過名字但對不上臉的「不清楚長相」，只見過的「不清楚名字」。"""
+    heard = heard if heard is not None else heard_names(w)
+    parts = []
+    for r in refs:
+        n = w.npcs.get(r)
+        if not n or r in w.player["met"]:
+            continue
+        if r in heard:
+            parts.append(f"{n['call']}：不清楚長相")
+        else:
+            parts.append(f"一個{n['role']}：不清楚名字" + ("" if knows_face(w, r) else "，也沒見過"))
+    return "；".join(dict.fromkeys(parts))
 
 
 def seen_name(w, ref):
