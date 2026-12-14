@@ -274,9 +274,10 @@ def owner_of(w: World, prop: str) -> str | None:
     return p["owner"] if p else None
 
 
-# 客人會真的付錢給店主的店（酒館、客棧、賭坊、藥鋪、武館、船家）：店主靠客人付的錢過日子，
+# 客人付的錢夠店主過日子的店（客棧、賭坊、藥鋪）：店主靠客人付的錢過日子，
 # 不再另外每天平白多一份固定收入（那一份等於把生意重算一次，見 rpg/flows.py 的流水帳）。
-CUSTOMER_SHOPS = ("tavern", "inn", "den", "pharmacy", "dojo", "boat")
+# 酒館、武館、船家的客人付的錢不夠（或幾乎沒有客人），留到勞動力那一層再一起改（2026-12-14 Cody 決定）。
+CUSTOMER_SHOPS = ("inn", "den", "pharmacy")
 
 
 def runs_customer_shop(w: World, nid: str) -> bool:

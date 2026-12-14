@@ -1,4 +1,4 @@
-"""丙組第二步：客人會付錢的店，店主不再每天平白多一份固定收入（店主靠客人付的錢過日子）。"""
+"""丙組第二步：客棧、賭坊、藥鋪的店主不再每天平白多一份固定收入（店主靠客人付的錢過日子）。"""
 
 import unittest
 
@@ -14,7 +14,7 @@ class ShopIncomeTests(unittest.TestCase):
         w.weather = "晴"
         keepers = [nid for nid in w.npcs if w.npcs[nid]["status"] == "normal" and sim.runs_customer_shop(w, nid)
                    and not w.npcs[nid].get("bedridden")]
-        self.assertGreaterEqual(len(keepers), 4)
+        self.assertEqual(len(keepers), 3)
         crafts = [nid for nid, n in w.npcs.items() if n["status"] == "normal" and n["income"] >= 8
                   and not sim.runs_customer_shop(w, nid) and n.get("employed", True) and not n.get("bedridden")
                   and n["health"] >= 40 and not n.get("garnished_by")]
