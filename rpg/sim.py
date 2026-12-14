@@ -375,7 +375,9 @@ def loans_daily(w: World):
         if b != "player" and w.money(b) >= ln["due_amount"] and w.day >= ln["due_day"] - 1:
             # 救命優先：還了這筆就買不起家人的藥，越危急越可能先拖著（care.py）
             if w.roll((40 + bent["traits"]["honesty"] * 7) * care.repay_scale(w, bent, ln["due_amount"])):
-                repay(w, ln)
+                fid = repay(w, ln)
+                if lender == "player":
+                    repaid_notice(w, ln, fid)
                 continue
         if w.day <= ln["due_day"]:
             continue
@@ -443,6 +445,22 @@ def repay(w: World, ln: dict, payer: str | None = None):
         if n:
             n.pop("garnished_by", None)
     return fid
+
+
+REPAID_HERE = ["{b}走過來，把欠你的錢數給你：「{amt}文，一文不少。這些天多虧你了。」",
+               "{b}把一串銅錢塞進你手裡：「欠你的{amt}文，還你。」"]
+REPAID_AWAY = ["{b}托人捎來{amt}文，說是還你先前借的那筆錢。",
+               "有人把一個小布包交到你手上：{b}還你的{amt}文，一文不少。"]
+
+
+def repaid_notice(w: World, ln: dict, fid: str | None = None):
+    """借你錢的人把錢還了：玩家一定看得到一句交代。人在你身邊就當面還，不在就托人捎來（世界不為此挪人）。"""
+    from . import speech
+
+    b = ln["borrower"]
+    here = b in w.present_npcs(w.player["location"]) if w.player.get("location") else False
+    pool = REPAID_HERE if here else REPAID_AWAY
+    beat(w, "action", speech.pick(w, "_repaid", pool).format(b=w.name(b), amt=ln["due_amount"]), fid)
 
 
 def able(w: World, nid: str) -> bool:

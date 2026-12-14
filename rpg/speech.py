@@ -376,6 +376,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     return "；".join(p for p in parts if p)
 
 
+DUNNING = {"debt_warning", "debt_threat", "debt_beating", "property_seized"}
 FAMILY_AGAIN = {
     "debt": ["這已經不是頭一回被找上門了", "前前後後被催了好幾回"],
     "fight": ["兩邊這不是頭一回動手了"],
@@ -401,7 +402,8 @@ def story_text(w, facts: list[dict], speaker: str | None = None, listener: str =
     body = spoken(w, latest, speaker=speaker, listener=listener, timed=timed, owner=owner)
     if fam == "health" and latest["type"] == "death" and any(f["type"] in ("ill", "worse") for f in facts[:-1]):
         body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when(w, latest['day']) if timed else '最後'}還是走了"
-    elif len(facts) > 1 and FAMILY_AGAIN.get(fam):
+    elif len(facts) > 1 and FAMILY_AGAIN.get(fam) and (fam != "debt" or sum(f["type"] in DUNNING for f in facts) >= 2):
+        # 債的故事：真的被催討過兩回以上，才說「不是頭一回被找上門」（借了又還清不算）
         body += "，" + pick(w, owner, FAMILY_AGAIN[fam])
     return body
 
