@@ -100,6 +100,7 @@ rpg/
   street.py       當街的場面：吵架、扒手被喊破就跑、當街倒下（人擠人的地方才有；玩家在場醒著才開分岔，不在就自己了結）
   scenestats.py   能碰上的場面有多少（`python -m rpg.cli scenes --policy work|wander|haunt`；只印數字）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
+  flows.py        錢與藥的流水帳＋影子物價（量測工具：只記錄、不改世界；掛在 World.flows，不進存檔與世界雜湊，影子價用獨立亂數；`python -m rpg.cli flows`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨

@@ -5,7 +5,8 @@
   python -m rpg.cli scenes --seeds 40 --days 60 [--policy work|wander|haunt]   能碰上的場面有多少（只印數字）
   python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle] [--skills herbal]   老實過日子的玩家錢夠不夠活（只印數字）
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
-  econ、playcheck、scenes 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
+  econ、playcheck、scenes、flows 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -190,13 +191,30 @@ def cmd_play(a):
             print(f"（{e}）")
 
 
+def cmd_flows(a):
+    from . import flows
+
+    def tick(seed):
+        if a.verbose:
+            print(f"  種子{seed} 跑完", flush=True)
+
+    refuse_holdout("flows", a)
+    runs = flows.collect(a.seeds, a.days, a.first_seed, a.policy, progress=tick, allow_holdout=a.holdout)
+    text = "\n".join(flows.report_lines(flows.summarize(runs, a.days)))
+    print(text)
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
 def main(argv=None):
     from .config import load_dotenv
 
     utf8_stdout()
     load_dotenv()
     a = build_parser().parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes}[a.cmd](a)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
+     "flows": cmd_flows}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -235,6 +253,14 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--strict", action="store_true", help="有任何一項沒通過就以結束碼 1 離開")
     c.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     c.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    f = sub.add_parser("flows")
+    f.add_argument("--seeds", type=int, default=120)
+    f.add_argument("--first-seed", type=int, default=1)
+    f.add_argument("--days", type=int, default=60)
+    f.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    f.add_argument("--out", default="", help="另外把報告寫成 Markdown 檔")
+    f.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
+    f.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     return ap
 
 
