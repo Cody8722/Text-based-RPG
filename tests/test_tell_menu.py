@@ -63,6 +63,30 @@ class TellMenuTests(unittest.TestCase):
         PC._check_tell_menu(run, w, {"actions": [{"id": f"tell:{fid}", "label": "某某的事"}]})
         self.assertTrue(run.viol["R5"]["把玩家自己的事列成「告訴他」"])
 
+    def test_party_is_addressed_as_you(self):
+        w = self.w
+        theft = self.theft()
+        w.learn("player", theft, "town")
+        ids = self.tell_ids("chenbo")       # 失主：玩家說得出是誰拿的，對他是新消息
+        self.assertIn(f"tell:{theft}", ids)
+        label = next(a["label"] for a in dialogue.talk_actions(w, "chenbo") if a["id"] == f"tell:{theft}")
+        self.assertFalse(PC._names_listener(w, "chenbo", label), label)
+        n0 = len(w.feed)
+        dialogue.h_tell(w, "chenbo", theft)
+        said = "\n".join(b["text"] for b in w.feed[n0:])
+        run = PC.Run(11, "scholar", "random", 30)
+        PC._check_told_party(run, w, w.feed[n0:], f"tell:{theft}")
+        self.assertFalse(run.viol["R5"], said)
+
+    def test_playcheck_flags_third_person(self):
+        w = self.w
+        theft = self.theft()
+        w.player["talking_to"] = "chenbo"
+        run = PC.Run(11, "scholar", "random", 30)
+        PC._check_told_party(run, w, [{"kind": "action", "text": f"你跟{w.name('chenbo')}說：「{w.name('chenbo')}的事。」"}],
+                             f"tell:{theft}")
+        self.assertTrue(run.viol["R5"]["「告訴」當事人本人卻用第三人稱叫他"])
+
     def test_playcheck_flags_told_back(self):
         w = self.w
         fid = self.theft()

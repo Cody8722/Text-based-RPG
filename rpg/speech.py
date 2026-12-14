@@ -114,6 +114,8 @@ def namer(w, speaker: str | None, listener: str = "player"):
             return "我"
         if ref == "player":
             return "你" if listener == "player" else _called(w)
+        if ref == listener:
+            return "你"     # 當面講到聽的人自己（失主、被指認的人）：叫「你」，不叫他的名字
         return T.ref_name(w, ref)
 
     return n

@@ -217,7 +217,10 @@ def talk_actions(w, nid) -> list[dict]:
              and p["knows"].get(fs[-1]["id"], {}).get("day", w.day) >= w.day - ASK_RECENT_DAYS]
     for fs in (mine + fresh)[:TELL_LIMIT]:
         with T.player_view(w):     # 玩家要講出去的是自己記得的版本：沒聽過名字的人只說身分
-            label = speech.story_text(w, fs, timed=False, owner="_label")
+            if fs in mine:         # 事情裡有他（失主、被指認的人）：選項就是當面要說的話，講到他叫「你」、講到自己叫「我」
+                label = speech.story_text(w, fs, speaker="player", listener=nid, timed=False, owner="_label")
+            else:
+                label = speech.story_text(w, fs, timed=False, owner="_label")
         out.append(act(f"tell:{fs[-1]['id']}", (label[:38] + "……") if len(label) > 40 else label + "。", "tell"))
     if n["status"] == "normal":
         for amt in (10, 30, 50):
