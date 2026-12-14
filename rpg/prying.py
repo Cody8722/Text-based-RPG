@@ -110,9 +110,8 @@ HEARD = ["{n}打量了你一眼：「聽說你到處在打聽{a}？」", "{n}：
 
 def remark(w, nid: str) -> str | None:
     """被打聽的人當面問你；聽說你到處打聽的人，有時會說一句。每件事只提一次。"""
-    p = w.player
     n = w.npcs[nid]
-    done = p.setdefault("remarked", {}).setdefault(nid, {})
+    done = w.text.setdefault("remarked", {}).setdefault(nid, {})
     mine = sorted(reversed(list(n["knows"])), key=lambda x: 0 if (w.facts.get(x) or {}).get("roles", {}).get("about") == nid else 1)
     for fid in mine:
         f = w.facts.get(fid)

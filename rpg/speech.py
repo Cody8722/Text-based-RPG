@@ -28,8 +28,8 @@ LINE_MEMORY = 14
 def text_rng(w, owner: str) -> random.Random:
     """文字專用的亂數：由世界種子、時間、說話的人、第幾句話決定。
     挑哪個句子不消耗 world.rng——措辭怎麼變，世界的走向都完全一樣；同一個存檔讀回來，挑到的句子也一樣。"""
-    n = w.player.get("said_n", 0) + 1
-    w.player["said_n"] = n
+    n = w.text.get("said_n", 0) + 1
+    w.text["said_n"] = n
     return random.Random(f"{w.seed}:{w.clock}:{owner}:{n}")
 
 
@@ -47,7 +47,7 @@ def pick(w, owner: str, pool: list[str], optional: bool = False, keep: int = LIN
         return None
     if owner in PURE_OWNERS:
         return pool[0]
-    mem = w.player.setdefault("said", {}).setdefault(owner, [])
+    mem = w.text.setdefault("said", {}).setdefault(owner, [])
     fresh = [x for x in pool if x not in mem]
     if not fresh:
         if optional:
@@ -69,7 +69,7 @@ def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
     """以「天」為單位的記性：pool 裡 days 天內出現過的句子不再挑；全都在冷卻就回傳 None（寧可不說）。"""
     if not pool:
         return None
-    mem = w.player.setdefault("said_day", {}).setdefault(owner, {})
+    mem = w.text.setdefault("said_day", {}).setdefault(owner, {})
     for x in [x for x, d in mem.items() if w.day - d >= days]:
         del mem[x]          # 冷卻過了就忘掉，存檔不會一直長
     fresh = [x for x in pool if x not in mem]
@@ -585,7 +585,7 @@ def deed_remark(w, nid) -> str | None:
     不是每個人都會提——當事人、在場的人、捕快一定會，其他人看性子。回傳整句台詞或 None。"""
     p = w.player
     n = w.npcs[nid]
-    remarked = p.setdefault("remarked", {}).setdefault(nid, {})
+    remarked = w.text.setdefault("remarked", {}).setdefault(nid, {})
     best = None
     for key, facts in stories_of(w, nid).items():
         # 玩家自己告訴他的事，他不會再拿來對玩家說一遍

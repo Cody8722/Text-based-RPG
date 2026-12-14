@@ -307,9 +307,8 @@ NOD_UPHELD = ["{n}：「聽說那個賊，是你跟捕頭指出來的？眼睛�
 
 def remark(w, nid: str) -> str | None:
     """見面時提起你的指認：被你指認的人、被你冤枉的人、失主一定會說；其他聽說的人看性子。每件事只提一次。"""
-    p = w.player
     n = w.npcs[nid]
-    done = p.setdefault("remarked", {}).setdefault(nid, {})
+    done = w.text.setdefault("remarked", {}).setdefault(nid, {})
     name = w.name(nid)
 
     def mine_first(fid):    # 跟自己切身有關的（被指認、被冤枉、自己是失主）先說

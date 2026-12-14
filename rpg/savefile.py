@@ -2,7 +2,7 @@
 
 一個存檔檔案是一個 JSON 物件：
 
-    {"version": 3, "meta": {...}, "world": {...World.to_dict()...}}
+    {"version": 4, "meta": {...}, "world": {...World.to_dict()...}, "text": {...World.text_to_dict()...}}
 
 - `world` 是整個世界：事實、知識、RNG 狀態都在裡面，一起存、一起讀（CLAUDE.md：不要另開生命週期不同的記憶庫）。
 - `meta` 只是給「選存檔槽」畫面看的摘要（出身、第幾日、在哪、種子、存檔時間），內容都是玩家自己看得到的東西；
@@ -13,6 +13,8 @@
   - 整個檔案仍是 World.to_dict()、一個時辰已改成 6 格（試玩回饋一）。
   兩種都在 2 → 3 這一步換成現在的格式：有包裝的換算時間，沒包裝的補上包裝。
 - 版本 3：包成 {version, meta, world}，一個時辰 6 格。
+- 版本 4：措辭的記性（誰說過哪句、文字亂數的計數、聽過的鎮上瑣事、誰提過玩家的哪件事：`said`、`said_n`、`said_day`、`small_news`、`remarked`）從 `world.player` 搬到最外層的 `text`。
+  它只影響「怎麼說」，不是世界狀態；搬出來之後，換一套措辭，世界雜湊照樣一樣。仍然跟世界存在同一個檔案裡、一起讀寫。
 
 改 world 結構時：把 SAVE_VERSION 加一，在 MIGRATIONS 補一個「舊版 → 新版」的函式（只吃 dict、回傳 dict），
 並在 tests/test_savefile.py 加一份舊版的樣本檔測試。不要直接改舊的遷移函式。
@@ -27,7 +29,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 3
+SAVE_VERSION = 4
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -72,7 +74,16 @@ def _v2_to_v3(d: dict) -> dict:
     return {"version": 3, "meta": {}, "world": world}
 
 
-MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3}
+def _v3_to_v4(d: dict) -> dict:
+    """版本 3 的措辭記性在 world.player 裡；版本 4 搬到最外層的 text。"""
+    from .world import split_text_memory
+
+    world = d["world"]
+    text = split_text_memory(world.get("player") or {})
+    return {"version": 4, "meta": d.get("meta") or {}, "world": world, "text": text}
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4}
 
 
 def migrate(d: dict) -> tuple[dict, int]:
@@ -166,7 +177,8 @@ class SaveStore:
 
     def write(self, slot: int, world, meta_extra: dict | None = None):
         meta = {**summarize(world), "saved_at": int(time.time()), **(meta_extra or {})}
-        self._write(self.path(slot), {"version": SAVE_VERSION, "meta": meta, "world": world.to_dict()})
+        self._write(self.path(slot), {"version": SAVE_VERSION, "meta": meta, "world": world.to_dict(),
+                                         "text": world.text_to_dict()})
 
     def _write(self, path: str, d: dict):
         os.makedirs(self.root, exist_ok=True)

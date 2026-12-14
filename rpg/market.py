@@ -252,7 +252,7 @@ def rival_remark(w, nid: str) -> str | None:
     stage = sore_rival(w, nid)
     if not stage:
         return None
-    done = w.player.setdefault("remarked", {}).setdefault(nid, {})
+    done = w.text.setdefault("remarked", {}).setdefault(nid, {})
     if done.get("rival_day") == w.day:
         return None
     done["rival_day"] = w.day

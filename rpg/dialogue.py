@@ -534,7 +534,7 @@ def h_ask_news(w, nid, _):
     if w.roll(40 + n["traits"]["gossip"] * 6 + bonus - again * 15) and share_one(w, nid, None):
         return
     # 鎮上的瑣事：玩家聽過的不再聽一遍（不管是誰說的）
-    heard = w.player.setdefault("small_news", [])
+    heard = w.text.setdefault("small_news", [])
     pool = T.LOCAL_NEWS.get(w.player["location"], []) + T.SMALL_NEWS
     fresh = [x for x in pool if x not in heard]
     if again or not fresh:
