@@ -23,7 +23,7 @@ BACKGROUNDS = {
     "herbalist": {"name": "遊方郎中", "money": 45, "prowess": 4.0,
                   "desc": "略懂醫術，背著一個藥箱四處行醫。看得出人的病，藥材在你手裡能多撐幾天。"},
     "heir": {"name": "離家的少爺", "money": 130, "prowess": 3.0,
-             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。",
+             "desc": "跟家裡大吵一架之後跑了出來，帶出來的盤纏比一般旅人寬裕些，卻不太知道一碗麵多少錢、錢花得也快。",
              "upkeep": (3, 7)},   # 吃不慣粗茶淡飯：頭七天每天多花這麼多（market.daily_cost）；錢多也容易被盯上
     "drifter": {"name": "流浪漢", "money": 15, "prowess": 5.0,
                 "desc": "沒有家，也沒有要去的地方。在哪裡都睡得著，街頭巷尾的人反而跟你比較親。"},
@@ -594,9 +594,8 @@ def do_move(w: World, dest: str):
     p = w.player
     p["location"] = dest
     p["talking_to"] = None
+    mark = len(w.feed)
     sim.advance(w, COST["move"])
-    if w.pending:
-        return
     # 最近剛來過的地方就不再整段描寫，免得長街這種樞紐一直重複
     visits = p.setdefault("visits", {})
     night = w.period in NIGHT_PERIODS
@@ -608,6 +607,12 @@ def do_move(w: World, dest: str):
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
     visits[dest] = [w.clock, night]
+    # 走路的這段工夫裡在目的地發生的事（路人小事、撞見的場面），寫在「你來到……」之後：
+    # 人還沒到，不該先看到當地的景象（第三輪試玩）。換日的那句清晨仍在最前面。
+    arrive = w.feed.pop()
+    new = w.feed[mark:]
+    at = mark + max((i + 1 for i, b in enumerate(new) if b["kind"] == "day"), default=0)
+    w.feed.insert(at, arrive)
 
 
 def do_look(w: World):

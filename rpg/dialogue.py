@@ -258,27 +258,38 @@ def talk_actions(w, nid) -> list[dict]:
         for jid in known_jailed(w):
             if p["money"] >= 50:
                 out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "money"))
+        # 指認：一樁案子只列一次（同一筆失竊的幾份報失算一樁），只列最近的幾樁、每樁幾個人
+        # （第三輪試玩：一次跳出 19 個指認選項）。說過的人不再列成可按的選項，一樁案子只留一行提醒。
+        crimes = {}
         for fid in p["knows"]:
             f = w.facts.get(fid)
             if f and f["type"] == "theft_report":
                 case = next((c for c in w.cases.values() if c["crime"] in (fid, f["data"].get("crime")) and c["status"] == "open"), None)
                 if case is None and f["roles"]["victim"] != "player":
                     continue
-                said = accuse.player_claims(w, accuse.crime_of(f))
-                for ref in people_of_interest(w, "zhao")[:6]:
-                    if ref == f["roles"]["victim"]:
-                        continue
-                    who = T.known_label(w, ref, heard)
-                    if ref in said:   # 同一樁案子同一個人，說過就不能再說一次
-                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
-                    else:
-                        out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
+                crimes[accuse.crime_of(f)] = fid          # 同一樁案子留最後聽到的那份報失
+        recent = sorted(crimes.values(), key=lambda x: (w.facts[x]["day"], w.facts[x].get("period", 0)), reverse=True)
+        people = people_of_interest(w, "zhao")
+        for fid in recent[:ACCUSE_CASES]:
+            f = w.facts[fid]
+            said = accuse.player_claims(w, accuse.crime_of(f))
+            told = [ref for ref in said if ref in w.npcs][:1]
+            for ref in told:   # 同一樁案子同一個人，說過就不能再說一次
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
+            for ref in [r for r in people if r != f["roles"]["victim"] and r not in said][:ACCUSE_PEOPLE]:
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
     if nid == "banxian" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("fortune", "請半仙算一卦（5文）", "role"))
     if nid == "zhang" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("alms", "給他五文錢買點吃的", "role"))
     out.append(act("end_talk", "結束談話", "talk"))
     return out
+
+
+ACCUSE_CASES = 2      # 跟捕頭指認：最多列最近幾樁案子
+ACCUSE_PEOPLE = 4     # 每樁案子最多列幾個人（最近聽說的事裡的人在前）
 
 
 # 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
