@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from string import Formatter
+
 from . import behaviors, care, mind, reactions
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
@@ -41,18 +43,30 @@ def emit(w: World, fid: str, place: str | None):
         if tpl:
             beat(w, "witness", fmt(w, w.rng.choice(tpl), f), fid)
         else:
-            beat(w, "witness", T.fact_text(w, f), fid)
+            beat(w, "witness", T.fact_text(w, f, as_seen=True), fid)
     elif place and w.player["location"] and f["type"] in T.DISTANT and place in LOCATIONS.get(w.player["location"], {}).get("neighbors", []):
         beat(w, "distant", T.DISTANT[f["type"]], None)
 
 
 def fmt(w: World, tpl: str, f: dict) -> str:
-    vals = {k: w.name(v) for k, v in f["roles"].items()}
-    vals.update({k: v for k, v in f["data"].items() if isinstance(v, (str, int))})
+    """玩家親眼看到的那一句：認識的人叫名字，不認識的只說身分（同一個人第二次出現叫「那個某某」）。"""
+    names = T.seen_names(w, f["roles"])
+    data = {k: v for k, v in f["data"].items() if isinstance(v, (str, int))}
+    seen: set[str] = set()
+    out = []
     try:
-        return tpl.format(**vals)
-    except (KeyError, IndexError):
-        return T.fact_text(w, f)
+        for lit, field, spec, conv in Formatter().parse(tpl):
+            out.append(lit)
+            if field is None:
+                continue
+            if field in names:
+                out.append(names[field][1] if field in seen else names[field][0])
+                seen.add(field)
+            else:
+                out.append(format(data[field], spec or ""))
+        return "".join(out)
+    except (KeyError, IndexError, ValueError):
+        return T.fact_text(w, f, as_seen=True)
 
 
 def witnesses_at(w: World, place: str, exclude=(), notice_pct: float = 100) -> list[str]:

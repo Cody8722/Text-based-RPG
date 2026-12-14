@@ -617,7 +617,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", speech.pick(w, "_overhear", OVERHEAR).format(n=w.name(t), s=body), fid)
+            sim.beat(w, "overheard", speech.pick(w, "_overhear", OVERHEAR).format(n=T.seen_name(w, t), s=body), fid)
             return
 
 

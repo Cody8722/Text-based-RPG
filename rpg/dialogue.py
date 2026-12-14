@@ -133,9 +133,11 @@ def talk_actions(w, nid) -> list[dict]:
     out = [act("chat", talk_spec(w, nid)["label"], "talk"), act("ask_news", "問問最近鎮上有什麼事", "talk"),
            act("ask_self", f"問問{w.name(nid)}最近過得怎麼樣", "talk")]
     asked = (p.get("convo") or {}).get("asked", {}) if (p.get("convo") or {}).get("nid") == nid else {}
+    heard = T.heard_names(w)
     for ref in people_of_interest(w, nid):
         if not asked.get(f"ask_about:{ref}"):   # 這場談話裡問過的人就不再列出
-            out.append(act(f"ask_about:{ref}", f"打聽{w.name(ref)}", "ask"))
+            # 叫法照玩家知道的：沒聽過名字的人，只能說「見過的那個某某」（content/text.known_label）
+            out.append(act(f"ask_about:{ref}", f"打聽{T.known_label(w, ref, heard)}", "ask"))
     # 能說出去的是「一件事」（一個故事），不是見聞錄的每一行
     stories = sorted(speech.stories_of(w, "player").values(), key=lambda fs: (fs[-1]["day"], fs[-1]["id"]), reverse=True)
     tried = p.get("told_to", {}).get(nid, {})
@@ -208,10 +210,11 @@ def talk_actions(w, nid) -> list[dict]:
                 for ref in people_of_interest(w, "zhao")[:6]:
                     if ref == f["roles"]["victim"]:
                         continue
+                    who = T.known_label(w, ref, heard)
                     if ref in said:   # 同一樁案子同一個人，說過就不能再說一次
-                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{w.name(ref)}——你已經跟捕頭說過了", "accuse", hint="info"))
+                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
                     else:
-                        out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{w.name(ref)}", "accuse"))
+                        out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
     if nid == "banxian" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("fortune", "請半仙算一卦（5文）", "role"))
     if nid == "zhang" and n["status"] == "normal" and p["money"] >= 5:

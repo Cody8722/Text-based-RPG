@@ -187,7 +187,8 @@ def r_gossip(w, n):
         if w.learn("player", shared, n["id"], view=views.retell(w, n["id"], "player", shared)):
             from .content import text as T
 
-            sim.beat(w, "overheard", f"你聽見{w.name(n['id'])}壓低聲音對{w.name(listener)}說：「{T.fact_text(w, w.facts[shared], speaker=n['id'], listener=listener)}」", shared)
+            names = T.seen_names(w, {"a": n["id"], "b": listener})   # 叫不出名字的人，旁白只說身分
+            sim.beat(w, "overheard", f"你聽見{names['a'][0]}壓低聲音對{names['b'][0]}說：「{T.fact_text(w, w.facts[shared], speaker=n['id'], listener=listener)}」", shared)
 
 
 # ---------------- 揣測：還沒破的竊案，大家聊著聊著就有了「嫌犯」 ----------------

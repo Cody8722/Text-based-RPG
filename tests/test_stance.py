@@ -75,6 +75,7 @@ class RumorSlantTests(unittest.TestCase):
         self.assertEqual(fb["data"]["slant"], "soft")
         self.assertLess(fb["data"]["amount"], 40, "someone the thief once helped plays it down")
         # 見聞錄：兩個版本各自一條、來源分開、歸在同一組，讓玩家自己比對；不標真假
+        w.player["met"] += [self.DEBTOR, self.FRIEND]     # 當面聽他們說的：認得這兩個人
         entries = [e for e in view.journal(w) if e["key"] in (a, b)]
         self.assertEqual(len(entries), 2)
         self.assertEqual({e["source"] for e in entries}, {f"聽{w.name(self.DEBTOR)}說", f"聽{w.name(self.FRIEND)}說"})

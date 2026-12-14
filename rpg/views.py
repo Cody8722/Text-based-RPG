@@ -157,7 +157,9 @@ def _who(w, ref, speaker, listener):
         from . import bonds
 
         return "你" if listener == "player" else bonds.player_called(w)
-    return w.name(ref)
+    from .content import text as T
+
+    return T.ref_name(w, ref)
 
 
 EFFECT_TEXT = {

@@ -524,7 +524,7 @@
   function journalMatches(j, q) {
     if (!q) return true;
     const hay = [j.text, j.source, dayLabel(j.day), ...j.people, j.mark ? MARKS[j.mark] : "", j.pin ? "釘選" : "", j.doubt ? "遲疑" : "",
-      j.verdict ? VERDICTS[j.verdict] : "", j.verdict_note || ""].join(" ");
+      j.verdict ? VERDICTS[j.verdict] : "", j.verdict_note || "", j.unclear || ""].join(" ");
     return q.split(/\s+/).every((t) => hay.includes(t));
   }
 
@@ -569,6 +569,7 @@
       }
       meta.append(tools);
       d.append(meta, el("div", "jtext", j.text));
+      if (j.unclear) d.append(el("div", "jnote jwho", j.unclear));
       if (j.verdict_note) d.append(el("div", "jnote", j.verdict_note));
       if (j.source_record) d.append(el("div", "jnote jsrc", j.source_record));
       if (inGroup) d.classList.add("in-group");

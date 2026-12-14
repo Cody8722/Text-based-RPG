@@ -6,11 +6,124 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from .locations import LOCATIONS
+
+# 玩家視角：見聞錄這類「玩家自己記得的事」用玩家知道的叫法——聽過名字才叫名字，不然只說身分。
+_PLAYER_VIEW: ContextVar = ContextVar("player_view", default=None)
+
+
+@contextmanager
+def player_view(w):
+    """在這個區塊裡產生的文字，人名一律照玩家知道的來叫（known_name）。只影響措辭。"""
+    tok = _PLAYER_VIEW.set({"w": w, "heard": heard_names(w)})
+    try:
+        yield
+    finally:
+        _PLAYER_VIEW.reset(tok)
+
+
+def ref_name(w, ref):
+    """說故事、記見聞時怎麼叫一個人：平常是他的稱呼；在 player_view 裡照玩家知道的叫。"""
+    ctx = _PLAYER_VIEW.get()
+    if ctx is not None and ref in w.npcs:
+        return known_name(w, ref, ctx["heard"])
+    return w.name(ref)
 
 
 def _n(w, ref):
-    return w.name(ref) if ref else "某人"
+    return ref_name(w, ref) if ref else "某人"
+
+
+# ---------------- 玩家認得一個人的兩種方式：見過臉、聽過名字 ----------------
+# 見過面（臉）：在同一個地方待過（player["last_seen"] 記著）。聽過名字：從別人嘴裡、告示上聽到過。
+# 兩者各自成立；對得上（當面報過名字，記在 player["met"]）才知道「這張臉就是那個名字」。
+def heard_names(w) -> set:
+    """玩家從別人口中、告示上聽過名字的人（從玩家知道的事與來源推出來，不另外記）。"""
+    out = set()
+    for fid, info in w.player["knows"].items():
+        src = info.get("src")
+        if src not in w.npcs and src not in ("town", "notice"):
+            continue
+        f = w.facts.get(fid)
+        if not f:
+            continue
+        v = info.get("view")
+        refs = (v.get("actor"), v.get("host")) if v is not None else f["roles"].values()
+        out.update(r for r in refs if r in w.npcs)
+    return out
+
+
+def knows_face(w, ref) -> bool:
+    return ref in w.player["met"] or ref in w.player.get("last_seen", {})
+
+
+def knows_name(w, ref, heard: set | None = None) -> bool:
+    return ref in w.player["met"] or ref in (heard if heard is not None else heard_names(w))
+
+
+def known_name(w, ref, heard: set | None = None) -> str:
+    """玩家記得的叫法：聽過名字就叫名字，不然只說身分。"""
+    n = w.npcs.get(ref)
+    if not n:
+        return w.name(ref)
+    return n["call"] if knows_name(w, ref, heard) else f"一個{n['role']}"
+
+
+def known_label(w, ref, heard: set | None = None) -> str:
+    """選項上怎麼稱呼一個人：聽過名字叫名字；只見過臉的是「見過的那個某某」；都沒有就是「一個某某」。"""
+    n = w.npcs.get(ref)
+    if not n:
+        return w.name(ref)
+    if knows_name(w, ref, heard):
+        return n["call"]
+    return f"見過的那個{n['role']}" if knows_face(w, ref) else f"一個{n['role']}"
+
+
+def unclear_note(w, refs, heard: set | None = None) -> str:
+    """見聞錄裡的人，玩家哪一半不清楚：聽過名字但對不上臉的「不清楚長相」，只見過的「不清楚名字」。"""
+    heard = heard if heard is not None else heard_names(w)
+    parts = []
+    for r in refs:
+        n = w.npcs.get(r)
+        if not n or r in w.player["met"]:
+            continue
+        if r in heard:
+            parts.append(f"{n['call']}：不清楚長相")
+        else:
+            parts.append(f"一個{n['role']}：不清楚名字" + ("" if knows_face(w, r) else "，也沒見過"))
+    return "；".join(dict.fromkeys(parts))
+
+
+def seen_name(w, ref):
+    """旁白（玩家親眼看到、親耳聽到的那一句）怎麼叫這個人：認識的叫名字，沒對上臉的只說身分。
+    玩家角色叫不出名字的人，畫面上也不能替他叫出來（資訊不越權）。"""
+    if ref == "player":
+        return "你"
+    n = w.npcs.get(ref) if ref else None
+    if not n:
+        return _n(w, ref)
+    return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
+
+
+def seen_names(w, refs: dict) -> dict:
+    """一句旁白裡的幾個角色（key → 人）：不認識的同一個人第二次出現叫「那個某某」；
+    兩個不認識的人身分一樣，後一個叫「另一個某某」。回傳 key → (第一次的叫法, 之後的叫法)。"""
+    out = {}
+    used_roles = {}
+    for k, ref in refs.items():
+        n = w.npcs.get(ref) if ref else None
+        if not n or ref in w.player["met"]:
+            name = seen_name(w, ref)
+            out[k] = (name, name)
+            continue
+        role = n["role"]
+        first = f"一個{role}" if used_roles.get(role, ref) == ref else f"另一個{role}"
+        used_roles.setdefault(role, ref)
+        out[k] = (first, f"那個{role}" if first.startswith("一個") else f"另一個{role}")
+    return out
 
 
 def _loc(place):
@@ -63,15 +176,16 @@ def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player
 
 
 # ---------------- 事實 → 一句話（見聞錄、傳話、算命都用它） ----------------
-def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
-    out = _fact_text(w, f, speaker=speaker, listener=listener)
+def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
+    """as_seen：這是旁白（玩家親眼看到的），不認識的人只說身分（seen_name）。"""
+    out = _fact_text(w, f, speaker=speaker, listener=listener, as_seen=as_seen)
     tail = slant_tail(f) + because_tail(w, f, speaker=speaker, listener=listener)
     if tail and out.endswith("。"):
         out = out[:-1] + tail + "。"
     return out
 
 
-def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
+def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
     """speaker：說這句話的人（提到自己時用「我」）；listener：聽的人（是玩家時，提到玩家用「你」）。"""
     r, d, t = f["roles"], f["data"], f["type"]
 
@@ -83,7 +197,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player")
             from .. import bonds
 
             return bonds.player_called(w)
-        return _n(w, ref)
+        return seen_name(w, ref) if as_seen else _n(w, ref)
 
     amt = d.get("amount")
     if t == "grudge":
