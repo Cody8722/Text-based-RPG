@@ -420,10 +420,54 @@ def loans_daily(w: World):
         else:
             overdue = w.day - ln["due_day"]
             w.adjust_opinion(lender, b, -2)
+            if b == "player":
+                dun_player(w, ln, overdue)
             if overdue >= 5 and w.npcs[lender]["traits"]["kind"] >= 7 and w.opinion(lender, b) >= 30:
                 ln["status"] = "forgiven"
                 w.add_fact("debt_forgiven", {"lender": lender, "borrower": b}, secrecy="private", importance=2,
                            known_by=[lender, b], causes=[ln.get("fact")])
+
+
+# 玩家欠鎮上人的錢過了期：通常會被催。哪天來催、催得多兇都擲骰（記進 _roll_log），沒有一定哪天。
+DUN_PCT = 35            # 過期第一天來催的機率（%）；每多拖一天加 DUN_PCT_STEP
+DUN_PCT_STEP = 12
+DUN_HARSH_PCT = 20      # 催得很兇的基本機率：好面子的、拖得越久越容易；心腸軟的少一些
+DUN_FIRM_PCT = 50
+DUN_HIT = {"mild": 1, "firm": 4, "harsh": 8}
+DUN_FACE = {
+    "mild": ["{n}瞧見你，猶豫了一下才開口：「那{amt}文……你手頭方便的時候，記得還我。」"],
+    "firm": ["{n}攔住你：「說好七天還的{amt}文，日子早過了。你打算拖到什麼時候？」"],
+    "harsh": ["{n}當著旁人的面數落你：「借錢的時候好聲好氣，到了日子就裝沒事人？那{amt}文，今天就得給個說法！」"],
+}
+DUN_WORD = {
+    "mild": ["有人捎話來：{n}問你，借的那{amt}文什麼時候方便還。"],
+    "firm": ["有人捎話來：{n}說借你的{amt}文早過了日子，要你給個準話。"],
+    "harsh": ["有人捎話來，{n}的話說得很難聽：借了{amt}文就不見人影，再不還，就要上門去要了。"],
+}
+
+
+def dun_player(w: World, ln: dict, overdue: int):
+    from . import speech
+
+    lender = ln["lender"]
+    n = w.npcs.get(lender)
+    if not n or n["status"] != "normal":
+        return
+    if not w.roll_logged("dun", DUN_PCT + DUN_PCT_STEP * (overdue - 1), lender=lender, overdue=overdue):
+        return
+    tr = n["traits"]
+    harsh = DUN_HARSH_PCT + (tr.get("pride", 5) - 5) * 4 - (tr.get("kind", 5) - 5) * 4 + overdue * 4
+    if w.roll_logged("dun_harsh", harsh, lender=lender):
+        sev = "harsh"
+    elif w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
+        sev = "firm"
+    else:
+        sev = "mild"
+    w.adjust_opinion(lender, "player", -DUN_HIT[sev])
+    p = w.player
+    here = n["location"] == p["location"] and not p.get("jailed_until", 0) >= w.day
+    pool = DUN_FACE if here else DUN_WORD
+    beat(w, "action", speech.pick(w, "_dun", pool[sev]).format(n=w.name(lender), amt=ln["due_amount"]))
 
 
 def pick_collector(w: World) -> str | None:

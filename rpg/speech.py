@@ -408,7 +408,10 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))
         for a in accs:
             mine = believed_thief(w, speaker, claim_key(w, a))
-            # 自己就是下手的人：別人冤枉誰都好，照樣跟著傳（不會說溜嘴）
+            # 自己就是下手的人：別人冤枉誰都好，照樣跟著傳（不會說溜嘴）——
+            # 只是這段對話裡自己已經把它推給了別人，就照剛才的說法講，不改口
+            if mine == speaker:
+                mine = convo_claims(w, speaker).get(claim_key(w, a))
             if mine and mine not in (a["roles"].get("accused"), speaker):
                 doubted.append((a, mine))
         accs = [a for a in accs if a not in [d[0] for d in doubted]]

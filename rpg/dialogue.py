@@ -13,7 +13,7 @@ from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
 
 TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend", "collect", "give_med",
-              "work", "buy_med", "treat", "train", "borrow", "repay_own", "pay_for", "bribe_release", "bail",
+              "work", "buy_med", "treat", "train", "borrow", "ask_loan", "repay_own", "pay_for", "bribe_release", "bail",
               "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self"}
 
 FREE_KINDS = {"accused"}     # 提醒按鈕（「你已經跟捕頭說過了」）：對方回一句就完，不花時間（player.TALK_TICKS 標 0）
@@ -185,6 +185,12 @@ def talk_actions(w, nid) -> list[dict]:
                 out.append(act(f"lend:{amt}", f"借{w.name(nid)}{amt}文（約定七天後還）", "money"))
         for ln in w.open_loans(borrower=nid, lender="player"):
             out.append(act(f"collect:{ln['id']}", f"提醒{w.name(nid)}欠你的{ln['due_amount']}文", "money"))
+        if nid != "qian":
+            for ln in w.open_loans(borrower="player", lender=nid):
+                if p["money"] >= ln["due_amount"]:
+                    out.append(act(f"repay_own:{ln['id']}", f"把欠{w.name(nid)}的{ln['due_amount']}文還了", "money"))
+            if can_ask_loan(w, nid):
+                out.append(act("ask_loan", f"開口跟{w.name(nid)}借點錢", "money"))
         for aid, label in promises.offers(w, nid):
             out.append(act(aid, label, "promise"))
         if p["inventory"].get("medicine", 0) > 0 and (n.get("bedridden") or n["condition"] != "healthy" or
@@ -210,8 +216,9 @@ def talk_actions(w, nid) -> list[dict]:
     if nid == "qian" and n["status"] == "normal":
         mine = w.open_loans(borrower="player", lender="qian")
         if not mine and w.opinion("qian", "player") > -40:
-            out.append(act("borrow:50", "跟錢三爺借五十文", "role", hint="risky"))
-            out.append(act("borrow:100", "跟錢三爺借一百文", "role", hint="risky"))
+            for amt in (50, 100):
+                out.append(act(f"borrow:{amt}", f"跟錢三爺借{CN_AMT[amt]}文（{QIAN_DAYS_CN}天後還{qian_due(amt)}文，拖一天加{qian_late(amt)}文）",
+                               "role", hint="risky"))
         for ln in mine:
             if p["money"] >= ln["due_amount"]:
                 out.append(act(f"repay_own:{ln['id']}", f"把欠的{ln['due_amount']}文還清", "role"))
@@ -738,6 +745,11 @@ def h_give(w, nid, amt):
     say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'thanks')}")
 
 
+LEND_GOODWILL = 8      # 借錢給人，對方當下的感激（記在這筆帳上：錢當天就討回去，這份感激也跟著沒了）
+EARLY_SORE_PCT = 45    # 還沒到期就上門討：對方不痛快的基本機率（%）；好面子的更容易、過了越多天越不在意
+EARLY_SORE = (2, 8)    # 不痛快時，態度掉多少（擲骰）
+
+
 def h_lend(w, nid, amt):
     amt = int(amt)
     got = w.transfer("player", nid, amt)
@@ -746,8 +758,9 @@ def h_lend(w, nid, amt):
     from .player import deed
 
     deed(w, fid)
-    w.add_loan("player", nid, got, 7, 0, fact_id=fid)
-    w.adjust_opinion(nid, "player", 8)
+    lid = w.add_loan("player", nid, got, 7, 0, fact_id=fid)
+    w.loans[lid]["goodwill"] = LEND_GOODWILL
+    w.adjust_opinion(nid, "player", LEND_GOODWILL)
     w.stress(nid, -8)
     say(w, nid, f"{w.name(nid)}接過錢：{voice(w, nid, 'thanks')}頓了頓又說：「七天，七天之內一定還你。」")
 
@@ -757,12 +770,108 @@ def h_collect(w, nid, lid):
     if not ln or ln["status"] != "open":
         return
     n = w.npcs[nid]
+    early = w.day < ln["due_day"]
+    same_day = ln.get("opened_day") == w.day
     if w.money(nid) >= ln["due_amount"] and w.roll(30 + n["traits"]["honesty"] * 7):
         sim.repay(w, ln)
-        say(w, nid, f"{w.name(nid)}把錢數給你：「拿去吧，一文不少。」")
+        if same_day:
+            # 當天借、當天討回去：這筆錢等於沒借過，借錢那一下的感激也收回去了；也不算一起經歷過一件事
+            w.adjust_opinion(nid, "player", -ln.get("goodwill", 0))
+            rapport.unnote_shared(w, nid)
+            rapport.unnote_exchanges(w, nid, 2)     # 借、討這兩來一往一筆勾銷：不能靠一借一還刷熟
+        sore = early and early_sore(w, nid, ln)
+        if sore:
+            say(w, nid, f"{w.name(nid)}把錢數給你，臉色不大好看：「拿去吧，一文不少。才借出手就來討，怕我跑了不成？」")
+        else:
+            say(w, nid, f"{w.name(nid)}把錢數給你：「拿去吧，一文不少。」")
     else:
         w.adjust_opinion(nid, "player", -5)
-        say(w, nid, f"{w.name(nid)}面有難色：「再……再寬限幾天。」")
+        if early:
+            early_sore(w, nid, ln)
+            say(w, nid, f"{w.name(nid)}面有難色：「不是說好七天嗎？日子還沒到呢……再寬限幾天。」")
+        else:
+            say(w, nid, f"{w.name(nid)}面有難色：「再……再寬限幾天。」")
+
+
+def early_sore(w, nid, ln) -> bool:
+    """還沒到期就上門討：對方會不會不痛快、不痛快到什麼程度，都擲骰（沒有一定）。"""
+    n = w.npcs[nid]
+    days = w.day - ln.get("opened_day", w.day)
+    pct = EARLY_SORE_PCT + (n["traits"].get("pride", 5) - 5) * 5 - days * 6
+    if not w.roll(pct):
+        return False
+    w.adjust_opinion(nid, "player", -w.rng.randint(*EARLY_SORE))
+    return True
+
+
+# ---------------------------------------------------------------- 跟人開口借錢
+# 誰肯借、借多少，看交情那一層肯讓你先欠多少（bonds.credit_limit：朋友以上才有）、對方手頭、對方的性子（擲骰）。
+# 條件由對方在對話裡說出口：多少、幾天還、要不要利錢；不肯借的人會說為什麼，順口指點錢三爺那條路。
+FRIEND_LOAN_DAYS = 7
+FRIEND_LOAN_MAX = 50
+FRIEND_LOAN_KEEP = 20    # 對方自己手頭至少留這麼多
+QIAN_DAYS, QIAN_DAYS_CN, QIAN_INTEREST = 4, "四", 30
+CN_AMT = {50: "五十", 100: "一百"}
+
+
+def qian_due(amt: int) -> int:
+    return int(round(amt * (100 + QIAN_INTEREST) / 100))
+
+
+def qian_late(amt: int) -> int:
+    return max(1, amt // 20)       # 跟 sim.loans_daily 逾期加利息同一個算法
+
+
+def can_ask_loan(w, nid) -> bool:
+    from . import limits
+
+    n = w.npcs[nid]
+    if limits.is_child(w, nid) or n.get("bedridden") or w.open_loans(borrower="player", lender=nid):
+        return False
+    return w.flags.get("_loan_asked", {}).get(nid) != w.day     # 同一個人一天問一次
+
+
+def friend_loan_amount(w, nid) -> int:
+    room = min(bonds.credit_limit(w, nid), FRIEND_LOAN_MAX, w.money(nid) - FRIEND_LOAN_KEEP)
+    return max(0, room // 10 * 10)
+
+
+def qian_hint(w, nid) -> str:
+    if nid == "qian" or w.npcs.get("qian", {}).get("status") != "normal":
+        return ""
+    return (f"「真急著用，賭坊的{w.name('qian')}肯借，五十、一百都行——不過{QIAN_DAYS_CN}天就得連本帶三成利還，"
+            f"拖一天還要再加。」")
+
+
+def h_ask_loan(w, nid, _):
+    asked = w.flags.setdefault("_loan_asked", {})
+    asked[nid] = w.day
+    for k in [k for k, d in asked.items() if d != w.day]:
+        del asked[k]
+    nm = w.name(nid)
+    mine = w.open_loans(borrower="player")
+    amt = friend_loan_amount(w, nid)
+    if any(ln["due_day"] < w.day for ln in mine):
+        say(w, nid, f"{nm}擺擺手：「你外頭還有過了期沒還的帳吧？先把那頭了了，再來說。」")
+        return
+    if not bonds.can(w, nid, "credit"):
+        say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
+        return
+    if amt < 10:
+        say(w, nid, f"{nm}嘆了口氣：「我自己手頭也緊，實在挪不出來。」" + qian_hint(w, nid))
+        return
+    if not w.roll(behaviors.lend_chance(w, nid, "player")):
+        say(w, nid, f"{nm}猶豫了半天：「這回……真的不方便。你別見怪。」" + qian_hint(w, nid))
+        return
+    got = w.transfer(nid, "player", amt)
+    fid = w.add_fact("loan", {"lender": nid, "borrower": "player"}, place=w.player["location"],
+                     data={"amount": got, "due": w.day + FRIEND_LOAN_DAYS}, secrecy="private", importance=2,
+                     known_by=[nid])
+    from .player import deed
+
+    deed(w, fid)
+    w.add_loan(nid, "player", got, FRIEND_LOAN_DAYS, 0, fact_id=fid)
+    say(w, nid, f"{nm}數了{got}文塞給你：「先拿去用。七天之內還我就成，不收你利錢。過了日子，我可是會來討的。」")
 
 
 def h_give_med(w, nid, _):
@@ -840,17 +949,25 @@ def h_borrow(w, nid, amt):
     from .player import deed
 
     deed(w, fid)
-    w.add_loan("qian", "player", got, 4, 30, fact_id=fid)
-    say(w, nid, f"{w.name(nid)}笑瞇瞇地把錢推給你：「四天後，連本帶利{w.loans[f'L{w.loan_seq}']['due_amount']}文。我的規矩，你懂的。」")
+    w.add_loan("qian", "player", got, QIAN_DAYS, QIAN_INTEREST, fact_id=fid)
+    say(w, nid, f"{w.name(nid)}笑瞇瞇地把錢推給你：「{QIAN_DAYS_CN}天後，連本帶利{w.loans[f'L{w.loan_seq}']['due_amount']}文。"
+                f"晚一天，加{qian_late(got)}文。我的規矩，你懂的。」")
 
 
 def h_repay_own(w, nid, lid):
     ln = w.loans.get(lid)
-    if ln and ln["status"] == "open" and w.money("player") >= ln["due_amount"]:
+    if ln and ln["status"] == "open" and ln["borrower"] == "player" and w.money("player") >= ln["due_amount"]:
         from .player import deed
 
+        late = w.day > ln["due_day"]
         deed(w, sim.repay(w, ln))
-        say(w, nid, f"{w.name(nid)}：「好說，好說。下次再來。」")
+        if nid == "qian":
+            say(w, nid, f"{w.name(nid)}：「好說，好說。下次再來。」")
+        elif late:
+            say(w, nid, f"{w.name(nid)}把錢收下：「總算還了。下回可別再拖。」")
+        else:
+            w.adjust_opinion(nid, "player", 3)
+            say(w, nid, f"{w.name(nid)}把錢收下，點點頭：「有借有還，再借不難。」")
 
 
 def h_pay_for(w, nid, lid):
@@ -943,7 +1060,7 @@ def h_alms(w, nid, _):
 HANDLERS = {
     "chat": h_chat, "ask_news": h_ask_news, "ask_about": h_ask_about, "ask_self": h_ask_self, "tell": h_tell,
     "give": h_give, "lend": h_lend, "collect": h_collect, "give_med": h_give_med, "work": h_work,
-    "buy_med": h_buy_med, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow,
+    "buy_med": h_buy_med, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
     "repay_own": h_repay_own, "pay_for": h_pay_for, "bribe_release": h_bribe_release, "bail": h_bail,
     "accuse": h_accuse, "accused": h_accuse, "promise": h_promise, "fortune": h_fortune, "alms": h_alms,
 }

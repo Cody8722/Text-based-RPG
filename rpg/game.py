@@ -195,7 +195,7 @@ class Game:
             self.save()
             return self.response(beats)
 
-    def mark_journal(self, key, pin=None, mark="keep") -> dict:
+    def mark_journal(self, key, pin=None, mark=view.KEEP) -> dict:
         """見聞錄上的記號：只寫進玩家腦中，不花時間、不推進世界、不說書。"""
         with self.lock:
             if self.world is None:

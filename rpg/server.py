@@ -16,7 +16,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import devtools
+from . import devtools, view
 from .game import Game, SlotOccupied
 from .player import ActionError
 
@@ -117,7 +117,8 @@ def make_handler(game: Game, debug: bool):
                 if u.path == "/api/journal":
                     # 玩家在見聞錄上做的記號；欄位是封閉的，多的一律不看
                     pin = body.get("pin")
-                    mark = body["mark"] if "mark" in body else "keep"
+                    # mark：believe／doubt／null（清除）；不帶 mark 就不改。回應帶整份見聞錄，回讀一致
+                    mark = body["mark"] if "mark" in body else view.KEEP
                     return self._send(200, game.mark_journal(body.get("key"), pin, mark))
                 return self._send(404, {"error": "not found"})
             except SlotOccupied as e:

@@ -67,6 +67,20 @@ def note_shared(w, nid: str):
         del days[:-20]
 
 
+def unnote_shared(w, nid: str):
+    """今天那件「一起經歷的事」被收回了（例如借出去的錢當天就討回來）：把今天這一筆拿掉。"""
+    a = acquaint(w.player).get(nid)
+    if a and w.day in a.get("shared", []):
+        a["shared"].remove(w.day)
+
+
+def unnote_exchanges(w, nid: str, k: int):
+    """剛才那幾來一往不算數（例如借出去又當場討回來）。"""
+    a = acquaint(w.player).get(nid)
+    if a:
+        a["talks"] = max(0, a["talks"] - k)
+
+
 def familiarity_word(p: dict, nid: str) -> str:
     a = acquaint(p).get(nid)
     talks, days = (a["talks"], a["days"]) if a else (0, 0)
@@ -102,6 +116,8 @@ def observe(w, nid: str, announce: bool = False, why: str | None = None):
         old["level"] = lv
     if lv != old["level"]:
         up = lv > old["level"]
+        # 原因只寫方向對得上的：上門要債、袖手旁觀不會是交情變好的原因（那是更早的事累積的），就留空
+        why = None if up and why in bonds.COOLING_WHY else why
         old["level_change"] = {"dir": "up" if up else "down", "day": w.day, "level": lv, "why": why}
         old["level"] = lv
         told = old.setdefault("told", [])

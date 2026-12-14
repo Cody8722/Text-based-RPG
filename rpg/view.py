@@ -72,7 +72,8 @@ def story_people(w, f: dict) -> list:
 
 def journal(w, limit: int = 400) -> list[dict]:
     """見聞錄：以「一件事」為單位。同一個人接連出的事合成一條，顯示最新的日子與消息來源。
-    聽起來是同一件事、說法卻不同的幾條，帶同一個 group（只是並排，不標真假）。
+    聽起來是同一件事、說法卻不同的幾條，帶同一個 group（只是並排，不標真假）；每一條都有 group，
+    只有一條的自成一組，versions 是這一組有幾種說法。
     pin／mark 是玩家自己的記號（mark：believe 我信、doubt 我不信），只反映玩家的看法。"""
     with T.player_view(w):     # 人名照玩家知道的叫：聽過名字才叫名字（content/text.py）
         return _journal(w, limit)
@@ -122,6 +123,8 @@ def _journal(w, limit: int) -> list[dict]:
         sig = e.pop("_sig")
         e.pop("_order")
         if not sig:
+            e["group"] = e["key"]        # 沒有可比的特徵：自成一組（每一條都有組名，前端不用猜 null）
+            members[e["key"]] = members.get(e["key"], 0) + 1
             continue
         g = open_group.get(sig)
         if g:
@@ -132,8 +135,7 @@ def _journal(w, limit: int) -> list[dict]:
         e["group"] = gid
         members[gid] = members.get(gid, 0) + 1
     for e in out:
-        if e["group"] and members[e["group"]] < 2:
-            e["group"] = None
+        e["versions"] = members[e["group"]]     # 這一組有幾種說法；1＝只有這一條
     if len(out) > limit:   # 太舊的放掉，但玩家自己釘選或標記過的一定留著
         out = out[:limit] + [e for e in out[limit:] if e["pin"] or e["mark"]]
     return out
@@ -158,15 +160,20 @@ def _journal_entry_facts(w, key: str) -> list[str] | None:
     return None
 
 
-def mark_journal(w, key, pin=None, mark="keep") -> None:
+# 見聞錄記號的值域（POST /api/journal 的 mark）：believe＝我信、doubt＝我不信、null＝清除；不帶 mark＝不改。
+JOURNAL_MARKS = ("believe", "doubt")
+KEEP = object()   # 「不改」只能用不帶欄位表示，不是一個可以送的值（以前收 "keep" 卻什麼都不存，回讀是 null，容易誤會）
+
+
+def mark_journal(w, key, pin=None, mark=KEEP) -> None:
     """玩家在見聞錄上做記號。只寫進玩家腦中，不花時間、不擲骰、不讓任何人知道。
-    key 必須是見聞錄裡現有的一條；pin 是 True/False/None（不變）；mark 是 believe/doubt/None（清除）/"keep"（不變）。"""
+    key 必須是見聞錄裡現有的一條；pin 是 True/False/None（不變）；mark 是 believe/doubt/None（清除）／KEEP（不變）。"""
     if not isinstance(key, str) or _journal_entry_facts(w, key) is None:
         raise player_mod.ActionError("見聞錄裡沒有這一條")
     if pin is not None and not isinstance(pin, bool):
-        raise player_mod.ActionError("記號格式錯誤")
-    if mark not in ("keep", None, "believe", "doubt"):
-        raise player_mod.ActionError("記號格式錯誤")
+        raise player_mod.ActionError("pin 只收 true（釘選）、false（取消）；不改就不要帶 pin")
+    if mark is not KEEP and mark is not None and mark not in JOURNAL_MARKS:
+        raise player_mod.ActionError("mark 只收 believe（我信）、doubt（我不信）或 null（清除）；不改就不要帶 mark")
     marks = journal_marks(w, create=True)
     current = {}
     for fid in _journal_entry_facts(w, key):   # 以前記在這件事其他條目上的記號，一併收成一份
@@ -175,7 +182,7 @@ def mark_journal(w, key, pin=None, mark="keep") -> None:
             if m.get("seq", 0) >= current.get("seq", 0):
                 current = m
     new = {"pin": bool(current.get("pin")) if pin is None else pin,
-           "mark": current.get("mark") if mark == "keep" else mark}
+           "mark": current.get("mark") if mark is KEEP else mark}
     if new["pin"] or new["mark"]:
         seq = max([m.get("seq", 0) for m in marks.values()] + [current.get("seq", 0)]) + 1
         marks[key] = {**new, "seq": seq}
@@ -219,7 +226,23 @@ def deeds(w, limit: int = 40) -> list[dict]:
     out += [(fp["day"], n + i, fp["text"]) for i, fp in enumerate(p.get("footprints", []))]
     # 同一天裡照做的先後：事實依加入順序，里程碑依記下的回合（跟事實的回合交錯時，以日子為主）
     out.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return [{"day": w.display_day(d), "text": t} for d, _, t in out[:limit]]
+    # 同一天做了一模一樣的事（例如給同一個人兩回一樣多的錢）：足跡上併成一條，註明幾回，不重複列
+    merged: list[list] = []
+    for d, _, t in out:
+        last = next((m for m in reversed(merged) if m[0] == d and m[1] == t), None)
+        if last:
+            last[2] += 1
+        else:
+            merged.append([d, t, 1])
+    from .bonds import CN_NUM
+
+    def times(t: str, k: int) -> str:
+        if k < 2:
+            return t
+        n = CN_NUM.get(k, str(k))
+        return t[:-1] + f"，這天一共{n}回。" if t.endswith("。") else t + f"（這天一共{n}回）"
+
+    return [{"day": w.display_day(d), "text": times(t, k)} for d, t, k in merged[:limit]]
 
 
 def self_view(w) -> dict:

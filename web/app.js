@@ -598,7 +598,7 @@
       if (S.jchip === "pin") items = items.filter((j) => j.pin);
       else if (S.jchip === "believe" || S.jchip === "doubt") items = items.filter((j) => j.mark === S.jchip);
       else if (S.jchip === "settled") items = items.filter((j) => j.verdict);
-      else if (S.jchip === "versions") items = items.filter((j) => j.group && all.filter((x) => x.group === j.group).length > 1);
+      else if (S.jchip === "versions") items = items.filter((j) => (j.versions || 1) > 1);
       if (!items.length) {
         list.append(el("p", "empty", all.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));
         return;
