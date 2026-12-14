@@ -125,8 +125,9 @@ def do_stall(w, domain: str):
     spend_work(w)
     market.note_stall(w)
     patient = market.named_patient(w, domain)
+    start = w.clock
     if patient:
-        market.see_patient(w, patient, domain)
+        market.see_patient(w, patient, domain)     # 看診、施治花的工夫算在這一個時辰裡
     customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
     # 一個時辰就那麼點工夫：招呼得了的客人有限；具名的病人看得久，占掉兩個人的工夫
     customers = min(customers, STALL_SLOTS - (PATIENT_SLOTS if patient else 0))
@@ -149,7 +150,7 @@ def do_stall(w, domain: str):
                witnesses=sim.witnesses_at(w, loc, exclude=("player",)), log=False)
     for nid in present:
         w.adjust_opinion(nid, "player", 1)
-    sim.advance(w, COST["work"])
+    sim.advance(w, max(0, COST["work"] - (w.clock - start)))
 
 
 def domains(e: dict) -> set[str]:
