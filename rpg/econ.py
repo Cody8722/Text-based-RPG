@@ -67,8 +67,7 @@ def choose(w, policy: str, state: dict) -> str:
     if "alms_gruel" in kinds:     # 買不起飯：廟前的施粥
         return "alms_gruel"
     night = w.period in NIGHT_PERIODS
-    tired = p["health"] < 35
-    if night or tired:
+    if night:                     # 睡覺只在入夜出現；白天累了也只能撐到晚上
         inn_ok = policy != "frugal" and p["money"] >= 40
         if "rest_inn" in ids and inn_ok:
             return "rest_inn"

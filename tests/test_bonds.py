@@ -124,6 +124,7 @@ class LevelTests(unittest.TestCase):
         start = w.day
         while w.day < start + 7:
             if w.period >= 4:
+                w.player["slept_for"] = w.day + 1    # 當作夜裡睡過了
                 sim.advance_to_next_dawn(w)
                 w.pending = None
                 continue

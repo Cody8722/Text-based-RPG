@@ -244,8 +244,12 @@ ROUGH_DEFAULT = ("出門找個屋簷底下將就一夜", "你出了門，找了�
 
 def sleep_actions(w: World) -> list[dict]:
     """在哪裡睡：住得起店就住店；土地廟的屋簷下不收錢；入夜以後，在哪兒都找得到地方將就一夜。
-    住不起店也要看得出為什麼（掌櫃報的價、你身上有多少），並指出哪裡不收錢。"""
+    住不起店也要看得出為什麼（掌櫃報的價、你身上有多少），並指出哪裡不收錢。
+
+    睡覺只在入夜、深夜出現，一覺睡到清晨（最多兩個時辰）；白天不能「睡到天亮」，不然會整整跳過一天。"""
     p = w.player
+    if w.period not in NIGHT_PERIODS:
+        return []
     loc = p["location"]
     out = []
     inn = market.inn_price(w)
@@ -257,7 +261,7 @@ def sleep_actions(w: World) -> list[dict]:
                             hint="info"))
     if loc == "temple":
         out.append(act_("sleep_temple", "在廟簷下將就睡一晚", "here"))
-    elif w.period in NIGHT_PERIODS and not (loc == "inn" and p["money"] >= inn):
+    elif not (loc == "inn" and p["money"] >= inn):
         out.append(act_("sleep_rough", ROUGH_SPOTS.get(loc, ROUGH_DEFAULT)[0], "here"))
     return out
 
@@ -670,6 +674,8 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
         # 睡在廟裡，錢袋可能被摸走
         _night_thief(w, "temple")
     p["talking_to"] = None
+    p["slept_for"] = w.day + 1      # 這一覺睡到明天清晨；清晨時用它判斷昨夜有沒有睡
+    p["sleepless"] = 0
     sleep_through(w)
     if w.pending:
         return
@@ -878,9 +884,37 @@ def player_daily(w: World):
         sim.beat(w, "system", HUNGER[min(p["hungry_days"], len(HUNGER)) - 1])
     if p["money"] < market.meal_price(w) * 2:
         floor_hint(w)
+    up_all_night = night_without_sleep(w)
     cap = 100 if p["background"] == "drifter" or p.get("lodging_until", 0) >= w.day else market.TEMPLE_CAP
-    if p["health"] < cap and not p.get("hungry_days"):
+    if p["health"] < cap and not p.get("hungry_days") and not up_all_night:
         w.heal("player", min(3, cap - p["health"]))
+
+
+SLEEPLESS_PCT = 50       # 熬一整夜，身子吃不消的機率（%）；連著熬，每多一夜再加 SLEEPLESS_STEP
+SLEEPLESS_STEP = 20
+SLEEPLESS_HURT = (4, 8)
+SLEEPLESS_HIT = ["一夜沒合眼，天亮時頭重腳輕，眼前一陣一陣發黑。",
+                 "熬了一整夜，身子骨像被抽乾了，腳步都是虛的。",
+                 "整夜沒睡，太陽一出來，額角就突突地跳，渾身發冷。"]
+SLEEPLESS_MISS = ["一夜沒睡，眼睛又乾又澀。還撐得住，只是今天身子緩不過來。",
+                  "熬了一夜，天亮了你還強打著精神。身子是撐住了，卻也沒歇回來。"]
+
+
+def night_without_sleep(w: World) -> bool:
+    """清晨時看昨夜有沒有睡。沒睡：今天身子不會自己緩過來，另外擲骰看熬不熬得住（連著熬越來越難）。
+    不是必然：每一夜各擲一次（`roll_logged`，記進隱藏的 `_roll_log`），夾在 3～97%。"""
+    p = w.player
+    if p.get("slept_for") == w.day:
+        return False
+    n = p.get("sleepless", 0) + 1
+    p["sleepless"] = n
+    if w.roll_logged("sleepless", SLEEPLESS_PCT + SLEEPLESS_STEP * (n - 1), nights=n):
+        # 這裡在清晨換日的半途：不在這裡昏倒（昏倒會再睡到下一個清晨），最多熬到只剩一口氣
+        w.hurt("player", min(w.rng.randint(*SLEEPLESS_HURT), max(0, p["health"] - 1)))
+        sim.beat(w, "system", speech.pick(w, "_sleepless", SLEEPLESS_HIT))
+    else:
+        sim.beat(w, "system", speech.pick(w, "_sleepless", SLEEPLESS_MISS))
+    return True
 
 
 # ---------------- 介入（玩家在場時的分岔點） ----------------
