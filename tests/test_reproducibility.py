@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "0000000000000000"      # 待重算
+GOLDEN = "4f9fe5b8074f1c19"      # 2026-12-14 第二輪修正（新面孔不重名、孩子身分限制、自由行動、換兇手只看自己的版本等）一起合入後重新產生；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
