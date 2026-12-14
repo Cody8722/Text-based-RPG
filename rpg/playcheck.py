@@ -43,7 +43,7 @@
 
 - R4 人走了就不再出場（第五輪試玩）：同一刻裡，一個人已經被抓走、死了、逃了，或在你面前走開、歇下了，
   後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
-  只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）不算。不比對句子。
+  只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）、回想與聽來的消息不算。不比對句子。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -675,6 +675,8 @@ def _check_tell(run: Run, w, v, beats, aid: str):
 
 
 GONE_TYPES = P.GONE_TYPES                          # R4：被抓走、死了、逃了
+# 寫「眼前正在發生」的片段；回想、聽來的消息、告示這類講的是已經發生的事，提到他不算
+PRESENT_KINDS = {"action", "witness", "speech", "approach", "rapport", "ambient"}
 ACTING_ROLES = ("collector", "attacker", "thief", "host", "giver", "lender", "accuser", "helper", "payer", "guard")
 
 
@@ -714,7 +716,7 @@ def _check_gone(run: Run, w, aid: str):
                 what = "人走了還在出手"
             elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
                 what = "人走了還寫他的臉色變化"
-            else:
+            elif b["kind"] in PRESENT_KINDS:
                 narr, _ = _quoted_split(b["text"])
                 if any(n in narr for n in names.get(x, ())):
                     what = "人走了旁白裡還有他"
