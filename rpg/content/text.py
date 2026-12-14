@@ -191,6 +191,16 @@ def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", 
     return out
 
 
+def owned_thing(w, name: str, owner: str | None) -> str:
+    """產業名裡已經帶著主人（「陳伯的雜貨攤」），句子又寫「{主人}的{產業}」時，拿掉重複的那一截。"""
+    n = getattr(w, "npcs", {}).get(owner) if owner else None
+    if n and name:
+        for alias in (n.get("call"), n.get("name")):
+            if alias and name.startswith(alias + "的"):
+                return name[len(alias) + 1:]
+    return name
+
+
 def _self_ref(w, text: str, speaker: str | None) -> str:
     """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
     if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
@@ -245,7 +255,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "debt_beating":
         return f"{g('attacker')}為了討{g('lender')}的債，把{g('victim')}打傷了。"
     if t == "property_seized":
-        return f"{g('lender')}收走了{g('debtor')}的{_self_ref(w, d.get('property', '產業'), speaker)}抵債。"
+        return f"{g('lender')}收走了{g('debtor')}的{owned_thing(w, d.get('property', '產業'), f['roles'].get('debtor'))}抵債。"
     if t == "debt_transferred":
         return f"{g('debtor')}還不出錢，{g('lender')}的債落到了保人{g('guarantor')}頭上。"
     if t == "debt_forgiven":
