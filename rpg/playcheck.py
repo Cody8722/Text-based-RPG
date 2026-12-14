@@ -37,6 +37,7 @@ from collections import Counter, defaultdict
 
 from . import econ
 from . import player as P
+from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
@@ -48,11 +49,13 @@ CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3":
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
 STUCK_STEPS = 60                       # 連續這麼多步時間都沒動＝卡住
+FACE_KINDS = {"overheard", "witness"}   # 當場看到、聽到的片段：叫名字要先對上臉
+TALK_TOPIC_KINDS = {"chat", "say"}      # 閒聊：旁白轉述對方聊起的人
 SAMPLES = 3                            # 每種違規留幾個樣本
 
 # 做活的動作（進帳算「做活」）
 WORK_KINDS = {"cure", "stall", "work_dock", "work", "gruel", "convoy", "diagnose"}
-ROLLED_KINDS = {"steal"}               # 結果是擲骰決定、但沒記進 _roll_log 的（報告裡另外標出來）
+ROLLED_KINDS: set = set()          # 結果是擲骰決定、但沒記進 _roll_log 的（報告裡另外標出來；目前沒有）
 COLLAPSE_TEXT = "眼前一黑"              # player.check_collapse 的那一句：昏倒是世界決定的被迫長時段
 LOAN_KINDS = {"borrow", "collect"}     # 借來的、收回自己借出去的：不是賺的，也不算機運
 DAILY_WORK_CAP = 60                    # 不是做活、也沒擲骰的進帳，一天超過這個數就報錯（做活單日最高見報告）
@@ -64,7 +67,7 @@ AMBIGUOUS_NAMES = {"石頭", "半仙"}
 PLACE_NAMES = sorted({loc["name"] for loc in LOCATIONS.values()}, key=len, reverse=True)
 MONEY_WORDS = ("文", "錢", "銅", "銀", "帳", "價")
 BODY_WORDS = ("飯", "飢", "軟", "傷", "痛", "疼", "餓", "病", "累", "虛", "暈", "血", "打", "拳", "踢", "咳", "燒", "冷", "倒", "身子",
-              "力氣", "腰", "骨", "醒", "睡", "熬", "發飄", "頭")
+              "力氣", "腰", "骨", "醒", "睡", "熬", "發飄", "頭", "胸", "發黑")
 INTERNAL_KEYS = {"traits", "opinions", "knows", "stress", "genes", "truth", "roles", "rumor_of", "causes", "cases",
                  "loans", "blame", "schedule", "rng_state", "mischief_log", "true_culprit", "secrecy", "importance",
                  "need_fact", "income", "wage", "decay", "jail_until"}
@@ -272,6 +275,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             act = next((a for a in actions if a["id"] == aid), None)
             kind = aid.split(":")[0]
             ticks = label_ticks(aid, act) if act else None
+            owed = _owed_to_player(w)
             before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
                       "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w)}
@@ -336,7 +340,14 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             delta = w.player["money"] - before["money"]
             rolled = [r for r in w.flags.get("_roll_log", [])[before["rolls"]:]] if \
                 len(w.flags.get("_roll_log", [])) > before["rolls"] else []
-            if delta > 0:
+            back = sum(amt for lid, amt in owed.items() if w.loans[lid]["status"] != "open")
+            if back and delta > 0:          # 借出去的錢還回來了（sim.repaid_notice 一定有一句交代）：不是賺的
+                run.income["借還款：還回來的"] += min(back, delta)
+                delta_rest = delta - min(back, delta)
+            else:
+                delta_rest = delta
+            if delta_rest > 0:
+                delta_kept, delta = delta, delta_rest
                 if kind in WORK_KINDS:
                     src = "做活"
                     run.daily_work[before["day"]] += delta
@@ -351,6 +362,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                     src = "其他：" + kind
                     run.daily_odd[before["day"]][src] += delta
                 run.income[src] += delta
+                delta = delta_kept
             if delta and not any(x in said for x in MONEY_WORDS):
                 run.flag("A9", "錢變了，敘事沒提到錢", action=aid, delta=delta, text=prose[:160], day=before["day"])
             dh = w.player["health"] - before["health"]
@@ -366,6 +378,11 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             if not run.loop[need]:
                 run.flag("A5", f"一局下來沒有{need}", money=run.money)
     return run
+
+
+def _owed_to_player(w) -> dict:
+    """玩家借出去、還沒收回的錢（loan id → 該還的數目）。"""
+    return {lid: ln["due_amount"] for lid, ln in w.loans.items() if ln["lender"] == "player" and ln["status"] == "open"}
 
 
 def _heard_count(w) -> int:
@@ -385,11 +402,20 @@ def _absorb_heard(v: dict, names, known: set):
 def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before: set):
     """A4：引號外的敘事、選項、在場清單出現玩家還不認得的人名。"""
     talked = aid.split(":", 1)[1] if aid.startswith("talk:") else None
+    introduced = set(w.player["met"]) - met_before      # 這一步當面報了名字的人（「說自己叫阿牛」）
+    known |= T.heard_names(w)       # 聽過名字就算叫得出（PR 27「認得」：見過臉、聽過名字各自成立）
     for b in beats:
         outside, inside = _quoted_split(b["text"])
         if b.get("speaker"):
             outside += "\n" + b["speaker"]
-        new = names_in(outside, names) - known - met_before - {talked}
+        if b["kind"] in FACE_KINDS:
+            # 親眼看到、親耳聽到的當場：只聽過名字、沒對上臉的人，也不能直接叫出名字
+            for nid in names_in(outside, names) - met_before - set(w.player["met"]) - {talked}:
+                run.flag("A4", "當場的人沒對上臉就叫出名字", name=w.npcs[nid]["call"], kind=b["kind"],
+                         text=b["text"][:160], action=aid, day=w.day)
+        new = names_in(outside, names) - known - met_before - {talked} - introduced
+        if aid.split(":")[0] in TALK_TOPIC_KINDS:
+            new = set()     # 閒聊的旁白在轉述對方聊到的人（「你和小李聊起趙捕頭的臭脾氣」）：名字是對方說出口的
         for nid in new:
             run.flag("A4", "敘事叫出不認得的人名", name=w.npcs[nid]["call"], kind=b["kind"], text=b["text"][:160],
                      action=aid, day=w.day)
