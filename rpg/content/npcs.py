@@ -307,7 +307,7 @@ NPCS = {
     },
     "xiaohu": {
         "name": "小虎", "call": "小虎", "aliases": ["小虎", "小鬼", "那孩子"],
-        "role": "孤兒", "home": "temple", "work": "street",
+        "role": "孤兒", "home": "temple", "work": "street", "child": True,
         "schedule": ["temple", "street", "market", "street", "tavern", "temple"],
         "traits": {"kind": 5, "greed": 5, "temper": 4, "courage": 6, "honesty": 3, "gossip": 6, "pride": 4, "vice": 1},
         "money": (0, 3), "income": 2,

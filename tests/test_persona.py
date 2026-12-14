@@ -1,0 +1,142 @@
+"""身分限制（rpg/limits.py）與 playcheck 的 R1 檢查。
+
+試玩回饋（2026-12-14 監督頻道六局）：臥床的林嬸開口說「先欠著也不打緊，改天來家裡吃頓飯」、
+八九歲的小虎打傷大人、請人吃飯；當事人講舊恩怨時用第三人稱叫自己的名字。
+這些在規則層擋：交情再深，身分做不來的事就不會有這個選項；很少做的事份量很小，但不是零。
+"""
+
+import unittest
+
+from support import new_world
+
+from rpg import behaviors, bonds, limits, playcheck, rapport, speech
+from rpg.content import text as T
+
+
+def befriend(w, nid, lv_op=80):
+    if nid not in w.player["met"]:
+        w.player["met"].append(nid)
+    rapport.acquaint(w.player)[nid] = {"talks": 40, "days": 30, "last_day": w.day, "shared": list(range(6))}
+    w.npcs[nid]["opinions"]["player"] = lv_op
+
+
+class LimitsTests(unittest.TestCase):
+    def setUp(self):
+        self.w = new_world(5, "drifter")
+
+    def test_who_is_who(self):
+        w = self.w
+        self.assertTrue(limits.is_child(w, "xiaohu"))
+        self.assertFalse(limits.is_child(w, "aniu"))
+        self.assertTrue(limits.is_bedridden(w, "linshen"))
+        self.assertFalse(limits.is_child(w, "player"))
+
+    def test_deep_friendship_still_cannot_do_what_the_body_cannot(self):
+        w = self.w
+        for nid in ("xiaohu", "linshen", "aniu"):
+            befriend(w, nid)
+        self.assertGreaterEqual(bonds.effective(w, "aniu"), 3)
+        self.assertTrue(bonds.can(w, "aniu", "invite"))
+        for nid in ("xiaohu", "linshen"):
+            self.assertGreaterEqual(bonds.effective(w, nid), 3)
+            for ability in ("invite", "credit", "vouch"):
+                self.assertFalse(bonds.can(w, nid, ability), (nid, ability))
+            self.assertEqual(bonds.credit_limit(w, nid), 0)
+            self.assertTrue(bonds.can(w, nid, "seek_help"), "can still come to you for help")
+
+    def test_unlock_lines_only_promise_what_they_can_do(self):
+        w = self.w
+        for nid in ("xiaohu", "linshen"):
+            for lv in (3, 4, 5):
+                for line in bonds.unlock_lines(w, nid, lv):
+                    for word in playcheck.PERSONA_WORDS:
+                        self.assertNotIn(word, line)
+        self.assertEqual(bonds.unlock_lines(w, "aniu", 3), bonds.UNLOCK_LINES[3])
+
+    def test_a_child_rarely_fights_gambles_or_drinks_but_never_zero(self):
+        w = self.w
+        for b in ("fight", "gamble", "drink"):
+            s = limits.behavior_scale(w, "xiaohu", b)
+            self.assertGreater(s, 0)
+            self.assertLess(s, 0.5)
+        self.assertEqual(limits.behavior_scale(w, "aniu", "fight"), 1.0)
+
+    def test_a_child_cannot_hurt_a_grown_up(self):
+        w = self.w
+        adult = "tie"
+        for x in ("xiaohu", adult):
+            w.npcs[x]["location"] = "street"
+        before = w.npcs[adult]["health"]
+        w.npcs["xiaohu"]["health"] = 100
+        orig = behaviors.strength
+        behaviors.strength = lambda w_, ref: 99 if ref == "xiaohu" else 1      # 這一架小虎佔了上風
+        try:
+            fid, winner = behaviors.resolve_fight(w, "xiaohu", adult, "street")
+        finally:
+            behaviors.strength = orig
+        self.assertEqual(winner, "xiaohu")
+        self.assertEqual(w.npcs[adult]["health"], before)
+        self.assertNotEqual(w.npcs[adult]["condition"], "injured")
+        f = w.facts[fid]
+        self.assertTrue(f["data"].get("escaped"))
+        text = T.fact_text(w, f)
+        self.assertNotIn("打傷", text)
+        self.assertNotIn("打傷", speech.spoken(w, f))
+
+    def test_grown_ups_still_hurt_each_other(self):
+        w = self.w
+        self.assertTrue(limits.overpowers(w, "tie", "aniu"))
+        self.assertTrue(limits.overpowers(w, "tie", "xiaohu"))
+        self.assertFalse(limits.overpowers(w, "xiaohu", "tie"))
+        self.assertFalse(limits.overpowers(w, "xiaohu", "player"))
+
+    def test_child_is_weaker(self):
+        w = self.w
+        w.npcs["aniu"]["traits"].update(w.npcs["xiaohu"]["traits"])
+        w.npcs["aniu"]["health"] = w.npcs["xiaohu"]["health"]
+        self.assertLess(behaviors.strength(w, "xiaohu"), behaviors.strength(w, "aniu") - 4)
+
+
+class SelfReferenceTests(unittest.TestCase):
+    def test_old_grudge_told_by_one_of_the_two(self):
+        w = new_world(5, "drifter")
+        fid = w.add_fact("grudge", {"a": "laohe", "b": "wu"},
+                         data={"reason": "吳伯曾經在鎮口扣下老何的一船貨，老何賠掉了半年的收入"}, log=False)
+        f = w.facts[fid]
+        for speaker, other in (("laohe", "wu"), ("wu", "laohe")):
+            said = T.fact_text(w, f, speaker=speaker)
+            self.assertNotIn(w.name(speaker), said, said)
+            self.assertIn(w.name(other), said)
+            self.assertIn("我", said)
+        self.assertIn("老何", T.fact_text(w, f, speaker="chenbo"))
+
+
+class PlaycheckR1Tests(unittest.TestCase):
+    def run_check(self, w, beats=(), actions=(), mark=None):
+        run = playcheck.Run(1, "drifter", "random", 1)
+        names = playcheck.npc_names(w)
+        playcheck._check_persona(run, w, list(beats), list(actions), names,
+                                 len(w.facts) if mark is None else mark, "x")
+        return run.viol.get("R1", {})
+
+    def test_catches_third_person_self(self):
+        w = new_world(5, "drifter")
+        bad = self.run_check(w, [{"kind": "speech", "text": "林嬸嘆了口氣：「林嬸的病一天比一天重。」"}])
+        self.assertIn("NPC 用第三人稱講自己", bad)
+        ok = self.run_check(w, [{"kind": "speech", "text": "老王嘆了口氣：「我在老王酒館丟了17文。」"}])
+        self.assertFalse(ok)
+
+    def test_catches_what_a_child_cannot_do(self):
+        w = new_world(5, "drifter")
+        mark = len(w.facts)
+        w.add_fact("loan", {"lender": "xiaohu", "borrower": "aniu"}, data={"amount": 15, "due": w.day + 3}, log=False)
+        self.assertIn("孩子或臥床的人做了身分做不來的事", self.run_check(w, mark=mark))
+        bad = self.run_check(w, [{"kind": "rapport", "text": "林嬸拍拍你的肩：「往後手頭緊，跟我說一聲，先欠著也不打緊。」"}])
+        self.assertIn("孩子或臥床的人說出做不到的事", bad)
+        mark = len(w.facts)
+        w.add_fact("fight", {"attacker": "xiaohu", "victim": "tie"}, data={"winner": "xiaohu"}, log=False)
+        self.assertIn("孩子打傷大人", self.run_check(w, mark=mark))
+
+
+if __name__ == "__main__":
+    unittest.main()

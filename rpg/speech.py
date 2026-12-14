@@ -282,7 +282,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
     n = namer(w, speaker, listener)
     pool = SPOKEN.get(f["type"])
-    if not pool:
+    if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
