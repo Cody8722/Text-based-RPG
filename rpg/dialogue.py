@@ -534,7 +534,12 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     told_before = skey in told   # 這個人自己之前跟玩家講過這件事
     if not told_before:
         told.append(skey)
-    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before))
+    # 上一回講這件事是哪天（措辭的記性，放 World.text）：同一天才講過，就不說「上回跟你提的」
+    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
+    told_today = told_day.get(skey) == w.day
+    told_day[skey] = w.day
+    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
+                              told_today=told_today))
     if shaky:
         notice_hesitation(w, nid, shared, shaky)
     return True

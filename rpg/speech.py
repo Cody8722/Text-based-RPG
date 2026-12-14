@@ -84,7 +84,16 @@ def cn(k: int) -> str:
     return "一兩三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好多"
 
 
+def event_day(w, f: dict) -> int:
+    """這件事實際發生在哪一天。走樣的傳聞（truth=False）是在傳開的那天才記下的一條事實，
+    但講的人說的是原本那件事：時間詞要從原本那件事發生的日子算，不是從傳聞冒出來的日子算。"""
+    if f.get("rumor_of") and f["rumor_of"] in w.facts:
+        return w.root_fact(f["id"])["day"]
+    return f["day"]
+
+
 def when(w, day: int) -> str:
+    """時間詞：由事情發生的那天（event_day）和說話的這天算出來。"""
     d = w.day - day
     if d <= 0:
         return "今天"
@@ -313,7 +322,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
     vals.update({
-        "when": when(w, f["day"]) if timed else "",
+        "when": when(w, event_day(w, f)) if timed else "",
         "place": T._loc(f["place"]),
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
@@ -477,7 +486,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             how = "是有人塞了錢才放的" if o["type"] == "bribe" else "已經放出來了"
             parts.append(f"{'後來' if parts else ''}被{guard}抓進巡檢所關了幾天，{how}")
         elif parts:
-            parts.append(f"{when(w, a['day']) if timed else '後來'}被{guard}抓進巡檢所了")
+            parts.append(f"{when(w, event_day(w, a)) if timed else '後來'}被{guard}抓進巡檢所了")
         else:
             parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
     elif outs:
@@ -515,7 +524,7 @@ def story_text(w, facts: list[dict], speaker: str | None = None, listener: str =
     latest = facts[-1]
     body = spoken(w, latest, speaker=speaker, listener=listener, timed=timed, owner=owner)
     if fam == "health" and latest["type"] == "death" and any(f["type"] in ("ill", "worse") for f in facts[:-1]):
-        body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when(w, latest['day']) if timed else '最後'}還是走了"
+        body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when(w, event_day(w, latest)) if timed else '最後'}還是走了"
     elif len(facts) > 1 and FAMILY_AGAIN.get(fam) and (fam != "debt" or sum(f["type"] in DUNNING for f in facts) >= 2):
         # 債的故事：真的被催討過兩回以上，才說「不是頭一回被找上門」（借了又還清不算）
         body += "，" + pick(w, owner, FAMILY_AGAIN[fam])
@@ -660,18 +669,21 @@ WORSE_INTRO = ["那件事啊，後來又鬧大了——"]
 KNOWN_INTRO = ["你應該也聽說了一些吧？", "這事你大概也聽過——"]
 # 只有說話的人自己先前跟你講過這件事，才會這樣開頭（對剛進鎮、或從別處聽來的人說這句很怪）
 RECALL_INTRO = ["還記得我跟你說過的那件事嗎？", "上回跟你提的那件事——"]
+RECALL_TODAY = ["剛才跟你說的那件事——", "方才跟你提的那件事——"]     # 同一天才講過：不說「上回」
 FIRST_INTRO = ["跟你說件事，", "你聽說了沒？", "說到這個——"]
 
 
-def retell(w, nid, facts: list[dict], known_before: int = 0, intro: bool = False, told_before: bool = False) -> str:
-    """nid 把一個故事講給玩家聽。known_before：玩家原本已經知道這個故事的幾件事。"""
+def retell(w, nid, facts: list[dict], known_before: int = 0, intro: bool = False, told_before: bool = False,
+           told_today: bool = False) -> str:
+    """nid 把一個故事講給玩家聽。known_before：玩家原本已經知道這個故事的幾件事。
+    told_today：上一回跟玩家講這件事就是今天（開頭不說「上回」）。"""
     key = story_key(facts[-1])
     subj = story_subject(key)
     body = story_text(w, facts, speaker=nid, owner=nid)
     own = own_story(nid, facts)
     head = ""
     if told_before and known_before and subj and subj != nid:
-        head = pick(w, nid, RECALL_INTRO)
+        head = pick(w, nid, RECALL_TODAY if told_today else RECALL_INTRO)
     elif known_before and subj and subj != nid and not own:
         if len(facts) > known_before:
             worse = facts[-1]["importance"] > max(f["importance"] for f in facts[:-1]) if len(facts) > 1 else False
