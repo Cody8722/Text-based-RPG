@@ -43,7 +43,8 @@
   說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
 - R5 告訴選單只列消息（第三、四輪試玩）：「告訴」的選項不能是對方講給你聽的事（你知道的每一段都是從他那裡聽來的）；
   也不能是玩家自己的事（每一段玩家都是動手、欠錢、借出、答應、受醫治的那一方；被偷、被打、被救的苦主不算）。
-- R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
+- R3 閒話的口氣對得上（第二輪試玩；第三、四輪加：自己進鎮當新聞講、重講玩家早就知道的自己的事、
+  討債的一方用欠債人的口氣講）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
 
@@ -388,6 +389,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
+            _check_own_news(run, w, beats, aid, before["knows"])
             # ---- R5
             _check_tell_menu(run, w, v)
             # ---- R4
@@ -752,6 +754,31 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
     for nid, facts in learned.items():      # 這一步講完了才記：同一步裡的幾段話是同一回
         for f in facts:
             told[(nid, speech.story_key(f))] = p["knows"][f["id"]]["day"]
+
+
+def _check_own_news(run: Run, w, beats, aid: str, knew: set):
+    """R3（第三、四輪試玩）：人物把自己的事當新聞講——自己進鎮、玩家早就知道的自己的舊事（隔十幾天再講一次）；
+    講自己的事站錯了邊（討債的自己說「被找上門」）。"""
+    from . import speech
+
+    p = w.player
+    by_name = {w.name(nid): nid for nid in w.npcs}
+    for b in beats:
+        nid = by_name.get(b.get("speaker"))
+        if b["kind"] != "speech" or not nid:
+            continue
+        sample = dict(text=b["text"][:160], action=aid, day=w.day)
+        mine = [w.facts[f] for f, k in p["knows"].items() if f not in knew and k.get("src") == nid
+                and f in w.facts and nid in w.facts[f]["roles"].values()]
+        for f in mine:
+            if f["type"] in ("arrival", "trader"):
+                run.flag("R3", "人物把自己進鎮當新聞講", **sample)
+            before = [w.facts[x] for x in knew if x in w.facts and speech.story_key(w.facts[x]) == speech.story_key(f)]
+            if any(_root_day(w, x) >= _root_day(w, f) for x in before):
+                run.flag("R3", "人物重講玩家早就知道的自己的事", type=f["type"], **sample)
+            dun = f["type"] in speech.DUNNING and any(f["roles"].get(r) == nid for r in speech.DUNNER_ROLES)
+            if dun and any(x in b["text"] for x in speech.FAMILY_AGAIN["debt"]):
+                run.flag("R3", "討債的一方用欠債人的口氣講", **sample)
 
 
 # ---------------------------------------------------------------- R5：告訴選單只列消息

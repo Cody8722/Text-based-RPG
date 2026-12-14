@@ -528,10 +528,33 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+OWN_NOT_NEWS = ("arrival", "trader")      # 自己進了鎮：人就站在你面前，不拿來當新聞講
+
+
+def stale_own_news(w, nid, f) -> bool:
+    """nid 自己就在這件事裡，這件事對玩家卻不是新消息（只看世界狀態，不看措辭的記性）：
+    - 自己進鎮、行商自己回鎮；
+    - 玩家已經知道這件事裡同樣晚、或更晚的一段（同一件事的舊段落、另一種說法，隔了十幾天再講一次）；
+    - 傳開的走樣版本，說的卻是自己親身經歷、換了人的那件事（自己知道原本是怎麼回事）。"""
+    if nid not in f["roles"].values():
+        return False
+    if f["type"] in OWN_NOT_NEWS:
+        return True
+    if f.get("rumor_of") in w.facts and not f["data"].get("slant"):
+        root = w.facts[f["rumor_of"]]
+        if nid in root["roles"].values() and root["id"] in w.npcs[nid]["knows"]:
+            return True
+    key = speech.story_key(f)
+    day = speech.event_day(w, f)
+    known = [x for x in speech.story_facts(w, "player", key)]
+    return any(speech.event_day(w, x) >= day for x in known)
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic, types)
+    opts = [(fid, wt) for fid, wt in behaviors.shareable(w, nid, "player", topic, types)
+            if not stale_own_news(w, nid, w.facts[fid])]
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
