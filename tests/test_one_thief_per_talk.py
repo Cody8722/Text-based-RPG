@@ -8,6 +8,7 @@ import unittest
 from support import new_world
 
 from rpg import dialogue, speech
+from rpg.world import TICKS_PER_DAY
 
 
 class OneThiefTests(unittest.TestCase):
@@ -39,6 +40,18 @@ class OneThiefTests(unittest.TestCase):
         dialogue.start_talk(w, "su")
         again = speech.story_text(w, [w.facts[other]], speaker="su")
         self.assertNotIn("阿月", again)
+
+    def test_same_talk_across_midnight(self):
+        """聊著聊著過了半夜，還是同一段對話：先前說過的犯人照樣算數（playcheck R1 抓到的）。"""
+        w = self.w
+        other = w.add_fact("accusation", {"accuser": "wang", "accused": "liu6", "victim": "tie"}, place="dojo",
+                           data={"crime": self.crime, "speculation": True}, truth=False, log=False)
+        dialogue.start_talk(w, "su")
+        first = speech.story_text(w, [w.facts[self.acc]], speaker="su")
+        w.clock += TICKS_PER_DAY
+        second = speech.story_text(w, [w.facts[other]], speaker="su")
+        self.assertIn("阿月", first)
+        self.assertIn("阿月", second)
 
     def test_thief_himself_does_not_slip(self):
         w = self.w
