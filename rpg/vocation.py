@@ -77,7 +77,8 @@ def craft_domains(e: dict) -> set[str]:
 
     out = set(BACKGROUND_CRAFTS.get(e.get("background"), ()))
     for s in e.get("skills", []):
-        out |= set(SKILLS.get(s, {}).get("domains", []))
+        sk = SKILLS.get(s, {})
+        out |= set(sk.get("crafts", sk.get("domains", [])))     # 技能帶來的見識不一定都是能擺攤的手藝（crafts）
     for rec in e.get("talents", []):
         out |= set(rec.get("granted", {}).get("domains", []))
     return out & domains(e)
