@@ -281,7 +281,11 @@ def run_one(seed: int, background: str, days: int, policy: str = "work") -> Flow
     return fl
 
 
-def collect(seeds: int, days: int, first_seed: int = 1, policy: str = "work", progress=None) -> list[Flows]:
+def collect(seeds: int, days: int, first_seed: int = 1, policy: str = "work", progress=None,
+            allow_holdout: bool = False) -> list[Flows]:
+    from . import holdout
+
+    holdout.refuse("flows", range(first_seed, first_seed + seeds), allow_holdout)
     out = []
     for i in range(seeds):
         s = first_seed + i

@@ -428,10 +428,11 @@ def make_npc(world: World, npc_id: str, spec: dict) -> dict:
 
 def new_world(seed: int | None = None, background: str | None = None, skills=(), talent: str = "",
               talent_llm=None) -> World:
-    from . import genes, player as player_mod
+    from . import genes, holdout, player as player_mod
 
     if seed is None:
-        seed = random.SystemRandom().randint(1, 2**31 - 1)
+        seed = holdout.random_seed()
+    holdout.guard_world(seed)
     w = World(seed)
     for nid, spec in NPCS.items():
         w.npcs[nid] = make_npc(w, nid, spec)
