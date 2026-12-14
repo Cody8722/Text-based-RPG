@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "89ffba92d9654525"      # 2026-12-14 孩子的身分限制（limits.py：打架、賭、借錢的份量）而重新產生；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "0000000000000000"      # 待重算
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
