@@ -935,7 +935,9 @@ def h_alms(w, nid, _):
     fid = w.pick_weighted(opts)
     if fid:
         shared = behaviors.tell(w, nid, "player", fid)
-        say(w, nid, f"{w.name(nid)}側著頭，壓低聲音：「{speech.spoken(w, w.facts[shared], speaker=nid, owner=nid)}。」")
+        f = w.facts[shared]
+        how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
+        say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
     else:
         say(w, nid, f"{w.name(nid)}想了半天：「最近……倒是安靜得很。」")
 
