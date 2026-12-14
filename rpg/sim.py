@@ -1189,10 +1189,14 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     name = w.rng.choice(names) if names else f"{w.rng.choice(DRIFTER_SURNAMES)}{given[0]}{w.drifter_seq}"
     # 外貌：身分的樣子＋一個自己的特徵（盡量跟同身分的人不一樣）
     seen = {m.get("appearance", "") for m in w.npcs.values() if m.get("role") == role}
-    # 不跟身分本來的樣子打架：身分已經寫了臉上的疤，就不再配「臉上長滿雀斑」「眉毛上有一道舊疤」
-    fit = [mk for mk in DRIFTER_MARKS if not mark_clash(look, mk)]
-    marks = [mk for mk in fit if not any(mk in a for a in seen)] or fit
-    look = f"{look}{w.rng.choice(marks)}。"
+    marks = [mk for mk in DRIFTER_MARKS if not any(mk in a for a in seen)] or DRIFTER_MARKS
+    mark = w.rng.choice(marks)
+    # 不跟身分本來的樣子打架：身分已經寫了臉上的疤，就不再配「臉上長滿雀斑」「眉毛上有一道舊疤」。
+    # 擲骰照舊（同一份清單、同一次 choice），抽到打架的就往後順延到第一個不打架的：外貌只是外貌，不該改動世界的骰子序列
+    if mark_clash(look, mark):
+        i = marks.index(mark)
+        mark = next((m for m in marks[i + 1:] + marks[:i] if not mark_clash(look, m)), mark)
+    look = f"{look}{mark}。"
     base = {"kind": 5, "greed": 5, "temper": 5, "courage": 5, "honesty": 5, "gossip": 4, "pride": 5, "vice": 3}
     base.update(traits)
     for k in base:
