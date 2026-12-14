@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "29ff5f41da6a2bc6"      # 2026-12-14 借貸照擲骰：腳本路線借錢給人（借出當下不再加好感）、向不熟的人開口借錢（改擲骰）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "66499e3e80d26a71"      # 2026-12-14 五個設計題合併（#61 借貸照擲骰、#62 藥草攤要採要本錢、#63 當街場面）：三者各自改了世界規則，疊起來世界擲骰序列不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
