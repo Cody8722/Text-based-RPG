@@ -5,7 +5,9 @@
   八九歲的孩子也一樣。`bonds.can` 讀這張表。這些是「有沒有這個選項」，不是擲骰的機率，所以不牴觸 3～97% 的原則。
 - 很少做的（BEHAVIOR_SCALE）：孩子也會發脾氣、也可能溜進賭坊，只是份量很小——權重乘上係數，不是零，
   真的輪到時照樣擲骰（`world.roll` 夾在 3～97%）。
-- 打架（CHILD_STRENGTH）：孩子跟大人動手，力氣差一大截；就算一時佔了上風，也只是掙脫跑掉，打不傷大人。
+- 打架（CHILD_STRENGTH、CHILD_HURT_PCT）：孩子跟大人動手，力氣差一大截；就算一時佔了上風，多半也只是掙脫跑掉，
+  真把大人打傷要再擲一次骰（機率很低，但不是零；2026-12 Cody 選 B：不寫死）。
+- 借錢給人（CHILD_LEND_SCALE）：孩子也可能把攢下的錢借給人，肯不肯的那一骰乘上小係數（夾在 3～97%，不是零）。
 
 身分從人物定義讀（`content/npcs.py` 的 `child`、`bedridden`），世界狀態裡的 `bedridden` 為準（病好了就不算）。
 不在世界狀態裡另存欄位，所以不用動存檔版本。
@@ -24,7 +26,9 @@ BEHAVIOR_SCALE = {
     "child": {"drink": 0.1, "gamble": 0.1, "fight": 0.1, "bribe": 0.05},
 }
 
-CHILD_STRENGTH = -5      # 孩子跟大人比力氣，先扣這麼多（strength 大約 6～14）
+CHILD_STRENGTH = -3      # 孩子跟大人比力氣，先扣這麼多（strength 大約 6～14）；-5 時 300 局一次都打不贏，等於寫死
+CHILD_HURT_PCT = 10      # 孩子佔了上風時，真把大人打傷的機率（%）；其餘是掙脫跑掉
+CHILD_LEND_SCALE = 0.1   # 孩子肯借錢給人的那一骰，乘上這個係數（world.roll 仍夾在 3～97%）
 
 
 def is_child(w, nid: str) -> bool:
@@ -59,6 +63,14 @@ def behavior_scale(w, nid: str, behavior: str) -> float:
     return s
 
 
+def long_shot_fight(w, winner: str, loser: str) -> bool:
+    """孩子打贏大人：這一架要另擲一骰才算數（見 overpowers）。"""
+    return is_child(w, winner) and not is_child(w, loser)
+
+
 def overpowers(w, winner: str, loser: str) -> bool:
-    """這一架贏的人能不能真的把對方打傷：孩子打不傷大人（佔了上風也只是掙脫跑掉）。"""
-    return not (is_child(w, winner) and not is_child(w, loser))
+    """這一架贏的人能不能真的把對方打傷。孩子打贏大人時另擲一骰（CHILD_HURT_PCT，夾在 3～97%）：
+    多半只是掙脫跑掉，偶爾真的傷了人。只有這種時候才擲，其他打架不多耗亂數。"""
+    if not long_shot_fight(w, winner, loser):
+        return True
+    return w.roll(CHILD_HURT_PCT)
