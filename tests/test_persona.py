@@ -121,6 +121,22 @@ class SelfReferenceTests(unittest.TestCase):
         self.assertNotIn("馮員外", T.fact_text(w, w.facts[nid], speaker="feng"))
 
 
+class PayDebtLabelTests(unittest.TestCase):
+    def test_pay_for_a_stranger_does_not_name_them(self):
+        """playcheck 抓到：替沒見過的人還債的選項，直接叫出了對方的名字（A4）。"""
+        from rpg import player as player_mod
+        w = new_world(5, "heir")
+        victim = next(i for i in w.npcs if i not in w.player["met"] and i != "liu6")
+        w.player["money"] = 500
+        lid = w.add_loan("qian", victim, 50, 0, 0)
+        w.pending = {"kind": "beating", "attacker": "liu6", "victim": victim, "place": w.player["location"],
+                     "loan": lid}
+        labels = [a["label"] for a in player_mod.pending_actions(w) if a["id"] == "pend:pay"]
+        self.assertTrue(labels)
+        self.assertNotIn(w.npcs[victim]["call"], labels[0])
+        self.assertIn(w.npcs[victim]["role"], labels[0])
+
+
 class PlaycheckR1Tests(unittest.TestCase):
     def run_check(self, w, beats=(), actions=(), mark=None):
         run = playcheck.Run(1, "drifter", "random", 1)

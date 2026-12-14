@@ -281,7 +281,7 @@ def pending_actions(w: World) -> list[dict]:
         out.append(act_("pend:stop", scene.stop_label(w, pd), "pending"))
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
         if ln and ln["status"] == "open" and p["money"] >= ln["due_amount"]:
-            out.append(act_("pend:pay", f"替{w.name(pd['victim'])}把債還了（{ln['due_amount']}文）", "pending"))
+            out.append(act_("pend:pay", f"替{T.seen_name(w, pd['victim']).replace('一個', '那個', 1)}把債還了（{ln['due_amount']}文）", "pending"))
         out.append(act_("pend:talk", "上前好言相勸", "pending"))
         out.append(act_("pend:watch", scene.watch_label(w, pd), "pending"))
     elif pd["kind"] == "theft_seen":
