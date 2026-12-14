@@ -299,6 +299,10 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "what": d.get("what", "一點痕跡"),
     })
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
+    if "說好的{what}" in tpl and vals["what"].startswith("說好的"):
+        vals["what"] = vals["what"][3:]     # 「說好的說好的日子……」：內容本身已經帶了「說好的」
+    if not timed and "{when}起" in tpl:
+        vals["when"] = f"第{f['day']}日"     # 「……起就」少了起點讀不通：不報相對時間時，至少說是哪一天
     if f["type"] == "arrival" and vals.get("who", "").startswith("一個"):
         tpl = ARRIVAL_NAMELESS      # 玩家叫不出名字的生面孔：不替他報名字
     try:
