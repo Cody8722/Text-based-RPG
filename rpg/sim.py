@@ -167,6 +167,7 @@ def period_tick(w: World):
     from . import bonds
 
     bonds.period_hook(w)
+    dun_hook(w)
     ambient(w)
 
 
@@ -486,28 +487,87 @@ DUN_TOOK = {
 
 
 def dun_player(w: World, ln: dict, overdue: int):
-    from . import speech
-
+    """清晨：玩家欠的帳過了期，債主今天要不要催（擲骰）、催得多兇（擲骰）。
+    要催的話先記著（ln["dun_due"]）：今天碰得上面就當面說（dun_hook／談話一開頭），整天沒碰上，隔天清晨才托人捎話。
+    世界不為此挪人：債主照自己的作息走，碰不碰得上看兩人各自在哪。"""
     lender = ln["lender"]
     n = w.npcs.get(lender)
     if not n or n["status"] != "normal":
+        ln.pop("dun_due", None)
         return
+    old = ln.get("dun_due")
+    if old and old["day"] < w.day:      # 昨天想催卻一整天沒碰上面：托人捎話
+        ln.pop("dun_due", None)
+        _dun_deliver(w, ln, old["sev"], face=False)
     if not w.roll_logged("dun", DUN_PCT + DUN_PCT_STEP * (overdue - 1), lender=lender, overdue=overdue):
         return
-    tr = n["traits"]
+    ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
+    if dun_can_face(w, ln):
+        dun_face(w, ln)
+
+
+def _dun_severity(w: World, ln: dict, overdue: int) -> str:
+    lender = ln["lender"]
+    tr = w.npcs[lender]["traits"]
     harsh = DUN_HARSH_PCT + (tr.get("pride", 5) - 5) * 4 - (tr.get("kind", 5) - 5) * 4 + overdue * 4
     if w.roll_logged("dun_harsh", harsh, lender=lender):
-        sev = "harsh"
-    elif w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
-        sev = "firm"
-    else:
-        sev = "mild"
-    w.adjust_opinion(lender, "player", -DUN_HIT[sev])
+        return "harsh"
+    if w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
+        return "firm"
+    return "mild"
+
+
+def dun_can_face(w: World, ln: dict) -> bool:
+    """債主跟玩家此刻在同一個地方、玩家醒著、沒關著：碰得上面。"""
+    n = w.npcs.get(ln["lender"])
     p = w.player
-    here = n["location"] == p["location"] and not p.get("jailed_until", 0) >= w.day
-    pool = DUN_FACE if here else DUN_WORD
+    return bool(n and n["status"] == "normal" and n["location"] == p["location"] and not p.get("sleeping")
+                and not p.get("jailed_until", 0) >= w.day)
+
+
+def dun_face(w: World, ln: dict):
+    sev = (ln.pop("dun_due", None) or {}).get("sev", "mild")
+    _dun_deliver(w, ln, sev, face=True)
+
+
+def dun_hook(w: World):
+    """每個時辰：今天要催的帳，債主跟玩家碰上面了就當面說。"""
+    if w.pending:
+        return
+    for ln in list(w.loans.values()):
+        d = ln.get("dun_due")
+        if d and d["day"] == w.day and ln["status"] == "open" and ln["borrower"] == "player" and dun_can_face(w, ln):
+            dun_face(w, ln)
+
+
+DUN_TALK_PCT = 70       # 帳過了期、今天還沒催過，跟債主說上話：對方開口提帳的機率（%）
+
+
+def dun_on_talk(w: World, nid: str) -> bool:
+    """玩家找債主說話：今天本來就要催的當場說；還沒打算催的，過了期也多半會提（擲骰）。回傳有沒有提。"""
+    for ln in w.open_loans(borrower="player", lender=nid):
+        if ln["due_day"] >= w.day or ln.get("dunned_day") == w.day:
+            continue
+        if ln.get("dun_due", {}).get("day") == w.day:
+            dun_face(w, ln)
+            return True
+        overdue = w.day - ln["due_day"]
+        if w.roll_logged("dun_talk", DUN_TALK_PCT, lender=nid, overdue=overdue):
+            ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
+            dun_face(w, ln)
+            return True
+    return False
+
+
+def _dun_deliver(w: World, ln: dict, sev: str, face: bool):
+    from . import speech
+
+    lender = ln["lender"]
+    ln["dunned_day"] = w.day
+    w.adjust_opinion(lender, "player", -DUN_HIT[sev])
+    pool = DUN_FACE if face else DUN_WORD
     beat(w, "action", speech.pick(w, "_dun", pool[sev]).format(n=w.name(lender), amt=ln["due_amount"]))
-    if here and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
+    if face and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
         got, all_ = collector_take(w, ln, lender)
         if got:
             key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
