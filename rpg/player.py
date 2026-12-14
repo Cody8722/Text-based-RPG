@@ -727,6 +727,7 @@ def _night_thief(w: World, loc: str):
         fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place=loc, data={"amount": got},
                          secrecy="secret", importance=3, known_by=[t])
         w.flags.setdefault("_undiscovered", []).append(fid)
+        sim.purse_lighter(w, got, asleep=True)
 
 
 ROUGH_NIGHT = ["夜風透骨，醒來腰痠背痛，身子沒睡床那麼緩得過來。",
@@ -797,7 +798,8 @@ def do_steal(w: World):
     chance = 55 + prowess(w) * 2 - (25 if here else 0)
     watchers = sim.witnesses_at(w, loc, exclude=("player", victim), notice_pct=20)
     watched = p.setdefault("watched", {})
-    if w.roll(chance) and not (here and w.roll(30)):
+    # 玩家自己出手的成敗：落在玩家頭上的擲骰，記進隱藏的擲骰日誌（同樣的亂數，世界不變）
+    if w.roll_logged("steal", chance, victim=victim) and not (here and w.roll_logged("steal_owner_eye", 30, victim=victim)):
         got = w.transfer(victim, "player", max(5, min(60, w.money(victim) // 5)))
         fid = w.add_fact("theft", {"thief": "player", "victim": victim}, place=loc, data={"amount": got},
                          secrecy="secret", importance=4, witnesses=watchers)
