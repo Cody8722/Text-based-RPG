@@ -428,6 +428,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return views.render(w, f, info.get("view"), speaker=speaker, listener=listener) + "。"
     if t == "trade_rivalry":
         return f"{g('rival')}嫌{g('who')}在市集擺攤{d.get('trade', '')}，搶了自己的生意。"
+    if t == "took_over_trade":
+        return (f"{g('who')}接手了{g('from')}那門雜貨生意，往後藥鋤、藥簍也找{g('who')}買。" if f["roles"].get("from")
+                else f"{g('who')}做起了賣藥鋤、藥簍的生意。")
     if t == "charity":
         return f"{g('giver')}在土地廟前熬粥，分給逃難來的人。"
     if t == "player_work":

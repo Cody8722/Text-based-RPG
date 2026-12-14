@@ -192,7 +192,7 @@ class BuyToolsTests(unittest.TestCase):
 
     def test_new_world_starts_with_a_small_stock(self):
         w = new_world(3, "drifter")
-        self.assertEqual(herbs.seller_ids(w), ["chenbo"])
+        self.assertEqual(herbs.active_sellers(w), ["chenbo"])   # 行商在鎮上時也帶幾副來賣（test_herb_tools.py）
         # 玩家抵達前世界先跑了幾天：行商若回過鎮，攤主可能已經補過貨
         self.assertIn(herbs.stock(w, "chenbo"), range(1, herbs.TOOL_STOCK_MAX + 1))
 

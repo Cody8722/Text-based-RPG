@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "87a059f2873b84e5"      # 2026-12-15 誰都能上山採藥（不會草藥的人採得少、會採錯）：鎮口、雜貨攤、濟世堂對所有出身多了採藥、買藥鋤、賣藥草的選項，固定腳本從清單挑到的動作跟著變；把這些選項照舊藏起來，雜湊仍是 66499e3e80d26a71；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "30cc0e6fe182dd84"      # 2026-12-15 藥鋤藥簍多了來路（行商直接賣、自己綁、沒人賣時鎮民擲骰接手）：世界多了船家的舊鐵、行商隨身的貨，鎮口多了砍木料的選項；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

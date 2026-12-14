@@ -14,7 +14,7 @@ from .content.npcs import CHATTER, NPCS, TALK
 
 TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend", "collect", "give_med",
               "work", "buy_med", "treat", "train", "borrow", "ask_loan", "ease", "repay_own", "pay_for", "bribe_release", "bail",
-              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools", "sell_herbs"}
+              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools", "sell_herbs", "buy_iron"}
 
 FREE_KINDS = {"accused"}     # 提醒按鈕（「你已經跟捕頭說過了」）：對方回一句就完，不花時間（player.TALK_TICKS 標 0）
 
@@ -1026,6 +1026,12 @@ def h_buy_tools(w, nid, _):
     herbs.buy(w, nid)
 
 
+def h_buy_iron(w, nid, _):
+    from . import herbs
+
+    herbs.buy_iron(w, nid)
+
+
 def h_sell_herbs(w, nid, _):
     from . import herbs
 
@@ -1173,7 +1179,7 @@ def h_alms(w, nid, _):
 HANDLERS = {
     "chat": h_chat, "ask_news": h_ask_news, "ask_about": h_ask_about, "ask_self": h_ask_self, "tell": h_tell,
     "give": h_give, "lend": h_lend, "collect": h_collect, "ease": h_ease, "give_med": h_give_med, "work": h_work,
-    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "sell_herbs": h_sell_herbs, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
+    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "sell_herbs": h_sell_herbs, "buy_iron": h_buy_iron, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
     "repay_own": h_repay_own, "pay_for": h_pay_for, "bribe_release": h_bribe_release, "bail": h_bail,
     "accuse": h_accuse, "accused": h_accuse, "promise": h_promise, "fortune": h_fortune, "alms": h_alms,
 }

@@ -95,7 +95,7 @@ def cmd_herbs(a):
 
     print(f"seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}")
     try:
-        r = herbstats.report(a.seeds, a.days, a.bg.split(",") if a.bg else None, a.first_seed)
+        r = herbstats.report(a.seeds, a.days, a.bg.split(",") if a.bg else None, a.first_seed, no_chen=a.no_chen)
     except Exception as e:  # holdout
         from . import holdout
 
@@ -247,6 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
     hb.add_argument("--first-seed", type=int, default=1)
     hb.add_argument("--days", type=int, default=60)
     hb.add_argument("--bg", default="", help="只跑這些出身（逗號分隔）")
+    hb.add_argument("--no-chen", action="store_true", help="對照：雜貨攤攤主一開始就不在")
     c = sub.add_parser("playcheck")
     c.add_argument("--seeds", type=int, default=10)
     c.add_argument("--first-seed", type=int, default=1)
