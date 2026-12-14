@@ -58,6 +58,15 @@ AGAIN = {
 }
 # 同一場談話裡問了又問
 REPEAT_ASK = ["「剛不是說過了？」", "「同樣的話，你要我說幾遍？」", "「你今天怎麼老問這個。」", "「就那樣，沒別的了。」"]
+# 入夜以後還在自己店裡、家裡的人（player.closed_up）：門關了、正要歇下。還是肯隔著門說兩句，
+# 但話不會多——說完幾句就送客（不扣好感：是天晚了，不是你惹人煩）。深夜睡著的人另有處理（player.asleep）。
+LATE_TURNS = 2
+LATE_GREET = ["天晚了，正要歇下。有什麼事，長話短說吧。", "這麼晚了……門都關了。說吧，什麼事？",
+              "嗯？這時候來，是有急事？我這兒正要熄燈了。"]
+LATE_CLOSE = ["{n}掩著嘴打了個呵欠：「天晚了，明兒再說吧。」說著就要關門。",
+              "{n}看了看快燒完的燈芯：「不早了，我得歇了。」把你送到門口。",
+              "{n}搖搖頭：「今天就到這兒吧，明兒早點來。」"]
+
 WEARY = ["{n}擺擺手，不想再說了。", "{n}打了個哈欠：「改天再聊吧。」說完就忙自己的去了。",
          "{n}看了看天色：「好了，我還有事。」", "{n}的眼神已經飄到別處去了，顯然不想再聊。"]
 
@@ -235,7 +244,11 @@ def start_talk(w, nid):
     rapport.note_exchange(w, nid)
     t = tier(w, nid)
     greeted = p.setdefault("greeted", {})
-    if not first and greeted.get(nid) == w.day:
+    from .player import closed_up
+    if closed_up(w, nid):
+        p["convo"]["late"] = True
+        say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, LATE_GREET)}")
+    elif not first and greeted.get(nid) == w.day:
         say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, AGAIN[t])}")
     else:
         # 在鎮上待熟了，大家打招呼的方式不一樣（bonds.greeting；對你冷淡的人照舊）
@@ -295,6 +308,10 @@ def do_talk(w, action_id, text=None):
         convo["turns"] = convo.get("turns", 0) + 1
         rapport.note_exchange(w, nid)
         handler(w, nid, arg)
+        if convo.get("late") and convo["turns"] >= LATE_TURNS and p.get("talking_to") == nid:
+            p["talking_to"] = None
+            sim.beat(w, "action", speech.pick(w, nid, LATE_CLOSE).format(n=w.name(nid)))
+            return
     if p.get("talking_to"):
         sim.advance(w, 1)
 
