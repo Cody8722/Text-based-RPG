@@ -418,6 +418,14 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     n = namer(w, speaker, listener)
     s = n(subject)
     steals = [f for f in facts if f["type"] in ("theft", "caught_stealing")]
+    # 同一段對話裡，這筆失竊自己已經說過是別人拿的：聽來的另一種說法（傳聞換了人）就當成「有人說」帶過，不改口
+    contested = []
+    if speaker in w.npcs:
+        for f in steals:
+            prev = convo_claims(w, speaker).get(claim_key(w, f))
+            if prev and prev != f["roles"].get("thief"):
+                contested.append((f, prev))
+        steals = [f for f in steals if f not in [c[0] for c in contested]]
     caught = [f for f in steals if f["type"] == "caught_stealing"]
     accs = [f for f in facts if f["type"] == "accusation"]
     arrests = [f for f in facts if f["type"] == "arrest"]
@@ -442,7 +450,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             tpl += "，有一回還被當場逮住"
         parts.append(tpl)
     # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
-    doubted = []
+    doubted = list(contested)
     if speaker in w.npcs:
         for f in steals + solved:
             note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))

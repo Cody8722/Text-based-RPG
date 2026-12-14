@@ -757,25 +757,26 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
 
 
 def _check_own_news(run: Run, w, beats, aid: str, knew: set):
-    """R3（第三、四輪試玩）：人物把自己的事當新聞講——自己進鎮、玩家早就知道的自己的舊事（隔十幾天再講一次）；
+    """R3（第三、四輪試玩）：人物把自己的事當新聞講——自己進鎮、玩家早就知道的自己的事（隔十幾天再講一次，沒有新進展）；
     講自己的事站錯了邊（討債的自己說「被找上門」）。"""
     from . import speech
 
-    p = w.player
     by_name = {w.name(nid): nid for nid in w.npcs}
+    learned = _learned_from(w, knew)
     for b in beats:
         nid = by_name.get(b.get("speaker"))
-        if b["kind"] != "speech" or not nid:
+        if b["kind"] != "speech" or nid not in learned:
             continue
         sample = dict(text=b["text"][:160], action=aid, day=w.day)
-        mine = [w.facts[f] for f, k in p["knows"].items() if f not in knew and k.get("src") == nid
-                and f in w.facts and nid in w.facts[f]["roles"].values()]
+        mine = [f for f in learned[nid] if nid in f["roles"].values()]
+        if any(f["type"] in ("arrival", "trader") for f in mine):
+            run.flag("R3", "人物把自己進鎮當新聞講", **sample)
+        for key in {speech.story_key(f) for f in mine}:
+            told = [f for f in learned[nid] if speech.story_key(f) == key]
+            before = [w.facts[x] for x in knew if x in w.facts and speech.story_key(w.facts[x]) == key]
+            if before and max(_root_day(w, f) for f in told) <= max(_root_day(w, x) for x in before):
+                run.flag("R3", "人物重講玩家早就知道的自己的事", type=told[-1]["type"], **sample)
         for f in mine:
-            if f["type"] in ("arrival", "trader"):
-                run.flag("R3", "人物把自己進鎮當新聞講", **sample)
-            before = [w.facts[x] for x in knew if x in w.facts and speech.story_key(w.facts[x]) == speech.story_key(f)]
-            if any(_root_day(w, x) >= _root_day(w, f) for x in before):
-                run.flag("R3", "人物重講玩家早就知道的自己的事", type=f["type"], **sample)
             dun = f["type"] in speech.DUNNING and any(f["roles"].get(r) == nid for r in speech.DUNNER_ROLES)
             if dun and any(x in b["text"] for x in speech.FAMILY_AGAIN["debt"]):
                 run.flag("R3", "討債的一方用欠債人的口氣講", **sample)

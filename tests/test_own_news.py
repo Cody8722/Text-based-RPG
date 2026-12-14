@@ -59,6 +59,18 @@ class OwnNewsTests(unittest.TestCase):
             told = speech.story_text(w, facts, speaker="linshen", owner="linshen")
             self.assertFalse(any(x in told for x in speech.AGAIN_BY_DUNNER), told)
 
+    def test_rumor_with_other_thief_after_saying_who_took_it(self):
+        """同一段對話裡先說了是誰拿的，接著聽來的傳聞換了人：不改口，當成有人這麼說帶過。"""
+        w = self.w
+        root = w.add_fact("theft", {"thief": "zhou", "victim": "xiaoli"}, place="alley", data={"amount": 36}, log=False)
+        rumor = w.add_fact("theft", {"thief": "feng", "victim": "xiaoli"}, place="alley", data={"amount": 36},
+                           truth=False, rumor_of=root, log=False)
+        w.text.pop("claims", None)
+        speech.story_text(w, [w.facts[root]], speaker="xiaoli", owner="xiaoli")
+        second = speech.story_text(w, [w.facts[rumor]], speaker="xiaoli", owner="xiaoli")
+        self.assertIn(w.name("zhou"), second)        # 照剛才的說法
+        self.assertEqual(speech.convo_claims(w, "xiaoli")[root], "zhou")
+
     def test_playcheck_flags(self):
         w = self.w
         run = PC.Run(11, "scholar", "random", 30)
