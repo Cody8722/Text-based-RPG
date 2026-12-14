@@ -281,7 +281,8 @@ class BranchTests(unittest.TestCase):
 
     def test_with_friends_branches_come_to_you_and_without_them_rarely(self):
         with_friends, strangers = [], []
-        for seed in range(1, 11):
+        # 20 個種子：世界共用一條亂數，10 個種子的中位數會因為別處多擲一次骰就上下跳一格
+        for seed in range(1, 21):
             w = new_world(seed, "drifter")
             w.player["money"] = 200
             befriend(w, townsfolk(w, 3, seed))

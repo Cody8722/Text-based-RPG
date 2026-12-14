@@ -2,6 +2,7 @@
 
   python -m rpg.cli sim --seed 7 --days 60 [--chains] [--all]   不需玩家，讓世界自己跑，印出編年史（會劇透）
   python -m rpg.cli play [--seed 7]                              終端機版遊玩（網頁介面的備用品）
+  python -m rpg.cli scenes --seeds 40 --days 60 [--policy work|wander|haunt]   能碰上的場面有多少（只印數字）
   python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle] [--skills herbal]   老實過日子的玩家錢夠不夠活（只印數字）
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
 """
@@ -60,6 +61,18 @@ def cmd_econ(a):
     for bg, r in econ.report(a.seeds, a.days, a.policy, bgs, a.first_seed, skills).items():
         print(f"{BACKGROUNDS[bg]['name']:<6}{r['median']:>8}{r['p10']:>6}{r['p90']:>6}{r['max']:>6}"
               f"{r['broke_worlds']:>6}/{r['n']:<3}{r['income_per_day']:>6}")
+
+
+def cmd_scenes(a):
+    from . import scenestats
+
+    print(f"policy={a.policy} bg={a.bg} seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}")
+    r = scenestats.report(a.seeds, a.days, a.policy, a.bg, a.first_seed)
+    print(f"{'場面':<16}{'全鎮':>6}{'玩家親眼':>8}")
+    for t in scenestats.SCENE_TYPES:
+        print(f"{t:<16}{r['world'][t]:>6}{r['seen'][t]:>8}")
+    print("玩家碰上的分岔：" + "、".join(f"{k} {v}" for k, v in sorted(r["pending"].items())) or "無")
+    print(f"有碰上分岔的局：{r['games_with_pending']}/{r['n']}")
 
 
 def cmd_playcheck(a):
@@ -184,6 +197,12 @@ def main(argv=None):
     e.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     e.add_argument("--bg", default="", help="只跑這些出身（逗號分隔，例如 scholar,herbalist）")
     e.add_argument("--skills", default="", help="每一局都帶這些技能（逗號分隔，例如 herbal）")
+    sc = sub.add_parser("scenes")
+    sc.add_argument("--seeds", type=int, default=40)
+    sc.add_argument("--first-seed", type=int, default=1)
+    sc.add_argument("--days", type=int, default=60)
+    sc.add_argument("--policy", choices=["work", "wander", "haunt"], default="work")
+    sc.add_argument("--bg", default="drifter")
     c = sub.add_parser("playcheck")
     c.add_argument("--seeds", type=int, default=10)
     c.add_argument("--first-seed", type=int, default=1)
@@ -194,7 +213,7 @@ def main(argv=None):
     c.add_argument("--strict", action="store_true", help="有任何一項沒通過就以結束碼 1 離開")
     c.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     a = ap.parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck}[a.cmd](a)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes}[a.cmd](a)
 
 
 if __name__ == "__main__":

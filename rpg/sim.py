@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from string import Formatter
 
-from . import behaviors, care, mind, reactions
+from . import behaviors, care, mind, reactions, street
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import (DRIFTER_GENDER, DRIFTER_GIVEN_F, DRIFTER_GIVEN_M, DRIFTER_MARKS, DRIFTER_ROLES,
@@ -40,7 +40,7 @@ def emit(w: World, fid: str, place: str | None):
     """事件發生後，決定玩家看不看得到、聽不聽得到。"""
     f = w.facts[fid]
     if place and w.player["location"] == place and fid in w.player["knows"]:
-        tpl = T.WITNESS.get(f["type"])
+        tpl = (T.WITNESS.get(f["type"] + "_run") if f["data"].get("ran") else None) or T.WITNESS.get(f["type"])
         if tpl:
             beat(w, "witness", fmt(w, w.rng.choice(tpl), f), fid)
         else:
@@ -155,6 +155,8 @@ def period_tick(w: World):
             break
         if w.npcs[nid]["status"] != "normal" or w.npcs[nid].get("bedridden"):
             continue
+        if street.maybe_collapse(w, nid):     # 在外頭撐不住、當街倒下（有成因才擲骰），就不再做別的事
+            continue
         behaviors.maybe_act(w, nid)
     from . import bonds
 
@@ -170,6 +172,8 @@ def ambient(w: World):
     if loc is None or w.player.get("jailed_until", 0) >= w.day:   # 關在拘房裡看不到外頭
         return
     if w.player.get("sleeping"):   # 睡著的人看不到路人小事
+        return
+    if w.pending:                  # 眼前正鬧著事、等你決定：不在現場交代後面再插一句路人景象
         return
     from . import speech
     from .content.locations import ambient_pool
