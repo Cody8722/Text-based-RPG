@@ -202,7 +202,17 @@ def closed_up(w: World, nid: str) -> bool:
             and n["location"] not in NIGHT_VENUES)
 
 
-def available_actions(w: World) -> list[dict]:
+def available_actions(w: World, promote: bool = True) -> list[dict]:
+    """promote：自由行動對上了選單上本來就有的事（幹活、吃飯……），把那幾個動作移到最上面當「你想做的是哪一個？」。"""
+    out = _available_actions(w)
+    picks = [o["action"] for o in (w.flags.get("_do_opts") or []) if o.get("action")] if promote else []
+    if not picks:
+        return out
+    lifted = [dict(a, group="clarify") for x in picks for a in out if a["id"] == x]
+    return lifted + [a for a in out if a["id"] not in picks]
+
+
+def _available_actions(w: World) -> list[dict]:
     p = w.player
     if w.pending:
         return pending_actions(w)
