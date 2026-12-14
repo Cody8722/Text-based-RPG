@@ -70,9 +70,23 @@ class World:
         # 措辭的記性（誰最近說過哪句、文字亂數的計數、聽過哪些鎮上瑣事、誰已經跟玩家提過哪件事）：只影響「怎麼說」，不是世界狀態。
         # 不在 to_dict()／state_hash() 裡——換一套措辭，世界雜湊照樣一樣；存檔時另外存在同一個檔案的 "text" 欄位。
         self.text: dict = empty_text_memory()
+        # 錢與藥的流水帳（rpg/flows.py）：只在量測工具裡掛上，只記錄、不改任何東西；不在 to_dict()／state_hash()／存檔裡。
+        self.flows = None
 
     def display_day(self, d: int) -> int:
         return d - self.day_offset
+
+    # ---------------- 藥鋪存貨（掛了流水帳時，每一次增減都記下來源） ----------------
+    @property
+    def medicine_stock(self) -> int:
+        return self._medicine_stock
+
+    @medicine_stock.setter
+    def medicine_stock(self, v: int):
+        fl = getattr(self, "flows", None)
+        if fl is not None and hasattr(self, "_medicine_stock") and v != self._medicine_stock:
+            fl.goods(self, "medicine", v - self._medicine_stock)
+        self._medicine_stock = v
 
     # ---------------- 時間 ----------------
     @property
@@ -139,16 +153,23 @@ class World:
     def money(self, ref: str) -> int:
         return self.ent(ref)["money"]
 
-    def add_money(self, ref: str, amount: int) -> int:
+    def add_money(self, ref: str, amount: int, why: str | None = None) -> int:
+        """不經過任何人的手，直接讓某人的錢變多或變少（正值＝憑空多出來，負值＝憑空消失）。
+        why：流水帳的分類（只用來記帳，不影響結果）；沒給就記呼叫的函式名。"""
         e = self.ent(ref)
         before = e["money"]
         e["money"] = max(0, before + int(amount))
-        return e["money"] - before
+        got = e["money"] - before
+        if self.flows is not None and got:
+            self.flows.money(self, ref, None, got, why)
+        return got
 
-    def transfer(self, src: str, dst: str, amount: int) -> int:
+    def transfer(self, src: str, dst: str, amount: int, why: str | None = None) -> int:
         amount = max(0, min(int(amount), self.money(src)))
         self.ent(src)["money"] -= amount
         self.ent(dst)["money"] += amount
+        if self.flows is not None and amount:
+            self.flows.money(self, src, dst, amount, why)
         return amount
 
     # ---------------- 健康 ----------------
@@ -315,6 +336,7 @@ class World:
     def from_dict(cls, d: dict, text: dict | None = None) -> "World":
         """text：措辭的記性（存檔的 "text" 欄位）。舊的 world dict 把它放在 player 裡，這裡一併搬出來。"""
         w = cls.__new__(cls)
+        w.flows = None
         defaults = {"things": {}, "thing_seq": 0}     # 舊存檔沒有這些欄位
         for k in cls._FIELDS:
             setattr(w, k, copy.deepcopy(d[k]) if k in d else copy.deepcopy(defaults[k]))

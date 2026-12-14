@@ -4,6 +4,7 @@
   python -m rpg.cli play [--seed 7]                              終端機版遊玩（網頁介面的備用品）
   python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle]   老實過日子的玩家錢夠不夠活（只印數字）
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
+  python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
 """
 
 from __future__ import annotations
@@ -160,6 +161,21 @@ def cmd_play(a):
             print(f"（{e}）")
 
 
+def cmd_flows(a):
+    from . import flows
+
+    def tick(seed):
+        if a.verbose:
+            print(f"  種子{seed} 跑完", flush=True)
+
+    runs = flows.collect(a.seeds, a.days, a.first_seed, a.policy, progress=tick)
+    text = "\n".join(flows.report_lines(flows.summarize(runs, a.days)))
+    print(text)
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
 def main(argv=None):
     from .config import load_dotenv
 
@@ -190,8 +206,15 @@ def main(argv=None):
     c.add_argument("--json", default="", help="另外把完整結果（含樣本）寫成 JSON")
     c.add_argument("--strict", action="store_true", help="有任何一項沒通過就以結束碼 1 離開")
     c.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
+    f = sub.add_parser("flows")
+    f.add_argument("--seeds", type=int, default=120)
+    f.add_argument("--first-seed", type=int, default=1)
+    f.add_argument("--days", type=int, default=60)
+    f.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    f.add_argument("--out", default="", help="另外把報告寫成 Markdown 檔")
+    f.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     a = ap.parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck}[a.cmd](a)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "flows": cmd_flows}[a.cmd](a)
 
 
 if __name__ == "__main__":

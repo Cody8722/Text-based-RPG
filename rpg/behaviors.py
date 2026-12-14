@@ -263,7 +263,7 @@ def r_drink(w, n):
     if w.free(owner):
         w.transfer(n["id"], owner, cost)
     else:
-        w.add_money(n["id"], -cost)
+        w.add_money(n["id"], -cost, why="drink_no_owner")
     w.stress(n["id"], -12)
     n["drunk_until"] = w.clock + TICKS_PER_PERIOD * 3 // 2
 
@@ -279,13 +279,13 @@ def r_gamble(w, n):
     n["location"] = "den"
     bet = min(n["money"], w.rng.randint(1, 4) * 10)
     if w.roll(42):
-        win = w.transfer("qian", n["id"], bet) if w.free("qian") else w.add_money(n["id"], bet)
+        win = w.transfer("qian", n["id"], bet) if w.free("qian") else w.add_money(n["id"], bet, why="gamble_no_banker")
         if win >= 30:
             fid = w.add_fact("gamble_win", {"who": n["id"]}, place="den", data={"amount": win}, secrecy="private",
                              importance=1, known_by=[n["id"]], witnesses=sim.witnesses_at(w, "den", exclude=(n["id"],), notice_pct=50))
             sim.emit(w, fid, "den")
     else:
-        lost = w.transfer(n["id"], "qian", bet) if w.free("qian") else -w.add_money(n["id"], -bet)
+        lost = w.transfer(n["id"], "qian", bet) if w.free("qian") else -w.add_money(n["id"], -bet, why="gamble_no_banker")
         w.stress(n["id"], 6)
         if lost >= 20:
             fid = w.add_fact("gamble_loss", {"who": n["id"]}, place="den", data={"amount": lost}, secrecy="private",
