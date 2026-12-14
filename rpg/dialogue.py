@@ -173,6 +173,21 @@ def heard_from(w, nid, facts) -> bool:
     return bool(facts) and all((w.player["knows"].get(f["id"]) or {}).get("src") == nid for f in facts)
 
 
+PLAYER_NEWS_ROLES = ("victim", "target")    # 玩家在事情裡是吃虧、被幫的那一方：說出去才算一件消息
+
+
+def own_affair(facts) -> bool:
+    """這件事（一整個故事）每一段都是玩家自己的事——玩家是動手的、欠錢的、借出去的、答應人的、被醫治的……
+    那是玩家的私事，不是「告訴」選單裡的消息。玩家是苦主（被偷、被打、被救）的，照樣算消息。"""
+    if not facts:
+        return False
+    for f in facts:
+        mine = [r for r, who in f["roles"].items() if who == "player"]
+        if not mine or any(r in PLAYER_NEWS_ROLES for r in mine):
+            return False
+    return True
+
+
 def talk_actions(w, nid) -> list[dict]:
     n = w.npcs[nid]
     p = w.player
@@ -194,6 +209,8 @@ def talk_actions(w, nid) -> list[dict]:
     stories = [fs for fs in stories if not party_to(w, nid, fs)]
     # 這件事是他講給你聽的（你知道的每一段都是從他那裡聽來的）：不拿回去講給他聽
     stories = [fs for fs in stories if not heard_from(w, nid, fs)]
+    # 自己的事不是消息：自己欠的債、自己給的錢、自己的承諾、自己偷東西被抓……（吃了虧的那一方例外：丟了錢、被打，說出去是有用的）
+    stories = [fs for fs in stories if not own_affair(fs)]
     # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
     mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
     fresh = [fs for fs in stories if fs not in mine
