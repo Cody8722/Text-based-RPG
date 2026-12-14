@@ -596,14 +596,19 @@ def h_ask_about(w, nid, ref):
         return
     op = w.opinion(nid, ref)
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
-    feel = speech.pick(w, nid, FEEL[band])
-    # 旁白裡怎麼稱呼被問的人：跟選項一樣照玩家知道的叫（沒聽過名字的人說「見過的那個某某」）
-    sim.beat(w, "action", feel.format(t=T.known_label(w, ref), s=w.name(nid)) + "。")
     shared = 0
+    cold_to_you = w.opinion(nid, "player") < -30
+    feel_line = speech.pick(w, nid, FEEL[band]).format(t=T.known_label(w, ref), s=w.name(nid)) + "。"
+    # 對方先衝著你來（嫌你問東問西、根本不想理你）：就不再寫他聽到那個名字時神情怎麼變——兩種臉色擺在一起讀起來是矛盾的
+    n0 = len(w.feed)
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
+    if band == "plain" or not (len(w.feed) > n0 or cold_to_you):
+        # 旁白裡怎麼稱呼被問的人：跟選項一樣照玩家知道的叫（沒聽過名字的人說「見過的那個某某」）
+        sim.beat(w, "action", feel_line)
+        w.feed.insert(n0, w.feed.pop())     # 神情寫在對方開口之前
     if mood == "stonewall":
         return
-    if w.opinion(nid, "player") < -30:
+    if cold_to_you:
         rebuff(w, nid)
         return
     bonus = 10 if w.player["background"] == "scholar" else 0
@@ -612,8 +617,10 @@ def h_ask_about(w, nid, ref):
         if w.roll(55 + n["traits"]["gossip"] * 4 + bonus + w.opinion(nid, "player") / 4) and share_one(w, nid, ref):
             shared += 1
     if not shared:
-        if ref in w.npcs and w.rng.random() < 0.7:
-            key = "warm" if op >= 30 else "cold" if op <= -25 else "neutral"
+        # 擲骰照舊（世界亂數的次數不變）；對被問的人有好感的，不會一面神情軟下來、一面推說不清楚
+        if ref in w.npcs and (w.rng.random() < 0.7 or band in ("respect", "like")):
+            # 跟上面寫神情用同一組門檻：神情軟下來，接的就是好話
+            key = "warm" if band in ("respect", "like") else "cold" if band in ("hate", "dislike") else "neutral"
             line = speech.pick(w, nid, T.IMPRESSION[key]).format(t=w.name(ref), role=w.npcs[ref]["role"])
             say(w, nid, f"{w.name(nid)}：{line}")
         else:
