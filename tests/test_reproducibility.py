@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "66499e3e80d26a71"      # 2026-12-14 五個設計題合併（#61 借貸照擲骰、#62 藥草攤要採要本錢、#63 當街場面）：三者各自改了世界規則，疊起來世界擲骰序列不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "f583e8f9b3052b09"      # 2026-12-14 指認選項收斂（一樁案子一次、最近兩樁、每樁四人）：只因選項清單變短、腳本挑到別的動作；把 dialogue.py 換回舊版其他改動照樣得到舊值；state_hash() 的前 16 碼
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
