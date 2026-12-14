@@ -25,10 +25,11 @@ DEEP_NIGHT_PERIOD = 5
 # ---------------- 對玩家的輸出片段 ----------------
 def beat(w: World, kind: str, text: str, fid: str | None = None, **extra):
     """extra：給說書人的結構資訊（例如抵達片段的 scene="establish"／"return"），不影響世界。
-    here：這個片段發生的當下，玩家身邊有誰（動作花了時間、有人照作息離開之後，說書人仍知道剛才誰在場）。"""
+    here：這個片段發生的當下，玩家身邊有誰（動作花了時間、有人照作息離開之後，說書人仍知道剛才誰在場）。
+    tick：這個片段發生在哪一刻（playcheck 用來判斷「同一刻」；不進前端）。"""
     loc = w.player.get("location")
     here = w.present_npcs(loc) if loc else []
-    w.feed.append({"kind": kind, "text": text, "fid": fid, "here": here, **extra})
+    w.feed.append({"kind": kind, "text": text, "fid": fid, "here": here, "tick": w.clock, **extra})
 
 
 def player_here(w: World, place: str) -> bool:
@@ -193,12 +194,14 @@ def schedule(w: World, period: int, kind: str, **data):
 
 
 def run_scheduled(w: World):
+    """到了時辰的排程照順序執行。眼前一出事等玩家決定（pending），後面的排程先擱著、事情了結後的下一個時辰補上：
+    不然收帳的人剛擋住你的去路，同一刻又被捕頭扭走，回頭還能收你的錢。"""
     items = w.flags.get("_sched", [])
     keep = []
     for it in items:
         if it["day"] < w.day:
             continue
-        if it["day"] == w.day and it["period"] == w.period:
+        if it["day"] == w.day and it["period"] <= w.period and not w.pending:
             if it["kind"] == "collect":
                 collection_visit(w, it["loan"])
             elif it["kind"] == "arrest":
@@ -773,6 +776,16 @@ def seize_or_garnish(w: World, ln: dict, collector: str, loc: str):
                          witnesses=witnesses_at(w, loc, exclude=(collector, debtor)))
         w.stress(debtor, 20)
         emit(w, fid, loc)
+
+
+def pending_gone(w: World, pd: dict | None = None) -> list[str]:
+    """眼前這件等你決定的事裡，已經不能再出手的當事人（被抓走、死了、逃了）。"""
+    from . import bonds
+
+    pd = pd if pd is not None else w.pending
+    if not pd:
+        return []
+    return sorted(x for x in bonds.involved_in(pd) if x in w.npcs and not w.free(x))
 
 
 def open_pending_beating(w: World, attacker: str, victim: str, loc: str, ln: dict | None, mode: str, reason: str = ""):

@@ -41,6 +41,10 @@
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
 
+- R4 人走了就不再出場（第五輪試玩）：同一刻裡，一個人已經被抓走、死了、逃了，或在你面前走開、歇下了，
+  後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
+  只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）不算。不比對句子。
+
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
 
@@ -62,10 +66,10 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "L1", "I1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上",
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R4": "人走了就不再出場",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
@@ -381,6 +385,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
+            # ---- R4
+            _check_gone(run, w, aid)
             # ---- L1
             _check_ledger(run, w, v, aid, state)
             # ---- I1
@@ -666,6 +672,55 @@ def _check_tell(run: Run, w, v, beats, aid: str):
             for word, what in TELL_BAD_INNER:
                 if word in m.group("what"):
                     run.flag("R1", what, text=t[:160], action=aid, day=w.day)
+
+
+GONE_TYPES = P.GONE_TYPES                          # R4：被抓走、死了、逃了
+ACTING_ROLES = ("collector", "attacker", "thief", "host", "giver", "lender", "accuser", "helper", "payer", "guard")
+
+
+def _gone_marks(w, feed) -> dict:
+    """這一步裡每個人「不在了」的那個片段（第一次）：被抓走、死了、逃了（事實），或在你面前走開、歇下（gone 標記）。"""
+    out = {}
+    for i, b in enumerate(feed):
+        if b.get("gone") in w.npcs:
+            out.setdefault(b["gone"], i)
+        f = w.facts.get(b.get("fid")) if b.get("fid") else None
+        if f and f["type"] in GONE_TYPES:
+            x = f["roles"].get("suspect") or f["roles"].get("who")
+            if x in w.npcs:
+                out.setdefault(x, i)
+    return out
+
+
+def _check_gone(run: Run, w, aid: str):
+    """R4：人走了以後，同一刻的片段裡他不再說話、出手、變臉色。看的是結構（說話的人、事實裡的角色、旁白裡的名字），不比對句子。"""
+    feed = list(w.feed)
+    marks = _gone_marks(w, feed)
+    if not marks:
+        return
+    names = npc_names(w)
+    for x, i in marks.items():
+        t0 = feed[i].get("tick")
+        for b in feed[i + 1:]:
+            if b.get("tick") != t0:
+                break
+            f = w.facts.get(b.get("fid")) if b.get("fid") else None
+            if f and f["type"] in GONE_TYPES:
+                continue
+            what = None
+            if b.get("speaker") == x:
+                what = "人走了還在說話"
+            elif f and any(f["roles"].get(r) == x for r in ACTING_ROLES):
+                what = "人走了還在出手"
+            elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
+                what = "人走了還寫他的臉色變化"
+            else:
+                narr, _ = _quoted_split(b["text"])
+                if any(n in narr for n in names.get(x, ())):
+                    what = "人走了旁白裡還有他"
+            if what:
+                run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
+                break
 
 
 def _owed_to_player(w) -> dict:
