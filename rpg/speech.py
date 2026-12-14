@@ -267,6 +267,7 @@ SPOKEN = {
     "invited": ["{host}{when}請{guest}到家裡吃了頓飯"],
     "vouch": ["{guard}{when}要帶走{for}，是{voucher}出面作的保", "{when}{voucher}替{for}作了保，{guard}才沒把人帶走"],
 }
+ARRIVAL_NAMELESS = "{when}鎮上來了個生面孔，看樣子是{role}"   # 玩家叫不出名字的生面孔
 
 
 class _Safe(Formatter):
@@ -298,6 +299,8 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "what": d.get("what", "一點痕跡"),
     })
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
+    if f["type"] == "arrival" and vals.get("who", "").startswith("一個"):
+        tpl = ARRIVAL_NAMELESS      # 玩家叫不出名字的生面孔：不替他報名字
     try:
         return _Safe().format(tpl, **vals) + T.slant_tail(f) + T.because_tail(w, f, speaker=speaker, listener=listener)
     except (KeyError, IndexError, ValueError):

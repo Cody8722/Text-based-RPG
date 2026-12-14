@@ -264,7 +264,10 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         how = "搭船" if d.get("via") == "boat" else "趁天沒亮出了鎮口"
         return f"{g('who')}{how}離開了青石鎮，沒說要去哪。"
     if t == "arrival":
-        return f"鎮上來了個生面孔：{g('who')}，看起來是{d.get('role', '外地人')}。"
+        who = g('who')
+        if who.startswith("一個"):      # 叫不出名字（旁白、玩家視角）：生面孔就只是生面孔
+            return f"鎮上來了個生面孔，看起來是{d.get('role', '外地人')}。"
+        return f"鎮上來了個生面孔：{who}，看起來是{d.get('role', '外地人')}。"
     if t == "rent_unpaid":
         return f"{g('tenant')}付不出這七天給{g('landlord')}的租錢。"
     if t == "evicted":
