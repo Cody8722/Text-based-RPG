@@ -97,9 +97,12 @@ rpg/
   verdicts.py     見聞錄的「已證實／已推翻」：只來自玩家自己得知真相的途徑（聽說破案、親眼看見），真相大白時的回顧
   bonds.py        交情的層次（陌生人→自己人、疏遠／記仇／敵視）與解鎖、融入鎮上的四階、熟人出事會找上你、風聲（敘事壓力）
   care.py         救命：家人病危時更常出門張羅、買藥優先於喝酒閒聊與還債、大夫擲骰賒帳或減價、家裡先備一帖（全是擲骰，沒有保底）
+  street.py       當街的場面：吵架、扒手被喊破就跑、當街倒下（人擠人的地方才有；玩家在場醒著才開分岔，不在就自己了結）
+  scenestats.py   能碰上的場面有多少（`python -m rpg.cli scenes --policy work|wander|haunt`；只印數字）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   flows.py        錢與藥的流水帳＋影子物價（量測工具：只記錄、不改世界；掛在 World.flows，不進存檔與世界雜湊，影子價用獨立亂數；`python -m rpg.cli flows`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
+  herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
@@ -157,6 +160,9 @@ docs/reviews/     舊 MVP 的審查文件
 ```
 前端 POST /api/act {id:"do", text}
  → intent.parse：候選＝玩家「以為」在這裡的人與東西（用玩家的叫法）；
+     動手／拿走／給東西先過 intent.readings：看動詞的受詞（人、東西、錢貨）與句型（把／跟＋對象＋動詞、別人做的事、否定），
+     說不明確的就把那個字遮掉再認動詞（「殺價」不是動手、「說給他聽」不是給東西、單說「拿」不是偷）；
+     LLM 讀成這三種動作、句子本身卻沒說明白，也不採信；對象對不上不改猜旁邊的人（playcheck I1 守住）；
      先用詞表：只認出一種動作、對象有著落、要「作用」時方式也講明了（intent.reliable）→ 直接用，不呼叫 LLM；
      其餘才問 LLM（候選用短代號 T1／M1，伺服器對回真正的 id）→ 白名單驗證（一字不差）→ 不過就回到詞表結果；
      解析不出 → 給選項（do_opt:N）
@@ -189,7 +195,7 @@ docs/reviews/     舊 MVP 的審查文件
 | 傳聞往哪個方向走樣、經歷怎麼改變一個人 | `rpg/stance.py`（行為權重在 `behaviors.py` 讀 `stance.lean`） |
 | 每日規則（經濟、債、病、案件） | `rpg/sim.py` |
 | 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作）、`rpg/vocation.py`（靠本事做的事、營生） |
-| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）；改完跑 `python -m rpg.cli econ` |
+| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）、`rpg/herbs.py`（採集量、枯萎率、藥鋤價錢）；改完跑 `python -m rpg.cli econ`（藥草相關加 `--skills herbal`） |
 | 事實的文字、目擊描寫 | `rpg/content/text.py` |
 | NPC 口中的說法、故事歸併、清晨街談、提起你的事 | `rpg/speech.py` |
 | 前端 | `web/` |
@@ -267,7 +273,8 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、/chains、/world（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
-python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
+python -m rpg.cli scenes --seeds 40 --days 60 --policy haunt   # 各種當街場面全鎮幾次、玩家親眼幾次（只印數字）
+python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 
@@ -337,9 +344,17 @@ python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 3
   `POST /api/journal` 的值域：`key` 必填；`pin` 是 true／false，不帶＝不改；`mark` 是 `"believe"`（我信）、`"doubt"`（我不信）、`null`（清除），不帶＝不改，其他值一律 400。回應是整份見聞錄，回讀一致。
   每一條都有 `group`（只有一條的自成一組）與 `versions`（這一組有幾種說法）。
 - **借錢**：錢三爺的按鈕上寫明幾天還、還多少、拖一天加多少；其他鎮民可以「開口借點錢」（一天問一次）：
-  交情到「朋友」以上（`bonds.credit_limit`）、手頭有餘、性子肯借（`behaviors.lend_chance` 擲骰）才借，七天、不收利錢，條件由對方說出口；
-  不肯借會說為什麼，順口指點錢三爺那條路。玩家欠鎮民的錢過了期，每天各自擲骰要不要來催、催得多兇（`sim.dun_player`，記進 `_roll_log`），
-  人在身邊就當面說，不在就托人捎話（世界不挪人）。借出去當天就討回來，借錢那一下的感激（loan 的 `goodwill`）收回；還沒到期就討，對方不痛快與否擲骰（`dialogue.early_sore`）。
+  肯不肯借一律擲骰（`dialogue.ask_loan_chance`＝`behaviors.lend_chance` 依交情打折 `LOAN_LEVEL_SCALE`，外頭有過期的帳再打折），
+  不到「朋友」也有機會、只是小；借到了條件比較差：最多 10～20 文，擲骰決定要利錢（`SHALLOW_INTEREST`）或期限短（`SHALLOW_DAYS`），貪的人多半要利錢。
+  朋友以上（`bonds.credit_limit`）七天、不收利錢。條件由對方說出口；不肯借會說為什麼，順口指點錢三爺那條路。
+  玩家欠鎮民的錢過了期，每天各自擲骰要不要來催、催得多兇（`sim.dun_player`，記進 `_roll_log`），人在身邊就當面說，不在就托人捎話（世界不挪人）；
+  當面催時可能伸手先拿一些（`DUN_TAKE_PCT`）。
+- **收帳拿多少**：收帳的人（錢三爺的打手、當面催債的債主）從欠債的人身上拿錢一律走 `sim.collector_take`：
+  搜光還是留一頓飯錢擲骰，狠的、貪的容易搜光，心軟的多半留飯錢（`take_all_pct`）；錢從欠債的人轉到債主手上，從欠款裡扣，扣完就算還清。
+  玩家「把身上的錢掏出來」、被打之後搜身、NPC 被打之後搜身都用它。
+- **借錢的人情**：借出去當下不加好感；對方順利還了（到期後還、或自己來還）或玩家「寬限五天」（每筆一次），才記著這份情（`sim.loan_thanks`，多少擲骰）。
+  同一對人 `REPEAT_WINDOW` 天內反覆借還，人情與「有借有還」的好感一次比一次淡（`sim.loan_repeat_factor`）。
+  當天借當天討回，交情的來往筆數收回；還沒到期就討，97% 會不痛快、掉多少擲骰（`dialogue.early_sore`）。舊存檔借出當下已加過的 `goodwill` 不重複加。
 
 ## 11. 給接手者的規則
 

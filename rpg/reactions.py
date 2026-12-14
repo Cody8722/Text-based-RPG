@@ -136,7 +136,13 @@ def on_learn(w, who: str, fid: str, src: str):
         ben = r.get("beneficiary")
         if who == ben or ben in w.family_of(who):
             w.adjust_opinion(who, r.get("patron"), 40)
-    elif t in ("rescue", "persuade"):
+    elif t == "collapse" and r.get("helper"):
+        # 當街倒下時有人扶：自己、家人記這份情；旁人只覺得這人心腸不壞
+        if r.get("who") == who or r.get("who") in w.family_of(who):
+            w.adjust_opinion(who, r.get("helper"), 20)
+        else:
+            w.adjust_opinion(who, r.get("helper"), 3)
+    elif t in ("rescue", "persuade", "thief_stopped"):
         if r.get("target") == who:
             w.adjust_opinion(who, r.get("helper"), 35)
         else:

@@ -490,10 +490,17 @@ def steal_targets(w, n):
 
 
 def r_steal(w, n):
-    choice = w.pick_weighted([((pl, ow), wt) for pl, ow, wt in steal_targets(w, n)])
+    from . import street
+
+    # 人擠人的地方多一種下手的對象：身邊的人的錢袋（street.py）。想偷的念頭（w_steal）不變，只是多了選擇
+    choice = w.pick_weighted([(("prop", pl, ow), wt) for pl, ow, wt in steal_targets(w, n)] +
+                             [(("pocket", n["location"], o), wt) for o, wt in street.pocket_targets(w, n)])
     if not choice:
         return
-    place, victim = choice
+    how, place, victim = choice
+    if how == "pocket":
+        street.r_pickpocket(w, n, victim)
+        return
     n["location"] = place
     owner_here = victim == "player" or (w.free(victim) and w.npcs[victim]["location"] == place)
     alert = 30 if owner_here and w.period != 5 else 0
@@ -851,6 +858,12 @@ def r_bribe(w, n):
             return
 
 
+def _street():
+    from . import street
+
+    return street
+
+
 BEHAVIORS = {
     "gossip": (w_gossip, r_gossip),
     "speculate": (w_speculate, r_speculate),
@@ -867,5 +880,6 @@ BEHAVIORS = {
     "grief": (w_grief, r_grief),
     "work": (w_work, r_work),
     "bribe": (w_bribe, r_bribe),
+    "quarrel": (lambda w, n: _street().w_quarrel(w, n), lambda w, n: _street().r_quarrel(w, n)),
     "idle": (lambda w, n: 4.0, lambda w, n: None),
 }
