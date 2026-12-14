@@ -74,7 +74,9 @@ INTERNAL_KEYS = {"traits", "opinions", "knows", "stress", "genes", "truth", "rol
 
 # random 玩法偶爾用的自由行動／交談台詞（跟網頁輸入框一樣送 do／say）
 FREE_TEXTS = ("偷聽旁邊的人在說什麼", "幫他搬東西", "仔細看看他", "推他一把", "跟他打聽最近的事", "四處翻找", "看看",
-              "打他")
+              "打他", "打自己", "跟老何打聽河上的事", "去河邊洗把臉", "用內功感應一下", "找點吃的")
+# 對象是玩家自己、讀起來不對的說法（試玩抓到的「你徒手，對你自己下手」）
+SELF_TARGET_TEXT = ("對你自己", "替你自己", "打你自己", "跟你自己", "給你自己", "你自己痛得", "你自己整個人", "你自己長長")
 SAY_TEXTS = ("最近鎮上有什麼新鮮事？", "你認識這裡的人嗎？", "我是外地來的。")
 SOCIAL_GROUPS = ("talk", "ask")
 
@@ -255,6 +257,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                 run.flag("A1", "清單裡沒有能讓時間往前走的動作", day=w.day, ids=ids[:12])
             # ---- A2：選項本身過期
             _check_stale_options(run, w, actions, opts_since)
+            _check_self_options(run, w, actions)
             if any(i.startswith("do_opt:") for i in ids):
                 opts_since = opts_since or (w.player["location"], w.clock)
             else:
@@ -322,6 +325,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             # ---- A4
             names = npc_names(w)            # 新面孔會加進來
             _check_names(run, w, v, beats, names, known, aid, before["met"])
+            _check_self_beats(run, w, beats, aid)
             if w.day != before["day"]:
                 for path, k in _walk_keys(v):
                     if k in INTERNAL_KEYS:
@@ -414,8 +418,9 @@ def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before:
                 run.flag("A4", "當場的人沒對上臉就叫出名字", name=w.npcs[nid]["call"], kind=b["kind"],
                          text=b["text"][:160], action=aid, day=w.day)
         new = names_in(outside, names) - known - met_before - {talked} - introduced
-        if aid.split(":")[0] in TALK_TOPIC_KINDS:
+        if aid.split(":")[0] in TALK_TOPIC_KINDS or (aid == "do" and "聊起" in b["text"]):
             new = set()     # 閒聊的旁白在轉述對方聊到的人（「你和小李聊起趙捕頭的臭脾氣」）：名字是對方說出口的
+            # （用一句話說「跟他聊聊」也是同一段閒聊）
         for nid in new:
             run.flag("A4", "敘事叫出不認得的人名", name=w.npcs[nid]["call"], kind=b["kind"], text=b["text"][:160],
                      action=aid, day=w.day)
@@ -437,6 +442,22 @@ def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before:
             for nid in hit:
                 run.flag("A4", "見聞錄的相關人物有不認得的人名", name=nm, entry=e.get("text", "")[:120], day=w.day)
             known |= hit
+
+
+def _check_self_options(run: Run, w, actions):
+    """自由行動的「你想做的是哪一個？」不能把玩家自己當成對象（「動手打：你自己」）。"""
+    for a in actions:
+        if a.get("group") == "clarify" and "你自己" in a["label"]:
+            run.flag("A2", "選項的對象是玩家自己", label=a["label"], day=w.day)
+
+
+def _check_self_beats(run: Run, w, beats, aid: str):
+    """敘事把玩家自己當成動手、說話的對象（「你徒手，對你自己下手」）。"""
+    for b in beats:
+        text = b.get("text") or ""
+        hit = next((x for x in SELF_TARGET_TEXT if x in text), None)
+        if hit:
+            run.flag("A2", "敘述的對象是玩家自己", hit=hit, action=aid, text=text[:160], day=w.day)
 
 
 def _check_stale_options(run: Run, w, actions, opts_since):
