@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from . import mind, sim, speech
+from .content import text as T
 
 MED = {"medicine_trad", "medicine_modern", "herbal"}
 
@@ -555,7 +556,7 @@ def maybe_alms(w):
     fid = w.add_fact("help_money", {"giver": g, "receiver": "player"}, place=p["location"], data={"amount": amt},
                      secrecy="public", importance=1, known_by=[g, "player"],
                      witnesses=sim.witnesses_at(w, p["location"], exclude=(g,)))
-    sim.beat(w, "action", f"{w.name(g)}看你臉色發青，硬塞了{amt}文給你：「先去買點東西填填肚子。」", fid)
+    sim.beat(w, "action", f"{T.seen_name(w, g)}看你臉色發青，硬塞了{amt}文給你：「先去買點東西填填肚子。」", fid)
 
 
 def gruel(w):

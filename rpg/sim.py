@@ -861,9 +861,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
             case["status"] = "open"
             w.adjust_opinion("zhao", voucher, -3)
             w.bump("vouched")
-            beat(w, "witness", f"趙捕頭攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」"
-                               f"話還沒說完，{w.name(voucher)}擠了過來：「趙捕頭，這人我擔保，真有什麼事，你來找我。」"
-                               f"趙捕頭盯著你們看了半晌，把鐵尺收了回去。", fid)
+            beat(w, "witness", f"{T.seen_name(w, 'zhao')}攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」"
+                               f"話還沒說完，{T.seen_name(w, voucher)}擠了過來：「趙捕頭，這人我擔保，真有什麼事，你來找我。」"
+                               f"捕頭盯著你們看了半晌，把鐵尺收了回去。", fid)
             return
         days = w.rng.randint(2, 3)
         w.player["jailed_until"] = w.day + days
@@ -872,7 +872,7 @@ def do_arrest(w: World, case_id: str, suspect: str):
         fid = w.add_fact("arrest", {"guard": "zhao", "suspect": "player"}, place=loc, data={"charge": charge},
                          importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao"])
         w.learn("player", fid, "self")
-        beat(w, "witness", f"趙捕頭攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」你被押進巡檢所的拘房，身上被搜走了{fine}文。", fid)
+        beat(w, "witness", f"{T.seen_name(w, 'zhao')}攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」你被押進巡檢所的拘房，身上被搜走了{fine}文。", fid)
     else:
         n = w.npcs[suspect]
         if n["status"] != "normal":
