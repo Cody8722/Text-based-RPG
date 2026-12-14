@@ -15,7 +15,7 @@
 - A1 不崩不卡：例外、清單上的動作被拒、清單空了、清單裡沒有能讓時間往前走的動作、時間很久沒動。
 - A2 只收當下有效的動作：每一步把上一步清單裡、這一步已經不在的 id 送一次，必須被拒；
   另外檢查清單裡的選項本身有沒有過期（交談對象不在場、自由行動的「你想做的是哪一個？」換了地點或過了一個時辰還在）。
-- A3 時間依動作類型：一般動作 ≤ 2 個時辰且跟按鈕標示一致；睡覺只在入夜、睡到隔天清晨；
+- A3 時間依動作類型：一般動作 ≤ 2 個時辰且跟按鈕標示一致；睡覺只在入夜、睡到隔天清晨（睡到一半在原地出了事、被吵醒的，只列「注意」）；
   一整天類（拘押）不超過一天且按鈕有標時長；不花時間的就是 0。動作沒有歸類（`player.action_ticks` 回 None）也列出來。
 - A4 資訊不越權：這一步的敘事（引號外）、選項、在場清單裡，出現玩家還不認得的人名
   （沒見過、沒在別人的話裡聽過、見聞錄裡也沒有）；以及畫面資料裡出現內部欄位。
@@ -55,6 +55,7 @@ CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3":
                 "R2": "自稱與身分對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
+NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
 NORMAL_MAX = 2 * TICKS_PER_PERIOD      # 一般動作最多兩個時辰
 STUCK_STEPS = 60                       # 連續這麼多步時間都沒動＝卡住
 FACE_KINDS = {"overheard", "witness"}   # 當場看到、聽到的片段：叫名字要先對上臉
@@ -323,6 +324,10 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                         if not bad.endswith("一天"):
                             run.flag("note", bad, action=aid, elapsed=w.clock - before["clock"], day=before["day"])
                             bad = None
+                    if bad == "入夜睡覺沒有睡到隔天清晨" and w.pending and w.clock % TICKS_PER_DAY:
+                        # 天亮前就在睡的地方出了事、把人吵醒：時間沒被吞掉，是世界在原地發生的事；列「注意」
+                        run.flag("note", NOTE_WOKEN, action=aid, elapsed=w.clock - before["clock"], day=before["day"])
+                        bad = None
                     if bad:
                         run.flag("A3" if bad != NOTE_SHORTER else "note", bad, action=aid, label=act["label"], shown=P.time_label(ticks),
                                  elapsed=w.clock - before["clock"], day=before["day"], text=prose[:200])
