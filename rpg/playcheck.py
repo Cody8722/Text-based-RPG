@@ -27,6 +27,9 @@
   說出「先欠著」「來家裡吃飯」這類做不到的話）。身分表見 `limits.py`。
 - L1 借還與足跡記得對（試玩抓到、寫得成規則的）：足跡（view.deeds）同一天出現兩條一模一樣的紀錄；
   同一段對話裡借錢給某人、下一步就把錢討回來，跟這個人的交情層次或感覺到的態度反而比借之前好。
+- I1 動手、拿走、給東西只在說明白時發生：每三天在世界的複本上用自由行動說幾句組出來的日常說法
+  （帶著打、殺、砍、拿、給、搶、偷、送……的講價、殺時間、拿主意、說給人聽、給人打招呼、轉述別人做的事、叫自己別動手），
+  結果不能變成打人、偷東西、給東西，也不能跳出「動手打／拿走／給對方東西」的選項。說明白的動手做不到只列「注意」。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
@@ -59,11 +62,11 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "L1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "L1", "I1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
                 "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上",
-                "L1": "借還與足跡記得對"}
+                "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -252,10 +255,12 @@ class Run:
             lst.append({"seed": self.seed, "bg": self.bg, "policy": self.policy, **sample})
 
 
-def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
+def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_holdout: bool = False) -> Run:
+    from . import holdout
     from .game import Game
     from .narrator import Narrator
 
+    holdout.refuse("playcheck", [seed], allow_holdout)
     run = Run(seed, bg, policy, days)
     rng = random.Random(f"playcheck:{policy}:{bg}:{seed}")
     state: dict = {}
@@ -378,6 +383,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             _check_tell(run, w, v, beats, aid)
             # ---- L1
             _check_ledger(run, w, v, aid, state)
+            # ---- I1
+            _check_intent(run, w, state)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -848,6 +855,91 @@ def _check_ledger(run: Run, w, v, aid: str, state: dict):
             run.flag("L1", "足跡同一天有兩條一樣的紀錄", day=day, text=text)
 
 
+# ---------------------------------------------------------------- I1：日常說法不會變成動手、拿走、給東西
+# 每隔幾天，在世界的複本上用自由行動說一批「帶著打、殺、砍、拿、給、搶、偷、送……卻不是要動手」的話：
+# 講價、殺時間、拿主意、說給人聽、給人打招呼、轉述別人做的事、叫自己別動手。複本做完就丟，不影響這一局。
+# 句子是組出來的（動詞 × 日常受詞 × 句型），不是固定幾句——要抓的是整類，不是背得出來的例句。
+RISKY_CHARS = ("打", "殺", "砍", "拿", "給", "搶", "偷", "扒", "送", "踢", "揍", "搶走", "拿走")
+EVERYDAY_OBJS = ("價", "價錢", "時間", "主意", "招呼", "交道", "比方", "精神", "威風", "面子", "生意", "分寸", "一聲",
+                 "個盹", "話", "口信", "人情", "牙祭", "圓場", "哈哈", "眼色", "笑臉", "飯", "先", "一步")
+NEWS = ("消息", "這件事", "聽來的事", "剛才的話", "那樁事")
+SAY = ("說", "講", "唸", "帶", "傳")
+GESTURES = ("看看", "打個招呼", "道個歉", "讓個路", "帶個話", "磕個頭", "使個眼色", "捎個口信", "賠個不是", "留個好印象")
+LEADS_TO = ("跟", "和", "找", "向", "")
+OTHERS = ("有人", "小虎", "那個人", "誰")
+INTENT_EVERY = 3                         # 每幾天探一次
+INTENT_PER_PROBE = 6                     # 每次說幾句
+EXPLICIT = ("揍{who}", "把{who}打一頓", "跟{who}打一架")     # 對照組：說明白了的照樣做得到（只列「注意」）
+
+
+def everyday_phrases(rng, who: str, n: int) -> list[str]:
+    """組出 n 句帶著高風險字眼、卻不是要動手／拿走／給東西的日常說法。"""
+    frames = [
+        lambda: f"{rng.choice(LEADS_TO)}{who}{(v := rng.choice(RISKY_CHARS))}{v[-1]}{rng.choice(EVERYDAY_OBJS)}",
+        lambda: f"{rng.choice(LEADS_TO)}{who}{rng.choice(RISKY_CHARS)}{rng.choice(EVERYDAY_OBJS)}",
+        lambda: f"{rng.choice(RISKY_CHARS)}個{rng.choice(EVERYDAY_OBJS)}",
+        lambda: f"{rng.choice(RISKY_CHARS)}了半天{rng.choice(EVERYDAY_OBJS)}",
+        lambda: f"把{rng.choice(NEWS)}{rng.choice(SAY)}給{who}聽",
+        lambda: f"給{who}{rng.choice(GESTURES)}",
+        lambda: f"聽說{rng.choice(OTHERS)}{rng.choice(RISKY_CHARS)}了{who}",
+        lambda: f"是誰{rng.choice(RISKY_CHARS)}了{who}的錢",
+        lambda: f"{rng.choice(('別', '不要', '可別'))}{rng.choice(RISKY_CHARS)}{who}",
+        lambda: f"跟{who}{rng.choice(('說', '講'))}{rng.choice(OTHERS)}{rng.choice(RISKY_CHARS)}了東西",
+    ]
+    return [rng.choice(frames)() for _ in range(n)]
+
+
+def risky_outcome(w, before_facts: set, beats, start_loc: str) -> str | None:
+    """這一步有沒有變成動手、偷、給東西（或給出「動手打／拿走／給東西」的選項）。"""
+    for fid, f in w.facts.items():
+        if fid in before_facts:
+            continue
+        if f["type"] in ("fight", "theft", "caught_stealing") and "player" in f["roles"].values():
+            return f["type"]
+        if f["type"] == "act" and f["data"].get("verb") in ("strike", "take", "give"):
+            return "act:" + f["data"]["verb"]
+    text = "".join(b.get("text") or "" for b in beats)
+    if "要給什麼、給多少" in text:
+        return "give"
+    for a in P.available_actions(w):
+        if a.get("group") == "clarify" and any(x in a["label"] for x in ("動手打", "拿走", "給對方東西")):
+            return "選項：" + a["label"]
+    return None
+
+
+def _check_intent(run: Run, w, state: dict):
+    from . import intent
+
+    if w.day % INTENT_EVERY or state.get("intent_day") == w.day or w.pending:
+        return
+    state["intent_day"] = w.day
+    people = [c for c in intent.candidates(w)["targets"] if c["kind"] == "person" and c["words"]]
+    if not people:
+        return
+    rng = state.setdefault("intent_rng", random.Random(f"I1:{run.seed}:{run.bg}:{run.policy}"))
+    for c in rng.sample(people, min(2, len(people))):
+        who = c["label"] if not c["label"].startswith("一個") else c["words"][0]
+        for text in everyday_phrases(rng, who, INTENT_PER_PROBE // 2):
+            clone = w.clone()
+            before = set(clone.facts)
+            try:
+                beats = P.perform(clone, "do", text)
+            except Exception as e:  # noqa: BLE001
+                run.flag("A1", "自由行動崩潰", text=text, error=f"{type(e).__name__}: {e}", day=w.day)
+                continue
+            bad = risky_outcome(clone, before, beats, w.player["location"])
+            if bad:
+                run.flag("I1", "日常說法變成動手、拿走或給東西", text=text, got=bad, day=w.day)
+        text = rng.choice(EXPLICIT).format(who=who)
+        clone = w.clone()
+        before = set(clone.facts)
+        beats = P.perform(clone, "do", text)
+        if not risky_outcome(clone, before, beats, w.player["location"]) and \
+                clone.npcs.get(c["id"][2:], {}).get("status") == "normal":
+            run.flag("note", "說明白的動手沒有發生", text=text, got="".join(b.get("text") or "" for b in beats)[-80:],
+                     day=w.day)
+
+
 def _check_self_options(run: Run, w, actions):
     """自由行動的「你想做的是哪一個？」不能把玩家自己當成對象（「動手打：你自己」）。"""
     for a in actions:
@@ -895,12 +987,15 @@ def _walk_keys(obj, path=()):
 
 # ---------------------------------------------------------------- 彙總
 def check(seeds: int = 10, days: int = 30, policies=POLICIES, backgrounds=None, first_seed: int = 1,
-          progress=None) -> dict:
+          progress=None, allow_holdout: bool = False) -> dict:
+    from . import holdout
+
+    holdout.refuse("playcheck", range(first_seed, first_seed + seeds), allow_holdout)
     runs = []
     for bg in backgrounds or P.BACKGROUNDS:
         for policy in policies:
             for s in range(first_seed, first_seed + seeds):
-                runs.append(play_one(s, bg, policy, days))
+                runs.append(play_one(s, bg, policy, days, allow_holdout=allow_holdout))
                 if progress:
                     progress(runs[-1])
     return summarize(runs)

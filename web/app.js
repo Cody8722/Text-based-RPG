@@ -480,6 +480,8 @@
     stat("身子", pl.health_word);
     stat("身手", pl.prowess_word);
     stat("藥", pl.medicine ? `${pl.medicine} 帖` : "沒有");
+    if (pl.herbs) stat("藥草", `${pl.herbs} 把`);
+    if (pl.herb_tools) stat("家什", "藥鋤、藥簍");
     const me = v.self || {};
     kb.append(el("h3", null, "本事"));
     kb.append(el("p", me.skills && me.skills.length ? "desc" : "empty", (me.skills || []).join("、") || "沒有特別學過什麼。"));

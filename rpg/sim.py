@@ -396,6 +396,7 @@ def loans_daily(w: World):
             if w.roll((40 + bent["traits"]["honesty"] * 7) * care.repay_scale(w, bent, ln["due_amount"])):
                 fid = repay(w, ln)
                 if lender == "player":
+                    loan_thanks(w, ln)          # 順利還了：這時才記著你肯借的這份情
                     repaid_notice(w, ln, fid)
                 continue
         if w.day <= ln["due_day"]:
@@ -440,13 +441,23 @@ DUN_FIRM_PCT = 50
 DUN_HIT = {"mild": 1, "firm": 4, "harsh": 8}
 DUN_FACE = {
     "mild": ["{n}瞧見你，猶豫了一下才開口：「那{amt}文……你手頭方便的時候，記得還我。」"],
-    "firm": ["{n}攔住你：「說好七天還的{amt}文，日子早過了。你打算拖到什麼時候？」"],
+    "firm": ["{n}攔住你：「說好日子還的{amt}文，日子早過了。你打算拖到什麼時候？」"],
     "harsh": ["{n}當著旁人的面數落你：「借錢的時候好聲好氣，到了日子就裝沒事人？那{amt}文，今天就得給個說法！」"],
 }
 DUN_WORD = {
     "mild": ["有人捎話來：{n}問你，借的那{amt}文什麼時候方便還。"],
     "firm": ["有人捎話來：{n}說借你的{amt}文早過了日子，要你給個準話。"],
     "harsh": ["有人捎話來，{n}的話說得很難聽：借了{amt}文就不見人影，再不還，就要上門去要了。"],
+}
+
+
+# 當面催的時候，債主會不會伸手從你身上先拿一些：催得越兇越可能（擲骰）；拿多少另外擲骰（collector_take）。
+DUN_TAKE_PCT = {"mild": 10, "firm": 40, "harsh": 75}
+DUN_TOOK = {
+    "all": ["{n}不由分說，把你身上的{got}文全拿了去：「這些先抵著。」", "{n}伸手就把你身上的{got}文都掏走了：「先抵一點是一點。」"],
+    "some": ["{n}從你身上拿了{got}文，又塞回幾文給你：「留著吃飯。剩下的，你自己看著辦。」",
+             "{n}數了{got}文收下，剩下幾文推回給你：「總不能讓你餓著。」"],
+    "cleared": ["{n}從你身上拿了{got}文：「行了，這筆帳兩清。」"],
 }
 
 
@@ -472,6 +483,83 @@ def dun_player(w: World, ln: dict, overdue: int):
     here = n["location"] == p["location"] and not p.get("jailed_until", 0) >= w.day
     pool = DUN_FACE if here else DUN_WORD
     beat(w, "action", speech.pick(w, "_dun", pool[sev]).format(n=w.name(lender), amt=ln["due_amount"]))
+    if here and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
+        got, all_ = collector_take(w, ln, lender)
+        if got:
+            key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
+            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got))
+
+
+# 借錢的人情（玩家借錢給鎮上人）：借出去那一下不加好感，等對方順利還了、或你肯寬限，才記著這份情。
+# 多少擲骰；同一對人短時間內反覆借還，一次比一次淡（不能靠一借一還刷交情）。
+LOAN_THANKS = (5, 10)
+REPEAT_WINDOW = 10      # 這筆借款開出前幾天內，同一對人之間還有別的借款：每多一筆，人情打一次折
+REPEAT_DECAY = 0.5
+
+
+def _loan_no(ln: dict) -> int:
+    return int(str(ln["id"]).lstrip("L") or 0)
+
+
+def loan_repeat_factor(w: World, ln: dict) -> float:
+    """這筆借款之前 REPEAT_WINDOW 天內，玩家跟同一個人之間開過幾筆借款（不管誰借誰）：每一筆打一次折。"""
+    other = ln["borrower"] if ln["lender"] == "player" else ln["lender"]
+    start = ln.get("opened_day", w.day)
+    k = sum(1 for o in w.loans.values()
+            if o is not ln and {o["lender"], o["borrower"]} == {"player", other}
+            and start - REPEAT_WINDOW <= o.get("opened_day", -10 ** 6) <= start and _loan_no(o) < _loan_no(ln))
+    return REPEAT_DECAY ** k
+
+
+def loan_thanks(w: World, ln: dict) -> int:
+    """玩家借出去的錢，對方順利還了或玩家寬限了：對方記著這份情（每筆借款最多一次）。回傳加了多少。"""
+    if ln["lender"] != "player" or ln.get("thanked") or ln.get("goodwill"):
+        return 0            # goodwill：舊存檔借出當下就加過了，不重複
+    ln["thanked"] = True
+    b = ln["borrower"]
+    if b not in w.npcs:
+        return 0
+    amt = int(round(w.rng.randint(*LOAN_THANKS) * loan_repeat_factor(w, ln)))
+    if amt > 0:
+        w.adjust_opinion(b, "player", amt)
+    return amt
+
+
+# 收帳的人當面把錢拿走：拿多少擲骰，收帳的人的性子影響骰子——狠的、貪的容易搜光，心軟的多半留下一頓飯錢；兩邊都不是一定。
+TAKE_ALL_PCT = 45       # 搜光的基本機率（%）
+TAKE_ALL_KIND = 8       # 心腸每軟一分，搜光的機率少這麼多
+TAKE_ALL_GREED = 4      # 每貪一分多這麼多
+
+
+def take_all_pct(w: World, taker: str) -> float:
+    tr = w.npcs[taker]["traits"] if taker in w.npcs else {}
+    return TAKE_ALL_PCT - (tr.get("kind", 5) - 5) * TAKE_ALL_KIND + (tr.get("greed", 5) - 5) * TAKE_ALL_GREED
+
+
+def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
+    """收帳的（或債主自己）從欠錢的人身上拿錢抵債。錢從欠債的人手上轉到債主手上（不憑空生出或消失）。
+    回傳 (拿了多少, 是不是搜光)。拿到的從欠款裡扣；扣完了，這筆帳就算還清。"""
+    from . import market
+
+    debtor = ln["borrower"]
+    have = w.money(debtor)
+    if have <= 0 or ln["status"] != "open":
+        return 0, False
+    pct = take_all_pct(w, taker)
+    if debtor == "player":
+        all_ = w.roll_logged("take_all", pct, taker=taker, have=have)
+    else:
+        all_ = w.roll(pct)
+    want = have if all_ else max(0, have - market.meal_price(w))
+    want = min(want, ln["due_amount"])
+    if want <= 0:
+        return 0, all_
+    got = w.transfer(debtor, ln["lender"], want)
+    ln["due_amount"] -= got
+    if ln["due_amount"] <= 0:
+        ln["due_amount"] = 0
+        repay(w, ln)
+    return got, all_ and got >= have
 
 
 def pick_collector(w: World) -> str | None:
@@ -634,7 +722,9 @@ def do_debt_beating(w: World, collector: str, debtor: str, loc: str, ln: dict, e
     w.npcs[debtor]["health"] = max(8, w.npcs[debtor]["health"] - dmg)
     w.npcs[debtor]["condition"] = "injured"
     roles = {"attacker": collector, "victim": debtor, "lender": ln["lender"]}
+    taken, _ = collector_take(w, ln, collector)     # 打完了搜身：拿多少看收帳的人的性子（擲骰）
     fid = w.add_fact("debt_beating", roles, place=loc, importance=4, causes=[ln.get("fact")],
+                     data={"taken": taken} if taken else {},
                      known_by=[collector, debtor], witnesses=list(witnesses_at(w, loc, exclude=(collector, debtor))) + list(extra_witness))
     w.stress(debtor, 30)
     check_death(w, debtor, fid, "被打成重傷，沒能撐過去", attacker=collector)
@@ -1002,6 +1092,9 @@ def trader(w: World):
         w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
         hu["money"] += 100
+        from . import herbs
+
+        herbs.restock(w, "hu")     # 雜貨攤跟行商補藥鋤（錢從攤主轉給行商）
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])
         w.flags.setdefault("_town_news", []).append(fid)
         news = w.add_fact("news", {}, data={"text": w.rng.choice(T.OUTSIDE_NEWS)}, importance=1, known_by=["hu"])

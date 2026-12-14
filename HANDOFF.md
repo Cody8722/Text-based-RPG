@@ -101,6 +101,7 @@ rpg/
   scenestats.py   能碰上的場面有多少（`python -m rpg.cli scenes --policy work|wander|haunt`；只印數字）
   econ.py         玩家經濟的模擬統計（腳本玩家老實過日子；只印數字，`python -m rpg.cli econ`）
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
+  herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
   act.py          自由行動的世界模擬：玩家的理解→真實目標、真實能力、依性質的規則→真實結果→各人版本
@@ -158,6 +159,9 @@ docs/reviews/     舊 MVP 的審查文件
 ```
 前端 POST /api/act {id:"do", text}
  → intent.parse：候選＝玩家「以為」在這裡的人與東西（用玩家的叫法）；
+     動手／拿走／給東西先過 intent.readings：看動詞的受詞（人、東西、錢貨）與句型（把／跟＋對象＋動詞、別人做的事、否定），
+     說不明確的就把那個字遮掉再認動詞（「殺價」不是動手、「說給他聽」不是給東西、單說「拿」不是偷）；
+     LLM 讀成這三種動作、句子本身卻沒說明白，也不採信；對象對不上不改猜旁邊的人（playcheck I1 守住）；
      先用詞表：只認出一種動作、對象有著落、要「作用」時方式也講明了（intent.reliable）→ 直接用，不呼叫 LLM；
      其餘才問 LLM（候選用短代號 T1／M1，伺服器對回真正的 id）→ 白名單驗證（一字不差）→ 不過就回到詞表結果；
      解析不出 → 給選項（do_opt:N）
@@ -190,7 +194,7 @@ docs/reviews/     舊 MVP 的審查文件
 | 傳聞往哪個方向走樣、經歷怎麼改變一個人 | `rpg/stance.py`（行為權重在 `behaviors.py` 讀 `stance.lean`） |
 | 每日規則（經濟、債、病、案件） | `rpg/sim.py` |
 | 玩家能做的事 | `rpg/player.py`（地點動作、介入）、`rpg/dialogue.py`（交談動作）、`rpg/vocation.py`（靠本事做的事、營生） |
-| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）；改完跑 `python -m rpg.cli econ` |
+| 玩家收入的平衡 | `rpg/player.py`（`DOCK_PAY`、`DAILY_COST`、`INN_PRICE`）、`rpg/vocation.py`（`STALL`、`WORK_PER_DAY`、`FEE_CAP`）、`rpg/herbs.py`（採集量、枯萎率、藥鋤價錢）；改完跑 `python -m rpg.cli econ`（藥草相關加 `--skills herbal`） |
 | 事實的文字、目擊描寫 | `rpg/content/text.py` |
 | NPC 口中的說法、故事歸併、清晨街談、提起你的事 | `rpg/speech.py` |
 | 前端 | `web/` |
@@ -248,6 +252,7 @@ pytest -m llm -s                       # 同一套，用 pytest 跑
 | `test_cognition.py` | 真實隔離（玩家投影與 NPC 估計讀不到真實）、同一個東西不同理解、理解隨證據改變且不被偷偷糾正、名字經過各人的知識傳遞、沒人看見的事只經因果管道傳開、版本走樣、認出臉、捕頭依自己的版本懷疑人、任意天賦文字都能成為初始條件且被裁定、天賦不影響鎮上歷史、自由行動處理沒預設的說法、規則看性質不看名字、LLM 宣稱的結果被丟掉、推測只留在玩家腦中、看畫面不改變世界、存讀檔、隨機自由行動長跑 |
 | `test_llm_harness.py` | 真模型整合測試的架構：情境確定且真的涵蓋宣稱的條件、契約檢查器抓得到每一類越界且不誤判模板、production 驗證器擋得住契約檢查器會抓的每一類、假模型故意越界時不會漏給玩家、沒有 Ollama 時明確 SKIP |
 | `test_server.py` | 真 HTTP：完整流程、壞請求、除錯端點預設關閉、靜態檔不能穿越目錄、玩家指定種子、覆蓋存檔要確認且先備份、存檔槽清單與讀指定槽位 |
+| `test_holdout.py` | 保留給人工試玩的種子區間：playcheck／econ／CLI 沒加 `--holdout` 就拒絕、預設種子與測試檔都不碰這一段、隨機開局不落進去；`/api/new` 帶這段種子照常開局 |
 | `test_savefile.py` | 存檔版本與遷移（`fixtures/save_v1.json` 是舊版真的存檔：遷移後一個欄位不少、接著玩跟舊讀法一模一樣）、太新／壞掉的存檔不崩、舊 autosave 搬進槽位、三個槽位互不影響、覆蓋要確認、備份上限、種子解析與重現 |
 | `test_ui_e2e.py` + `ui_e2e.js` | 真瀏覽器：開局、選出身、移動、交談、快捷鍵、側欄、手機抽屜、說書人敘事出現且不卡住、頁面沒有 JS 錯誤、畫面沒有 HTML 實體原文 |
 | `test_ui_e2e.py` + `ui_saves_e2e.js` | 真瀏覽器：存檔列表、開新局先選槽位、覆蓋要確認（取消就不動）、確認後伺服器有備份、填種子／看種子、上一局的種子不沿用、從列表接回指定槽位 |
@@ -268,12 +273,19 @@ RPG_DEBUG=1 python -m rpg               # 開 /api/debug/summary、/chronicle、
 python -m rpg.cli sim --seed 7 --days 60 --chains   # 不需玩家，看一個世界 60 天的編年史與最長因果鏈（會劇透）
 python -m rpg.cli sim --seed 7 --days 60 --all      # 包含所有瑣事
 python -m rpg.cli scenes --seeds 40 --days 60 --policy haunt   # 各種當街場面全鎮幾次、玩家親眼幾次（只印數字）
-python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照
+python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 
 - `POST /api/new` 可以帶 `seed` 重現特定世界（玩家介面也能填）；遊戲中「選單」與開始畫面的存檔列表都顯示種子。
   玩家回報問題時要種子＋出身＋本事＋天賦文字，就能重現開局。
+- **保留種子區間（人工試玩的驗證集）**：種子 ≥ 900000（`rpg/holdout.py` 的 `HOLDOUT_MIN`）整段留給人工試玩，
+  防止修正只是讓 playcheck 規則抓的字串消失、產生它的邏輯卻沒修好。規則：
+  - `playcheck`、`econ` 碰到這一段的種子直接拒絕（結束碼 2），除非加 `--holdout`；修 bug、驗證修正時**不要加**，也不要拿這一段的種子重現或驗證。
+  - 單元測試不准用：`tests/support.py` 載入時 `holdout.arm()`，`new_world` 拿到就失敗；`tests/test_holdout.py` 掃過所有測試檔，
+    也守住 playcheck、econ、CLI 的預設種子都在區間外。沒指定種子的開局只從 1～899999 抽。
+  - 人工試玩照常能用：網頁、`POST /api/new` 帶 `seed`、`python -m rpg.cli play --seed` 都不擋。
+  - 實際拿來試玩的是哪幾個種子、配什麼出身，由試玩的一方自己保管，不進存放庫。
 - 每條事實都記了 `causes`（指向更早的事實），`devtools.longest_chains` 會把因果鏈串出來。
 - `world.mischief_log` 是調皮事件的隱藏日誌；`world.genes` 是這個世界抽到的隱藏設定。
 - 平衡調整的方法：改權重 → 跑 30～40 個 seed 各 60 天看統計（死亡、逃離、逮捕、冤案、鬥毆、因果鏈深度）→ 再讀幾份編年史確認「讀起來像故事」。`tests/test_causality.py` 守住大致範圍。
@@ -331,9 +343,17 @@ python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 3
   `POST /api/journal` 的值域：`key` 必填；`pin` 是 true／false，不帶＝不改；`mark` 是 `"believe"`（我信）、`"doubt"`（我不信）、`null`（清除），不帶＝不改，其他值一律 400。回應是整份見聞錄，回讀一致。
   每一條都有 `group`（只有一條的自成一組）與 `versions`（這一組有幾種說法）。
 - **借錢**：錢三爺的按鈕上寫明幾天還、還多少、拖一天加多少；其他鎮民可以「開口借點錢」（一天問一次）：
-  交情到「朋友」以上（`bonds.credit_limit`）、手頭有餘、性子肯借（`behaviors.lend_chance` 擲骰）才借，七天、不收利錢，條件由對方說出口；
-  不肯借會說為什麼，順口指點錢三爺那條路。玩家欠鎮民的錢過了期，每天各自擲骰要不要來催、催得多兇（`sim.dun_player`，記進 `_roll_log`），
-  人在身邊就當面說，不在就托人捎話（世界不挪人）。借出去當天就討回來，借錢那一下的感激（loan 的 `goodwill`）收回；還沒到期就討，對方不痛快與否擲骰（`dialogue.early_sore`）。
+  肯不肯借一律擲骰（`dialogue.ask_loan_chance`＝`behaviors.lend_chance` 依交情打折 `LOAN_LEVEL_SCALE`，外頭有過期的帳再打折），
+  不到「朋友」也有機會、只是小；借到了條件比較差：最多 10～20 文，擲骰決定要利錢（`SHALLOW_INTEREST`）或期限短（`SHALLOW_DAYS`），貪的人多半要利錢。
+  朋友以上（`bonds.credit_limit`）七天、不收利錢。條件由對方說出口；不肯借會說為什麼，順口指點錢三爺那條路。
+  玩家欠鎮民的錢過了期，每天各自擲骰要不要來催、催得多兇（`sim.dun_player`，記進 `_roll_log`），人在身邊就當面說，不在就托人捎話（世界不挪人）；
+  當面催時可能伸手先拿一些（`DUN_TAKE_PCT`）。
+- **收帳拿多少**：收帳的人（錢三爺的打手、當面催債的債主）從欠債的人身上拿錢一律走 `sim.collector_take`：
+  搜光還是留一頓飯錢擲骰，狠的、貪的容易搜光，心軟的多半留飯錢（`take_all_pct`）；錢從欠債的人轉到債主手上，從欠款裡扣，扣完就算還清。
+  玩家「把身上的錢掏出來」、被打之後搜身、NPC 被打之後搜身都用它。
+- **借錢的人情**：借出去當下不加好感；對方順利還了（到期後還、或自己來還）或玩家「寬限五天」（每筆一次），才記著這份情（`sim.loan_thanks`，多少擲骰）。
+  同一對人 `REPEAT_WINDOW` 天內反覆借還，人情與「有借有還」的好感一次比一次淡（`sim.loan_repeat_factor`）。
+  當天借當天討回，交情的來往筆數收回；還沒到期就討，97% 會不痛快、掉多少擲骰（`dialogue.early_sore`）。舊存檔借出當下已加過的 `goodwill` 不重複加。
 
 ## 11. 給接手者的規則
 

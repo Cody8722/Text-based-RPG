@@ -314,6 +314,8 @@ def player_panel(w) -> dict:
         "health_word": tired_health(w),
         "prowess_word": "身手了得" if pw >= 8 else "練過幾年" if pw >= 6 else "略懂拳腳" if pw >= 4.5 else "手無縛雞之力",
         "medicine": p["inventory"].get("medicine", 0),
+        "herbs": sum(n for _, n in p["inventory"].get("herbs", [])),
+        "herb_tools": p["inventory"].get("herb_tools", 0) > 0,
         "debts": debts,
         "owed": owed,
         "promises": promises.shown(w),

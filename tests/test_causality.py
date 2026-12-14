@@ -116,6 +116,7 @@ class InterventionTests(unittest.TestCase):
                     ln["status"] = "repaid"
             lid, fid = self._overdue_loan()
             w.npcs["zhou"]["location"] = w.player["location"]
+            w.npcs["zhou"]["money"] = 5     # 身上沒錢可搜：討債的搜身拿多少看性子，有錢就可能當場還清
             w.player["money"] = 500
             sim.open_pending_beating(w, "liu6", "zhou", w.player["location"], w.loans[lid], mode="beat")
             ids = {a["id"] for a in player_mod.available_actions(w)}

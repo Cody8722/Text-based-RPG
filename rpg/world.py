@@ -406,10 +406,11 @@ def make_npc(world: World, npc_id: str, spec: dict) -> dict:
 
 def new_world(seed: int | None = None, background: str | None = None, skills=(), talent: str = "",
               talent_llm=None) -> World:
-    from . import genes, player as player_mod
+    from . import genes, holdout, player as player_mod
 
     if seed is None:
-        seed = random.SystemRandom().randint(1, 2**31 - 1)
+        seed = holdout.random_seed()
+    holdout.guard_world(seed)
     w = World(seed)
     for nid, spec in NPCS.items():
         w.npcs[nid] = make_npc(w, nid, spec)
@@ -432,6 +433,9 @@ def new_world(seed: int | None = None, background: str | None = None, skills=(),
         "dojo": {"name": "鐵家武館", "owner": "tie", "place": "dojo"},
         "boat": {"name": "老何的船", "owner": "laohe", "place": "dock"},
     }
+    from . import herbs
+
+    w.npcs["chenbo"]["goods"] = {herbs.TOOL: herbs.TOOL_STOCK}   # 雜貨攤開局帶著的幾副藥鋤、藥簍
     for tenant, landlord in TENANTS.items():
         w.npcs[tenant]["landlord"] = landlord
     from . import mind

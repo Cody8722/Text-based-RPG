@@ -78,6 +78,7 @@ class StallCraftTests(unittest.TestCase):
     def stalls(self, bg, skills):
         w = opening(bg=bg, skills=skills)
         at(w, "market", 1)
+        w.player["inventory"]["herbs"] = [[w.day, 5]]    # 賣藥草要先有藥草（rpg/herbs.py）
         return [i for i in ids(w) if i.startswith("stall:")]
 
     def test_trading_stall_needs_the_trade(self):
@@ -130,6 +131,7 @@ class FootprintTests(unittest.TestCase):
         w = opening(bg="herbalist")
         for _ in range(3):
             at(w, "market", 1)
+            w.player["inventory"]["herbs"] = [[w.day, 5]]
             player_mod.perform(w, "stall:herbal")
             w.pending = None
             sim.advance_to_next_dawn(w)

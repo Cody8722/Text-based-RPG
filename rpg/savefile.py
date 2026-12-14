@@ -15,6 +15,8 @@
 - 版本 3：包成 {version, meta, world}，一個時辰 6 格。
 - 版本 4：措辭的記性（誰說過哪句、文字亂數的計數、聽過的鎮上瑣事、誰提過玩家的哪件事：`said`、`said_n`、`said_day`、`small_news`、`remarked`）從 `world.player` 搬到最外層的 `text`。
   它只影響「怎麼說」，不是世界狀態；搬出來之後，換一套措辭，世界雜湊照樣一樣。仍然跟世界存在同一個檔案裡、一起讀寫。
+- 版本 5：賣的藥草要上山採、會枯、要工具（rpg/herbs.py）。玩家行囊多了 `herbs`（一批一批：[採的那天, 幾把]）與 `herb_tools`；
+  雜貨攤的攤主多了 `goods`（藥鋤、藥簍的存貨）。舊存檔補上空的行囊與開局那幾副存貨。
 
 改 world 結構時：把 SAVE_VERSION 加一，在 MIGRATIONS 補一個「舊版 → 新版」的函式（只吃 dict、回傳 dict），
 並在 tests/test_savefile.py 加一份舊版的樣本檔測試。不要直接改舊的遷移函式。
@@ -29,7 +31,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 4
+SAVE_VERSION = 5
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -83,7 +85,21 @@ def _v3_to_v4(d: dict) -> dict:
     return {"version": 4, "meta": d.get("meta") or {}, "world": world, "text": text}
 
 
-MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4}
+def _v4_to_v5(d: dict) -> dict:
+    """版本 5：玩家行囊多了藥草與藥鋤，雜貨攤多了藥鋤的存貨（開局那幾副）。其他一字不動。"""
+    from .herbs import TOOL, TOOL_STOCK
+
+    world = d["world"]
+    inv = world["player"].setdefault("inventory", {})
+    inv.setdefault("herbs", [])
+    inv.setdefault(TOOL, 0)
+    chen = world["npcs"].get("chenbo")
+    if chen is not None:
+        chen.setdefault("goods", {TOOL: TOOL_STOCK})
+    return dict(d, version=5)
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5}
 
 
 def migrate(d: dict) -> tuple[dict, int]:

@@ -3,8 +3,9 @@
   python -m rpg.cli sim --seed 7 --days 60 [--chains] [--all]   不需玩家，讓世界自己跑，印出編年史（會劇透）
   python -m rpg.cli play [--seed 7]                              終端機版遊玩（網頁介面的備用品）
   python -m rpg.cli scenes --seeds 40 --days 60 [--policy work|wander|haunt]   能碰上的場面有多少（只印數字）
-  python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle]   老實過日子的玩家錢夠不夠活（只印數字）
+  python -m rpg.cli econ --seeds 40 --days 60 [--policy work|frugal|idle] [--skills herbal]   老實過日子的玩家錢夠不夠活（只印數字）
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
+  econ、playcheck、scenes 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -50,13 +51,27 @@ def cmd_sim(a):
             print()
 
 
+def refuse_holdout(tool: str, a):
+    """自動工具碰到保留給人工試玩的種子：沒加 --holdout 就說明原因並以結束碼 2 離開（見 rpg/holdout.py）。"""
+    from . import holdout
+
+    try:
+        holdout.refuse(tool, range(a.first_seed, a.first_seed + a.seeds), a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+
+
 def cmd_econ(a):
     from . import econ
 
     bgs = a.bg.split(",") if a.bg else None
-    print(f"policy={a.policy} seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}")
+    refuse_holdout("econ", a)
+    skills = tuple(a.skills.split(",")) if a.skills else ()
+    print(f"policy={a.policy} seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}"
+          + (f" skills={','.join(skills)}" if skills else ""))
     print(f"{'出身':<8}{'中位數':>6}{'P10':>6}{'P90':>6}{'最多':>6}{'破產局':>6}{'日收入':>7}")
-    for bg, r in econ.report(a.seeds, a.days, a.policy, bgs, a.first_seed).items():
+    for bg, r in econ.report(a.seeds, a.days, a.policy, bgs, a.first_seed, skills, allow_holdout=a.holdout).items():
         print(f"{BACKGROUNDS[bg]['name']:<6}{r['median']:>8}{r['p10']:>6}{r['p90']:>6}{r['max']:>6}"
               f"{r['broke_worlds']:>6}/{r['n']:<3}{r['income_per_day']:>6}")
 
@@ -64,6 +79,7 @@ def cmd_econ(a):
 def cmd_scenes(a):
     from . import scenestats
 
+    refuse_holdout("scenes", a)
     print(f"policy={a.policy} bg={a.bg} seeds={a.first_seed}..{a.first_seed + a.seeds - 1} days={a.days}")
     r = scenestats.report(a.seeds, a.days, a.policy, a.bg, a.first_seed)
     print(f"{'場面':<16}{'全鎮':>6}{'玩家親眼':>8}")
@@ -89,7 +105,8 @@ def cmd_playcheck(a):
             print(f"  {r.bg}/{r.policy}/種子{r.seed}：{r.steps} 步，{sum(sum(c.values()) for c in r.viol.values())} 條違規",
                   flush=True)
 
-    res = playcheck.check(a.seeds, a.days, pols, bgs, a.first_seed, progress=tick)
+    refuse_holdout("playcheck", a)
+    res = playcheck.check(a.seeds, a.days, pols, bgs, a.first_seed, progress=tick, allow_holdout=a.holdout)
     for line in playcheck.format_report(res, a.seeds, a.days):
         print(line)
     if a.json:
@@ -178,6 +195,11 @@ def main(argv=None):
 
     utf8_stdout()
     load_dotenv()
+    a = build_parser().parse_args(argv)
+    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes}[a.cmd](a)
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m rpg.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sim")
@@ -194,12 +216,15 @@ def main(argv=None):
     e.add_argument("--days", type=int, default=60)
     e.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     e.add_argument("--bg", default="", help="只跑這些出身（逗號分隔，例如 scholar,herbalist）")
+    e.add_argument("--skills", default="", help="每一局都帶這些技能（逗號分隔，例如 herbal）")
+    e.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     sc = sub.add_parser("scenes")
     sc.add_argument("--seeds", type=int, default=40)
     sc.add_argument("--first-seed", type=int, default=1)
     sc.add_argument("--days", type=int, default=60)
     sc.add_argument("--policy", choices=["work", "wander", "haunt"], default="work")
     sc.add_argument("--bg", default="drifter")
+    sc.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     c = sub.add_parser("playcheck")
     c.add_argument("--seeds", type=int, default=10)
     c.add_argument("--first-seed", type=int, default=1)
@@ -209,8 +234,8 @@ def main(argv=None):
     c.add_argument("--json", default="", help="另外把完整結果（含樣本）寫成 JSON")
     c.add_argument("--strict", action="store_true", help="有任何一項沒通過就以結束碼 1 離開")
     c.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
-    a = ap.parse_args(argv)
-    {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes}[a.cmd](a)
+    c.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    return ap
 
 
 if __name__ == "__main__":
