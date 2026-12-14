@@ -120,7 +120,9 @@ def people_of_interest(w, exclude: str) -> list[str]:
         f = w.facts.get(fid)
         if not f or p["knows"][fid].get("day", w.day) < w.day - ASK_RECENT_DAYS:
             continue
-        for ref in f["roles"].values():
+        v = p["knows"][fid].get("view")      # 玩家的版本：不知道是誰做的，就不會想打聽那個人（view.story_people）
+        refs = (v.get("actor"), v.get("host")) if v is not None else f["roles"].values()
+        for ref in refs:
             if ref in w.npcs and ref != exclude and ref not in seen:
                 seen.append(ref)
     for m in reversed(p["met"]):
@@ -150,7 +152,8 @@ def talk_actions(w, nid) -> list[dict]:
     fresh = [fs for fs in stories if fs not in mine
              and p["knows"].get(fs[-1]["id"], {}).get("day", w.day) >= w.day - ASK_RECENT_DAYS]
     for fs in (mine + fresh)[:TELL_LIMIT]:
-        label = speech.story_text(w, fs, timed=False, owner="_label")
+        with T.player_view(w):     # 玩家要講出去的是自己記得的版本：沒聽過名字的人只說身分
+            label = speech.story_text(w, fs, timed=False, owner="_label")
         out.append(act(f"tell:{fs[-1]['id']}", (label[:38] + "……") if len(label) > 40 else label + "。", "tell"))
     if n["status"] == "normal":
         for amt in (10, 30, 50):
@@ -573,7 +576,8 @@ def h_ask_about(w, nid, ref):
     op = w.opinion(nid, ref)
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
     feel = speech.pick(w, nid, FEEL[band])
-    sim.beat(w, "action", feel.format(t=w.name(ref), s=w.name(nid)) + "。")
+    # 旁白裡怎麼稱呼被問的人：跟選項一樣照玩家知道的叫（沒聽過名字的人說「見過的那個某某」）
+    sim.beat(w, "action", feel.format(t=T.known_label(w, ref), s=w.name(nid)) + "。")
     shared = 0
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
     if mood == "stonewall":
@@ -666,7 +670,8 @@ def h_tell(w, nid, fid):
     for x in new:
         w.learn(nid, x["id"], "player")
     f = new[-1]
-    what = speech.story_text(w, story, timed=False, owner="_player")
+    with T.player_view(w):
+        what = speech.story_text(w, story, timed=False, owner="_player")
     what = "自己" + what[1:] if what.startswith("你") else what
     sim.beat(w, "action", f"你把{what}的事告訴了{w.name(nid)}。")
     culprit = w.culprit_of(f)

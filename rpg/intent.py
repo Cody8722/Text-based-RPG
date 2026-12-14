@@ -76,7 +76,10 @@ def candidates(w) -> dict:
             continue
         where = ""
         if b.get("host") and b["host"] != "player":
-            where = f"（{w.name(b['host'])}{mind.region_label(b['noticed'].get('region'), mind.mind(p)['domains'])}）"
+            # 對象清單跟人一樣照玩家認得的叫：沒對上名字的只說身分
+            who = n_host["call"] if (n_host := w.npcs.get(b["host"])) and b["host"] in p["met"] else \
+                f"那個{n_host['role']}" if n_host else w.name(b["host"])
+            where = f"（{who}{mind.region_label(b['noticed'].get('region'), mind.mind(p)['domains'])}）"
         words = thing_words(b, held=b.get("holder") == "player")
         targets.append({"id": f"t:{tid}", "kind": "thing", "label": f"{b['label']}{where}", "words": words,
                         "host": b.get("host")})
