@@ -308,7 +308,9 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
         "cause": ("，" + d["cause_text"]) if d.get("cause_text") else "",
-        "property": T._self_ref(w, d.get("property", "產業"), speaker),     # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」
+        # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」；句子已經寫了「{debtor}的」，就不再重複主人（陳伯的陳伯的雜貨攤）
+        "property": (T.owned_thing(w, d.get("property", "產業"), f["roles"].get("debtor"))
+                     if f["type"] == "property_seized" else T._self_ref(w, d.get("property", "產業"), speaker)),
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
         "text": d.get("text", "有難處"),

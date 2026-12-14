@@ -150,6 +150,24 @@ def lived_through(w, nid, f) -> bool:
     return not (culprit and culprit != nid) and f["type"] not in ("accusation",)
 
 
+# 苦主當場在的事：被打、被當場逮住伸手——苦主自己就知道是誰，玩家說不出新的東西
+VICTIM_PRESENT = {"fight", "debt_beating", "caught_stealing", "debt_threat"}
+NEWS_ROLES = ("victim", "accused")      # 只有這兩種身分，這件事對他才可能是新消息
+
+
+def party_to(w, nid, facts) -> bool:
+    """nid 是不是這件事（一整個故事）的當事人：故事裡任何一條，他是失主以外的角色（賊、抓賊的、被抓的、債主、
+    討債的、指認的人……），或是當場就在的苦主。當事人不用別人告訴，「告訴他」就不列。
+    只是失主（或被指認）、又不是當場知道的，照 lived_through：玩家說得出另一個人下的手，才算新消息。"""
+    for f in facts:
+        for role, who in f["roles"].items():
+            if who != nid:
+                continue
+            if role not in NEWS_ROLES or (role == "victim" and f["type"] in VICTIM_PRESENT):
+                return True
+    return all(lived_through(w, nid, f) for f in facts)
+
+
 def talk_actions(w, nid) -> list[dict]:
     n = w.npcs[nid]
     p = w.player
@@ -167,7 +185,8 @@ def talk_actions(w, nid) -> list[dict]:
     # 跟這個人說過（或被回「早知道了」）的事，除非後來又有新進展，否則不再列出
     stories = [fs for fs in stories if tried.get(speech.story_key(fs[-1]), 0) < len(fs)]
     # 對方自己經歷的事（自己丟的錢、自己收下的錢、自己病倒）不拿去跟本人說——除非玩家知道是誰下的手，那對他才是新消息
-    stories = [fs for fs in stories if not all(lived_through(w, nid, f) for f in fs)]
+    # 合併起來的故事也一樣：只要他是其中任何一段的當事人（抓賊的、被抓的、賊本人、債主），就不拿去跟他說
+    stories = [fs for fs in stories if not party_to(w, nid, fs)]
     # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
     mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
     fresh = [fs for fs in stories if fs not in mine
@@ -346,7 +365,11 @@ def do_talk(w, action_id, text=None):
         convo = p.get("convo") or {}
         convo["turns"] = convo.get("turns", 0) + 1
         rapport.note_exchange(w, nid)
-        handler(w, nid, arg)
+        if action_id == "say" and kind == "ask_about":
+            # 玩家自己把名字說出口了：旁白就照他說的叫，不再換回「一個某某」
+            h_ask_about(w, nid, arg, named=said_name(w, arg, text or ""))
+        else:
+            handler(w, nid, arg)
         if convo.get("late") and convo["turns"] >= LATE_TURNS and p.get("talking_to") == nid:
             p["talking_to"] = None
             sim.beat(w, "action", speech.pick(w, nid, LATE_CLOSE).format(n=w.name(nid)))
@@ -594,7 +617,14 @@ HEARD_IT = ["{n}聽完，若有所思地點了點頭。", "{n}「嗯」了一聲
             "{n}眉毛挑了挑：「還有這種事。」", "{n}沉默了一會兒，像是在掂量這話的分量。"]
 
 
-def h_ask_about(w, nid, ref):
+def said_name(w, ref, text: str) -> bool:
+    """玩家說的話裡有這個人的名字或稱呼（不只是「算命的」「收帳的」這種身分叫法）。"""
+    n = w.npcs.get(ref) or {}
+    t = clean_text(text)
+    return any(x and x in t for x in (n.get("call"), n.get("name")))
+
+
+def h_ask_about(w, nid, ref, named: bool = False):
     n = w.npcs[nid]
     if ref not in w.npcs:
         return
@@ -605,7 +635,7 @@ def h_ask_about(w, nid, ref):
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
     shared = 0
     cold_to_you = w.opinion(nid, "player") < -30
-    feel_line = speech.pick(w, nid, FEEL[band]).format(t=T.known_label(w, ref), s=w.name(nid)) + "。"
+    feel_line = speech.pick(w, nid, FEEL[band]).format(t=w.npcs[ref]["call"] if named else T.known_label(w, ref), s=w.name(nid)) + "。"
     # 對方先衝著你來（嫌你問東問西、根本不想理你）：就不再寫他聽到那個名字時神情怎麼變——兩種臉色擺在一起讀起來是矛盾的
     n0 = len(w.feed)
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
@@ -706,11 +736,11 @@ def h_tell(w, nid, fid):
     for x in new:
         w.learn(nid, x["id"], "player")
     f = new[-1]
+    # 玩家親口說的：玩家自稱「我」、眼前的人是「你」，其他人照玩家知道的叫法。
+    # 不寫成「你把……的事告訴了誰」：事情本身常帶著「把」（劉六把欠你的錢還清了），套進去就成了「把……把」、「把自己把」
     with T.player_view(w):
-        what = speech.story_text(w, story, timed=False, owner="_player")
-    what = "自己" + what[1:] if what.startswith("你") else what
-    what = what.replace("，是你", "，是自己")
-    sim.beat(w, "action", f"你把{what}的事告訴了{w.name(nid)}。")
+        what = speech.story_text(w, story, speaker="player", listener=nid, timed=False, owner="_player")
+    sim.beat(w, "action", f"你跟{w.name(nid)}說：「{what}。」")
     culprit = w.culprit_of(f)
     if nid == "zhao" and f["type"] in ("theft", "caught_stealing", "debt_beating", "fight", "clue", "theft_report", "smuggling"):
         say(w, nid, f"{w.name(nid)}眉頭一皺，掏出一本皺巴巴的冊子記了幾筆：「這消息有用。」")

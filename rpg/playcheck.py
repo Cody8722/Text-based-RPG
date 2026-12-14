@@ -29,7 +29,9 @@
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
-  同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得。
+  同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
+  「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
+  「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」。
 - R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
@@ -359,6 +361,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
+            _check_tell(run, w, v, beats, aid)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -591,6 +594,55 @@ def _check_gossip_voice(run: Run, w, beats, aid: str):
             run.flag("R3", "說親眼看見卻用問句", **sample)
         if HEARSAY_VICTIM.search(quote):
             run.flag("R3", "被害人從閒話得知自己的遭遇", **sample)
+
+
+# 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
+TELL_WRAP = re.compile(r"你把(?P<what>[^。]*)的事告訴了")
+TELL_BAD_INNER = (("把", "「把……的事告訴了」裡又有「把」"), ("你丟的錢", "「把……的事告訴了」裡的「你丟的錢」"),
+                  ("欠你", "「把……的事告訴了」裡的「欠你」"))
+NEWS_ROLES = ("victim", "accused")
+
+
+def _tell_party(w, nid, story) -> str | None:
+    """nid 在這個故事裡的當事人身分（賊、抓賊的、被抓的、債主……；當場被打、當場逮人的苦主也算）。不是當事人回 None。
+    只是失主而玩家說得出另一個人下的手，對他是新消息，不算。"""
+    from . import dialogue
+
+    for f in story:
+        for role, who in f["roles"].items():
+            if who != nid:
+                continue
+            if role not in NEWS_ROLES:
+                return f"{f['type']}/{role}"
+            if role == "victim" and f["type"] in ("fight", "debt_beating", "caught_stealing", "debt_threat"):
+                return f"{f['type']}/{role}"
+    if story and all(dialogue.lived_through(w, nid, f) for f in story):
+        return "lived_through"
+    return None
+
+
+def _check_tell(run: Run, w, v, beats, aid: str):
+    """R1（2026-12-14 第二輪試玩）：「告訴」的對象是這件事的當事人；「告訴」的句子疊了「把」、代名詞讀不通。"""
+    from . import speech
+
+    talking = w.player.get("talking_to")
+    if talking:
+        for a in v["actions"]:
+            if a["id"].startswith("tell:") and a["id"][5:] in w.facts:
+                f = w.facts[a["id"][5:]]
+                story = speech.story_facts(w, "player", speech.story_key(f))
+                why = _tell_party(w, talking, story)
+                if why:
+                    run.flag("R1", "「告訴」的對象是這件事的當事人", label=a["label"], to=w.npcs[talking]["call"],
+                             role=why, day=w.day)
+    for b in beats:
+        t = b["text"]
+        if "把自己把" in t:
+            run.flag("R1", "句子裡有「把自己把」", text=t[:160], action=aid, day=w.day)
+        for m in TELL_WRAP.finditer(t):
+            for word, what in TELL_BAD_INNER:
+                if word in m.group("what"):
+                    run.flag("R1", what, text=t[:160], action=aid, day=w.day)
 
 
 def _owed_to_player(w) -> dict:
