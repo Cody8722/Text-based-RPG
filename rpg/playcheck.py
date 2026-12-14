@@ -454,6 +454,36 @@ PERSONA_ROLES = {
 PERSONA_WORDS = ("先欠著", "家裡吃", "上我那兒吃", "錢以後再說", "到我那兒吃")
 
 
+def _said_by(text: str, speaker: str, by_name: dict) -> list[tuple[str, str]]:
+    """把一段文字裡每一句「」配上說話的人：引號前面那段敘事最後提到的人；沒提到人就是同一個說話的人
+    （「……話還沒說完，吳伯擠了過來：「……」」換成吳伯在說）。巢狀的『』算在外層那句裡。"""
+    out, depth, lead, buf, who = [], 0, [], [], speaker
+    for ch in text:
+        if ch == "「":
+            if depth == 0:
+                # 第一句就是這個片段的說話人；之後的句子看引號前最後一個小句開頭是誰（「吳伯擠了過來：」）
+                head = "".join(lead).rstrip("：:")
+                clause = min((head.rsplit(sep, 1)[-1] for sep in "。，；！？"), key=len) if out else ""
+                hits = [(clause.find(nm), -len(nm), nm) for nm in by_name if nm in clause]
+                if hits:
+                    who = by_name[min(hits)[2]]
+                lead, buf = [], []
+            else:
+                buf.append(ch)
+            depth += 1
+        elif ch == "」":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                out.append((who, "".join(buf)))
+            else:
+                buf.append(ch)
+        elif depth:
+            buf.append(ch)
+        else:
+            lead.append(ch)
+    return out
+
+
 def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str):
     """R1：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。"""
     from . import limits
@@ -467,13 +497,13 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
             speaker = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if head.startswith(nm)), None)
         if not speaker or "「" not in text:
             continue
-        said = "".join(part.split("」", 1)[0] for part in text.split("「")[1:])
-        for place in PLACE_NAMES:
-            said = said.replace(place, "　")
-        if any(nm in said for nm in names.get(speaker, ())):
-            run.flag("R1", "NPC 用第三人稱講自己", who=w.npcs[speaker]["call"], text=text[:160], action=aid, day=w.day)
-        if limits.kinds(w, speaker) and any(x in said for x in PERSONA_WORDS):
-            run.flag("R1", "孩子或臥床的人說出做不到的事", who=w.npcs[speaker]["call"], text=text[:160], day=w.day)
+        for who, said in _said_by(text, speaker, by_name):
+            for place in PLACE_NAMES:
+                said = said.replace(place, "　")
+            if any(nm in said for nm in names.get(who, ())):
+                run.flag("R1", "NPC 用第三人稱講自己", who=w.npcs[who]["call"], text=text[:160], action=aid, day=w.day)
+            if limits.kinds(w, who) and any(x in said for x in PERSONA_WORDS):
+                run.flag("R1", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=text[:160], day=w.day)
     for b in beats:          # 交情升級那句沒有引號前的名字格式不同：直接看開頭
         if b["kind"] == "rapport":
             who = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if b["text"].startswith(nm)), None)

@@ -960,7 +960,8 @@ def resolve_beating(w: World, pd: dict, choice: str):
         if mine >= theirs:
             w.hurt(a, w.rng.randint(15, 30))
             w.npcs[a]["condition"] = "injured"
-            w.hurt("player", w.rng.randint(0, 10))
+            took = w.rng.randint(0, 10)
+            w.hurt("player", took)
             fid = w.add_fact("rescue", roles, place=loc, importance=4, known_by=[a, v],
                              witnesses=sim.witnesses_at(w, loc, exclude=(a, v, "player")))
             deed(w, fid)
@@ -968,7 +969,8 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 w.adjust_opinion("qian", "player", -25)
                 ln["due_day"] = w.day + 1
-            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。", fid)
+            sore = "你自己的手臂也挨了一下，隱隱作痛。" if took >= 5 else ""      # 掉了血要交代（A9）
+            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
             sim.emit(w, fid, loc)
             return
         dmg = w.rng.randint(20, 35)

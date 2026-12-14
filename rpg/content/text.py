@@ -191,6 +191,16 @@ def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", 
     return out
 
 
+def _self_ref(w, text: str, speaker: str | None) -> str:
+    """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
+    if not speaker or speaker not in getattr(w, "npcs", {}):
+        return text
+    for alias in sorted({w.npcs[speaker].get("name", ""), _n(w, speaker)}, key=len, reverse=True):
+        if alias:
+            text = text.replace(alias, "我")
+    return text
+
+
 def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
     """speaker：說這句話的人（提到自己時用「我」）；listener：聽的人（是玩家時，提到玩家用「你」）。"""
     r, d, t = f["roles"], f["data"], f["type"]
@@ -207,12 +217,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
 
     amt = d.get("amount")
     if t == "grudge":
-        reason = d.get("reason", "")
-        if speaker and speaker in (r.get("a"), r.get("b")) and speaker in getattr(w, "npcs", {}):
-            # 原因是寫好的一句話（帶著當事人的名字）：當事人自己講時，把自己的名字換成「我」
-            for alias in sorted({w.npcs[speaker].get("name", ""), _n(w, speaker)}, key=len, reverse=True):
-                if alias:
-                    reason = reason.replace(alias, "我")
+        reason = _self_ref(w, d.get("reason", ""), speaker)
         return f"{g('a')}和{g('b')}之間有過節：{reason}。"
     if t == "loan":
         extra = f"，還拿{d['secured']}作抵押" if d.get("secured") else ""
@@ -289,7 +294,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "trader":
         return f"行商{g('trader')}進鎮了，帶來一批藥材和南貨。"
     if t == "news":
-        return f"{d.get('text', '')}。"
+        return f"{_self_ref(w, d.get('text', ''), speaker)}。"
     if t == "need":
         return f"{g('who')}{d.get('text', '有難處')}。"
     if t == "smuggling":
