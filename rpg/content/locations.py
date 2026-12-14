@@ -278,6 +278,19 @@ SCENE_TOUCH = {
     5: ["夜已經很深了，四下靜得聽得見自己的腳步。", "月亮躲在雲後面，什麼都只剩個輪廓。"],
 }
 RAIN_TOUCH = ["雨還在下，滴滴答答落個不停。", "細雨把一切都打得濕漉漉的。"]
+# 入夜反而熱鬧的地方：不能接「四下靜得聽得見腳步」這種冷清的句子（地點描寫才剛說這裡最熱鬧）
+LIVELY_NIGHT = {"tavern", "den", "mansion"}
+LIVELY_TOUCH = {
+    4: ["外頭天剛黑，這裡頭倒是越晚越有精神。", "街上陸續點起了燈，這裡的人聲一點也沒小下去。"],
+    5: ["外頭的街上早就沒了人聲，這裡頭卻還沒有要散的意思。", "夜已經很深了，屋裡的人倒像是才剛開始。"],
+}
+
+
+def scene_touch_pool(loc: str, period: int, weather: str | None) -> list[str]:
+    """抵達時接在地點描寫後面的那句時辰／天氣。室內熱鬧的地方，夜裡另用一組，免得跟地點描寫打架。"""
+    if loc in LIVELY_NIGHT and period in LIVELY_TOUCH:
+        return LIVELY_TOUCH[period]
+    return RAIN_TOUCH if weather == "雨" else SCENE_TOUCH[period]
 
 
 def ambient_pool(loc: str, night: bool, weather: str | None) -> list[str]:
