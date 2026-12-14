@@ -624,6 +624,15 @@ def _seen_label(w: World, nid: str) -> str:
 DOCK_PAY = (3, 1.0, 4)   # 底薪、每點身手加幾文、再加 0～N 文的運氣（下雨減半）
 
 
+# 碼頭扛貨的敘事：天天扛，同一句輪著用（措辭用文字專用亂數，不動世界）
+DOCK_DONE = ["你跟著苦力們扛了一個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。",
+             "一袋袋米從船上卸下來，你扛了一個時辰，腰都直不起來了，工頭數給你{pay}文。",
+             "你把一捆捆貨從跳板上扛到岸邊，汗濕透了衣裳，一個時辰下來掙了{pay}文。",
+             "跳板晃得厲害，你咬著牙來回扛了一個時辰，肩頭磨得生疼，拿到{pay}文。",
+             "你跟苦力們一起喊著號子搬貨，一個時辰過去，手臂又痠又麻，換來{pay}文。",
+             "貨船靠岸，你搶著上前扛貨，忙了一個時辰，背上壓出一道紅印，工錢是{pay}文。"]
+
+
 def do_work_dock(w: World):
     base, per, luck = DOCK_PAY
     pay = int(base + prowess(w) * per + w.rng.randint(0, luck))
@@ -639,7 +648,7 @@ def do_work_dock(w: World):
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
-    sim.beat(w, "action", f"你跟著苦力們扛了一個時辰的麻包，肩膀火辣辣地疼，換來{pay}文。"
+    sim.beat(w, "action", speech.pick(w, "_dock", DOCK_DONE).format(pay=pay)
              + ("你手腳發軟，扛得比別人慢，工頭少算了你一些。" if weak else ""))
     footprint(w, f"頭一回在河埠頭扛貨，換來{pay}文。", key="work:dock")
     for nid in w.present_npcs("dock"):
@@ -706,7 +715,11 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
     loc = p["location"]
     if rough:
         # 露宿：比廟簷下更難睡（沒有遮蔽、沒有別人作伴），下雨更糟；一樣可能被摸走錢袋
-        sim.beat(w, "action", ROUGH_SPOTS.get(loc, ROUGH_DEFAULT)[1])
+        if p["background"] == "drifter":
+            # 流浪漢在哪都睡得著：敘事要跟他實際睡得比別人好（回復較多）對得上
+            sim.beat(w, "action", speech.pick(w, "_sleep", DRIFTER_RAIN if w.weather == "雨" else DRIFTER_ROUGH))
+        else:
+            sim.beat(w, "action", ROUGH_SPOTS.get(loc, ROUGH_DEFAULT)[1])
         heal = 10 if p["background"] == "drifter" else 4
         if w.weather == "雨":
             heal //= 2
@@ -716,10 +729,10 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
     elif inn:
         w.transfer("player", w.properties["inn"]["owner"], market.inn_price(w))
         p["lodging_until"] = w.day + 1
-        sim.beat(w, "action", "孫記客棧的床板硬是硬了點，被子倒是曬過的。你一躺下就睡著了。")
+        sim.beat(w, "action", speech.pick(w, "_sleep", INN_SLEEP))
         heal = 25
     else:
-        sim.beat(w, "action", "你縮在土地廟的屋簷下，聽著風聲和別人的鼾聲，半睡半醒地熬到天亮。")
+        sim.beat(w, "action", speech.pick(w, "_sleep", TEMPLE_SLEEP_DRIFTER if p["background"] == "drifter" else TEMPLE_SLEEP))
         heal = 15 if p["background"] == "drifter" else 8
         if p["background"] != "drifter":
             # 廟簷下睡不安穩：身子只養得回七八成，要真正緩過來得睡床；夜裡風涼，身子太好的也會被磨掉一點
@@ -767,6 +780,28 @@ def _night_thief(w: World, loc: str):
         w.flags.setdefault("_undiscovered", []).append(fid)
         sim.purse_lighter(w, got, asleep=True)
 
+
+# 睡覺的敘事：每晚都要睡，同一句天天出現會很膩，輪著用（只影響措辭，用文字專用亂數，不動世界）。
+# 回復多少照規則；措辭要跟它對得上——流浪漢在哪都睡得著（回復比別人多），就不寫他半睡半醒。
+INN_SLEEP = ["孫記客棧的床板硬是硬了點，被子倒是曬過的。你一躺下就睡著了。",
+             "客房不大，窗紙透著一點月色。你脫了鞋往床上一倒，沒多久就睡沉了。",
+             "隔壁房的客人咳了兩聲就沒動靜了。你拉起被子，一覺睡到天亮。",
+             "樓下掌櫃撥算盤的聲音停了，四下安靜下來。你翻了個身，很快就睡著了。",
+             "被子有股太陽曬過的味道。你本想再想想白天的事，眼皮卻先合上了。",
+             "床板吱呀響了一聲。你枕著胳膊躺下，聽著外頭的更鼓，不知不覺睡去。"]
+TEMPLE_SLEEP = ["你縮在土地廟的屋簷下，聽著風聲和別人的鼾聲，半睡半醒地熬到天亮。",
+                "廟簷下擠著幾個人，地上鋪的稻草又薄又潮。你蜷著身子，睡一陣醒一陣。",
+                "香爐裡的餘燼一明一滅。你靠著廊柱打盹，夜裡被凍醒了兩回。",
+                "簷下風大，你把衣服裹緊了些，迷迷糊糊挨到天邊發白。"]
+TEMPLE_SLEEP_DRIFTER = ["你在土地廟的屋簷下找了個角落一躺。這種地方你睡慣了，一覺到天亮。",
+                        "廟簷下照舊擠著幾個人，鼾聲此起彼落。你早就聽慣了，頭一沾稻草就睡著了。",
+                        "你把稻草攏了攏，枕著包袱躺下。風聲再大也吵不醒你，一睜眼天已經亮了。",
+                        "睡哪兒對你都一樣。你靠著廊柱一閉眼，再醒來時，簷角已經透出天光。"]
+DRIFTER_ROUGH = ["你挑了個背風的角落一躺。睡哪兒對你都一樣，一覺睡到天亮。",
+                 "你把衣服往身上一裹，就地躺下。這種日子你過慣了，沒多久就睡沉了。",
+                 "地上硬是硬了點，你也不在意，枕著胳膊就睡著了，醒來天已經亮了。"]
+DRIFTER_RAIN = ["雨水順著屋簷往下滴，你往牆根縮了縮。睡慣了野地，倒也睡了個囫圇覺。",
+                "夜裡下著雨，地上潮得很。你換了兩回地方，總算還是睡著了。"]
 
 ROUGH_NIGHT = ["夜風透骨，醒來腰痠背痛，身子沒睡床那麼緩得過來。",
                "石板地又冷又硬，你翻來覆去睡不沉，天亮時脖子都僵了。",

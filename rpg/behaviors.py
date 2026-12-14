@@ -315,8 +315,7 @@ def lend_chance(w, lender: str, borrower: str) -> float:
 def find_lender(w, n, amount):
     best = []
     for lid, l in w.npcs.items():
-        if lid == n["id"] or l["status"] != "normal" or lid == "qian" or l.get("bedridden") or lid in n.get("family", []) \
-                or limits.is_child(w, lid):
+        if lid == n["id"] or l["status"] != "normal" or lid == "qian" or l.get("bedridden") or lid in n.get("family", []):
             continue
         # 借錢的人只看得到對方的交情與家底，看不到對方心裡改了什麼——開口了才知道肯不肯
         if w.opinion(n["id"], lid) >= 25 and w.opinion(lid, n["id"]) >= 35 and \
@@ -334,7 +333,9 @@ def r_borrow(w, n):
     n["borrowed_day"] = w.day
     causes = [n.get("need_fact", {}).get(f"need:{nd['type']}")] + n.get("losses", [])[-1:]
     lender = find_lender(w, n, amount)
-    if lender and not w.roll(lend_chance(w, lender, n["id"])):
+    child_lender = bool(lender) and limits.is_child(w, lender)
+    scale = limits.CHILD_LEND_SCALE if child_lender else 1.0      # 孩子肯借錢的那一骰很小，但不是零
+    if lender and not w.roll(lend_chance(w, lender, n["id"]) * scale):
         refused(w, lender, n, causes)
         lender = None
     if lender:
@@ -358,7 +359,8 @@ def r_borrow(w, n):
         props = [pid for pid, p in w.properties.items() if p["owner"] == n["id"]]
         secured = props[0] if props else None
     fid = w.add_fact("loan", {"lender": lender, "borrower": n["id"]}, place=place,
-                     data={"amount": amount, "due": w.day + days, **({"secured": w.properties[secured]["name"]} if secured else {})},
+                     data={"amount": amount, "due": w.day + days, **({"secured": w.properties[secured]["name"]} if secured else {}),
+                           **({"long_shot": True} if child_lender and lender != "qian" else {})},
                      secrecy="private", importance=3, causes=causes,
                      known_by=[n["id"], lender] + (["liu6"] if lender == "qian" else []))
     w.add_loan(lender, n["id"], amount, days, interest, secured=secured, cause=causes[0], fact_id=fid)
@@ -652,7 +654,8 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
     # 打架通常不出人命；只有血仇（至親死在對方手上）才可能下死手
     blood = loser != "player" and winner != "player" and w.npcs[winner]["blame"].get(loser, 0) >= 120
     dmg = w.rng.randint(10, 25)
-    hurts = limits.overpowers(w, winner, loser)       # 孩子佔了上風也只是掙脫跑掉，打不傷大人
+    long_shot = limits.long_shot_fight(w, winner, loser)
+    hurts = limits.overpowers(w, winner, loser)       # 孩子佔了上風多半只是掙脫跑掉；另擲一骰，偶爾真傷了人
     if not hurts:
         pass
     elif blood and w.roll(25):
@@ -665,7 +668,8 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
     w.hurt(winner, w.rng.randint(0, 10))
     roles = {"attacker": a, "victim": b}
     cause = w.npcs[a].get("blame_src", {}).get(b) if a != "player" else None
-    fid = w.add_fact("fight", roles, place=loc, data={"reason": reason, "winner": winner, **({} if hurts else {"escaped": True})},
+    fid = w.add_fact("fight", roles, place=loc, data={"reason": reason, "winner": winner, **({} if hurts else {"escaped": True}),
+                                                        **({"long_shot": True} if long_shot and hurts else {})},
                      importance=3,
                      causes=[cause] if cause else [],
                      known_by=[x for x in (a, b) if x != "player"],
