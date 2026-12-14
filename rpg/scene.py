@@ -47,12 +47,39 @@ FIGHT = ["{a}突然衝到{v}面前，{drunk}一把揪住對方：{shout}",
 DRUNK = "滿身酒氣，"
 REMEMBER = "你想起聽說過的事：{text}。"
 
-# 旁人的反應：看他自己的性子（只寫看得到的動作）
+# 旁人的反應：看場面是什麼事，再看他自己的性子（只寫看得到的動作、喊得出口的話）。
+# 動手打人、逼債、吵架、扒手、有人倒下，心軟的人說的話各不相同：勸架的話不能拿去對倒在地上的人說。
 BYSTANDER = {
-    "timid": ["{x}往後縮了縮", "{x}趕緊退到一邊"],
-    "kind": ["{x}想上前又不敢，急得直搓手", "{x}低聲說了句「別打了」，沒人理"],
-    "nosy": ["{x}伸長了脖子看熱鬧", "{x}湊近了兩步，眼睛一眨不眨"],
-    "plain": ["{x}停下手上的事看著", "{x}皺著眉頭看著這邊"],
+    "fight": {
+        "timid": ["{x}往後縮了縮", "{x}趕緊退到一邊"],
+        "kind": ["{x}想上前又不敢，急得直搓手", "{x}低聲說了句「別打了」，沒人理"],
+        "nosy": ["{x}伸長了脖子看熱鬧", "{x}湊近了兩步，眼睛一眨不眨"],
+        "plain": ["{x}停下手上的事看著", "{x}皺著眉頭看著這邊"],
+    },
+    "threat": {
+        "timid": ["{x}往後縮了縮", "{x}低著頭，裝作沒看見"],
+        "kind": ["{x}小聲嘀咕了句「有話好好說」，沒人理", "{x}想替人說句話，張了張嘴又閉上了"],
+        "nosy": ["{x}豎著耳朵聽", "{x}湊近了兩步，想聽清楚欠了多少"],
+        "plain": ["{x}停下手上的事看著", "{x}皺著眉頭看著這邊"],
+    },
+    "quarrel": {
+        "timid": ["{x}往後縮了縮", "{x}趕緊退到一邊"],
+        "kind": ["{x}在旁邊勸了句「都少說兩句」，沒人理", "{x}想上前勸，又怕惹火上身"],
+        "nosy": ["{x}伸長了脖子看熱鬧", "{x}湊近了兩步，眼睛一眨不眨"],
+        "plain": ["{x}停下手上的事看著", "{x}皺著眉頭看著這邊"],
+    },
+    "thief": {
+        "timid": ["{x}慌忙捂住自己的錢袋", "{x}往旁邊一閃，讓出一條路"],
+        "kind": ["{x}跟著喊了一聲「有賊」", "{x}回頭問丟錢的人丟了多少"],
+        "nosy": ["{x}踮起腳往人堆外張望", "{x}伸長了脖子，想看清跑的是誰"],
+        "plain": ["{x}回頭看了一眼", "{x}愣在原地"],
+    },
+    "collapse": {
+        "timid": ["{x}嚇得退了一步", "{x}捂著嘴不敢上前"],
+        "kind": ["{x}「哎喲」一聲，探身往這邊看", "{x}急忙問了句「要不要緊」"],
+        "nosy": ["{x}伸長了脖子看熱鬧", "{x}湊近了兩步，眼睛一眨不眨"],
+        "plain": ["{x}停下腳步看著", "{x}皺著眉頭看著這邊"],
+    },
 }
 NOBODY = "四下沒有別人，只有你看見了。"
 TIE = {2: "{v}是你的熟人。", 3: "{v}是你的朋友。", 4: "{v}跟你是知交。", 5: "{v}是你自己人。"}
@@ -79,10 +106,10 @@ def tie_level(w, nid: str) -> int | None:
     return imp.get("level", 0) if imp else 0
 
 
-def _reaction(w, nid: str) -> str:
+def _reaction(w, nid: str, scene: str = "fight") -> str:
     t = w.npcs[nid]["traits"]
     kind = "timid" if t["courage"] <= 3 else "kind" if t["kind"] >= 7 else "nosy" if t["gossip"] >= 7 else "plain"
-    return speech.pick(w, f"_scene:{nid}", BYSTANDER[kind]).format(x=label(w, nid))
+    return speech.pick(w, f"_scene:{nid}", BYSTANDER[scene][kind]).format(x=label(w, nid))
 
 
 def again(w, nid: str) -> str:
@@ -208,7 +235,9 @@ def cast(w, place: str, parties: dict) -> tuple[dict, dict]:
     return names, refs
 
 
-def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | None = None) -> str:
+def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | None = None,
+               scene: str = "fight") -> str:
+    """旁人的反應。scene：場面的種類（BYSTANDER 的鍵），反應要對得上是什麼事。"""
     if refs is None:
         others = onlookers(w, place, exclude)
         refs = {f"x{i}": x for i, x in enumerate(others)}
@@ -219,9 +248,9 @@ def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | N
     lines = []
     for k in keys:
         x = refs[k]
-        line = _reaction(w, x).replace(label(w, x), call[k], 1)
+        line = _reaction(w, x, scene).replace(label(w, x), call[k], 1)
         if lines and line.replace(call[k], "") == lines[0].replace(call[keys[0]], ""):
-            line = speech.pick(w, "_scene_dup", BYSTANDER["plain"]).format(x=call[k])   # 兩個人不做一模一樣的動作
+            line = speech.pick(w, "_scene_dup", BYSTANDER[scene]["plain"]).format(x=call[k])   # 兩個人不做一模一樣的動作
         lines.append(line)
     return "，".join(lines) + "。"
 
@@ -252,7 +281,7 @@ def beating_text(w, pd: dict) -> str:
     else:
         drunk = DRUNK if w.npcs[a].get("drunk_until", -1) >= w.clock else ""
         head = speech.pick(w, "_scene", FIGHT).format(a=la, v=lv, drunk=drunk, shout=_grudge_line(w, a, v))
-    out = [head, bystanders(w, place, (a, v), names, refs)]
+    out = [head, bystanders(w, place, (a, v), names, refs, "threat" if mode == "threat" else "fight")]
     lvl = tie_level(w, v)
     if lvl is not None:
         out.append((TIE.get(min(5, lvl)) or TIE_MET).format(v=lv))
@@ -312,7 +341,7 @@ def quarrel_text(w, pd: dict) -> str:
     head = speech.pick(w, "_quarrel", QUARREL_HEAD).format(a=a1, a2=a2, b=b1, b2=b2, shout=shout)
     if street.crowd(w, pd["place"]) >= street.CROWD:
         head = CROWDED + head
-    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs) + _tie(w, pd["attacker"], a2) + \
+    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs, "quarrel") + _tie(w, pd["attacker"], a2) + \
         _tie(w, pd["victim"], b2)
 
 
@@ -337,7 +366,7 @@ def open_thief_run(w, pd: dict):
     names, refs = cast(w, pd["place"], {"t": pd["thief"], "v": pd["victim"]})
     (t1, _), (v1, v2) = names["t"], names["v"]
     head = speech.pick(w, "_thief_run", THIEF_RUN).format(t=t1, v=v1)
-    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"]), names, refs) +
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"]), names, refs, "thief") +
              _tie(w, pd["victim"], v2), None)
 
 
@@ -360,7 +389,7 @@ def open_collapse(w, pd: dict):
     names, refs = cast(w, pd["place"], {"who": pd["who"]})
     x = names["who"][0]
     head = speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])).format(x=x)
-    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],), names, refs) + _tie(w, pd["who"], names["who"][1]),
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],), names, refs, "collapse") + _tie(w, pd["who"], names["who"][1]),
              None)
 
 

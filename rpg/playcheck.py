@@ -43,7 +43,8 @@
 
 - S1 當街的場面接得順（第五輪試玩）：玩家對眼前的場面（打人、逼債、吵架、扒手、有人倒下）做了決定之後，
   敘事又用開場那種寫法把事情講一遍（比對的是程式裡的開場句型表與親眼所見句型表，不是寫死的句子）；
-  或是選完之後完全沒交代當事人後來怎麼了。
+  或是選完之後完全沒交代當事人後來怎麼了；開場寫的旁人反應不是這種場面會有的（勸架的話拿去對倒在地上的人說，
+  比對的是旁人反應表裡別種場面才有的說法）。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -324,7 +325,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
                       "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w),
-                      "scene": _scene_before(w, aid)}
+                      "scene": _scene_before(w, aid), "pending": w.pending}
             try:
                 resp = game.act(aid, text)
             except P.ActionError as e:
@@ -341,6 +342,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             beats = v["beats"]
             # ---- S1
             _check_scene_follow(run, w, beats, aid, before.get("scene"))
+            _check_onlookers(run, w, beats, aid, before.get("pending"))
             prose = "\n".join(b["text"] for b in beats)
             said = prose + "\n" + (act["label"] if act else "")      # 玩家按的按鈕本身也是交代（「給他10文」）
             # ---- A3
@@ -681,6 +683,34 @@ def _check_scene_follow(run: Run, w, beats, aid: str, sc):
             break
     if not any(c in t for t in prose for c in calls):
         run.flag("S1", "選完之後沒交代當事人後來怎麼了", kind=kind, action=aid, text=" / ".join(prose)[:160], day=w.day)
+
+
+def scene_sort(pd: dict) -> str | None:
+    """場面的種類（旁人反應表 scene.BYSTANDER 的鍵）。"""
+    k = pd.get("kind")
+    if k == "beating":
+        return "threat" if pd.get("mode") == "threat" else "fight"
+    return {"quarrel": "quarrel", "thief_run": "thief", "collapse": "collapse"}.get(k)
+
+
+def _check_onlookers(run: Run, w, beats, aid: str, prev_pending):
+    """剛開出來的場面：旁人的反應要是這種場面會有的（別種場面才有的說法出現了就報）。"""
+    from . import scene
+
+    pd = w.pending
+    if not pd or pd is prev_pending or not scene_sort(pd):
+        return
+    mine = scene_sort(pd)
+    own = {line.replace("{x}", "") for pool in scene.BYSTANDER[mine].values() for line in pool}
+    alien = {line.replace("{x}", "") for k, by in scene.BYSTANDER.items() if k != mine
+             for pool in by.values() for line in pool} - own
+    for b in beats:
+        if b["kind"] != "witness":
+            continue
+        hit = next((a for a in alien if a in b["text"]), None)
+        if hit:
+            run.flag("S1", "旁人的反應跟場面對不上", kind=mine, said=hit, action=aid, text=b["text"][:160], day=w.day)
+            return
 
 
 # 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
