@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "f83079ba0f351b0b"      # 2026-12-14 第二輪四支修正合起來（#58 借出的帳記當下的感激、提早討債擲骰、交談多了開口借錢；疊上 #55 後碼不變：這條腳本路線沒碰到當事人被列進告訴選項）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "5de3223889fb299a"      # 2026-12-14 藥草攤要採要本錢：雜貨攤多了藥鋤存貨（goods 欄位），行商回鎮時攤主拿錢跟行商進貨（錢在兩人之間轉手）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

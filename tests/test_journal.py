@@ -64,7 +64,7 @@ class VersionGroupingTests(unittest.TestCase):
 class JournalMarkTests(unittest.TestCase):
     def setUp(self):
         self.w = new_world(8, "peddler")
-        random_play(self.w, 40, random.Random(8), avoid=())
+        random_play(self.w, 50, random.Random(8), avoid=())   # 要玩到見聞錄有四條以上（雜貨攤多了藥鋤存貨後，40 步只剩三條）
         self.j = view.journal(self.w)
         self.assertGreater(len(self.j), 3)
 
