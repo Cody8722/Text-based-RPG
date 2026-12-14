@@ -114,6 +114,9 @@ FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
                "alms_gruel": COST["eat"], "no_room": 0, "stall_closed": 0}
 TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
+# 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
+# 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
+PEND_TICKS = {"comfort": 3, "accept": 4}
 
 
 def action_ticks(aid: str):
@@ -123,6 +126,10 @@ def action_ticks(aid: str):
         return "sleep"
     if kind == "jail_wait":
         return "day"
+    if kind == "pend":
+        return PEND_TICKS.get(aid.partition(":")[2], 0)
+    if kind == "jail_bribe":
+        return 0          # 塞了錢，木柵當場就開
     if kind in FIXED_TICKS:
         return FIXED_TICKS[kind]
     if kind in dialogue.TALK_KINDS:

@@ -16,6 +16,8 @@ TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend
               "work", "buy_med", "treat", "train", "borrow", "repay_own", "pay_for", "bribe_release", "bail",
               "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self"}
 
+FREE_KINDS = {"accused"}     # 提醒按鈕（「你已經跟捕頭說過了」）：對方回一句就完，不花時間（player.TALK_TICKS 標 0）
+
 GENERIC_VOICE = {
     "warm": ["「是你啊，坐。」", "「你來得正好。」"],
     "neutral": ["「有事嗎？」", "「嗯？」"],
@@ -318,7 +320,7 @@ def do_talk(w, action_id, text=None):
             p["talking_to"] = None
             sim.beat(w, "action", speech.pick(w, nid, LATE_CLOSE).format(n=w.name(nid)))
             return
-    if p.get("talking_to"):
+    if p.get("talking_to") and kind not in FREE_KINDS:
         sim.advance(w, 1)
 
 
