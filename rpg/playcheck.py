@@ -42,13 +42,21 @@
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
   稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），同一句旁白裡同一種不認識的人
   第二次提到還叫「一個某某」（應該是「那個某某」；兩個不同的人應該是「另一個某某」）。
-- R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
+- R3 閒話的口氣對得上（第二輪試玩；第三、四輪加：自己進鎮當新聞講、重講玩家早就知道的自己的事、
+  討債的一方用欠債人的口氣講）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
 
 - R4 人走了就不再出場（第五輪試玩）：同一刻裡，一個人已經被抓走、死了、逃了，或在你面前走開、歇下了，
   後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
   只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）、回想與聽來的消息不算。不比對句子。
+- R5 閒話的時間詞對得上（第三、四輪試玩；整合時從 R4/R5 改號）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
+  要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
+  同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
+  說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
+- R6 告訴選單只列消息（第三、四輪試玩；整合時從 R4/R5 改號）：「告訴」的選項不能是對方講給你聽的事（你知道的每一段都是從他那裡聽來的）；
+  也不能是玩家自己的事（每一段玩家都是動手、欠錢、借出、答應、受醫治的那一方；被偷、被打、被救的苦主不算）；
+  對方是這件事的當事人（失主、被指認的人；玩家說得出他不知道的事才會列）時，選項和說出口的句子講到他要叫「你」。
 - S1 當街的場面接得順（第五輪試玩）：玩家對眼前的場面（打人、逼債、吵架、扒手、有人倒下）做了決定之後，
   敘事又用開場那種寫法把事情講一遍（比對的是程式裡的開場句型表與親眼所見句型表，不是寫死的句子）；
   或是選完之後完全沒交代當事人後來怎麼了；開場寫的旁人反應不是這種場面會有的（勸架的話拿去對倒在地上的人說，
@@ -75,10 +83,11 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1", "I2", "S1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
                 "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R4": "人走了就不再出場",
+                "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生",
                 "I2": "追問選項只列做得到、說到了的動作", "S1": "當街的場面接得順"}
 
@@ -334,7 +343,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
                       "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w),
-                      "scene": _scene_before(w, aid), "pending": w.pending}
+                      "scene": _scene_before(w, aid), "pending": w.pending,
+                      "knows": set(w.player["knows"])}
             try:
                 resp = game.act(aid, text)
             except P.ActionError as e:
@@ -399,8 +409,14 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
+            _check_own_news(run, w, beats, aid, before["knows"])
             # ---- R4
             _check_gone(run, w, aid)
+            # ---- R5
+            _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
+            # ---- R6
+            _check_tell_menu(run, w, v)
+            _check_told_party(run, w, beats, aid)
             # ---- L1
             _check_ledger(run, w, v, aid, state)
             # ---- I1
@@ -846,6 +862,155 @@ def _check_gone(run: Run, w, aid: str):
             if what:
                 run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
                 break
+
+
+# ---------------------------------------------------------------- R5：閒話的時間詞對得上
+RECALL_WORDS = ("上回跟你提的", "跟你說過的那件事")
+DAY_NUMBER = re.compile(r"第\d+日")
+
+
+def _when_word(today: int, day: int) -> str:
+    """時間詞照說話這天與事情發生那天的差算（跟 speech.when 同一張表，這裡獨立算一次，不借用被檢查的程式）。"""
+    d = today - day
+    return "今天" if d <= 0 else "昨天" if d == 1 else "前天" if d == 2 else "前幾天" if d <= 6 else "前陣子"
+
+
+def _root_day(w, f: dict) -> int:
+    seen = set()
+    while f.get("rumor_of") in w.facts and f["id"] not in seen:
+        seen.add(f["id"])
+        f = w.facts[f["rumor_of"]]
+    return f["day"]
+
+
+def _learned_from(w, knew: set) -> dict:
+    """這一步玩家從誰嘴裡聽來了哪些事（講的人 → 事實）。旁邊偷聽到的、親眼看到的不算：那不是對玩家講的。"""
+    aside = {b.get("fid") for b in getattr(w, "feed", []) if b.get("kind") in ("overheard", "witness")}
+    out = defaultdict(list)
+    for fid, k in w.player["knows"].items():
+        if fid not in knew and fid not in aside and k.get("src") in w.npcs and fid in w.facts:
+            out[k["src"]].append(w.facts[fid])
+    return out
+
+
+def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: list | None = None):
+    """R5：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
+    from . import speech
+
+    p = w.player
+    by_name = {w.name(nid): nid for nid in w.npcs}
+    learned = _learned_from(w, knew)
+    told = state.setdefault("r5_told", {})      # (講的人, 故事) → 上一回講的日子
+    # 人說出口的話（引號裡）、玩家要說出去的事（「告訴」的選項）不報「第幾日」：那是見聞錄、人物頁的記法
+    for b in beats:
+        _, inside = _quoted_split(b["text"])
+        if DAY_NUMBER.search(inside):
+            run.flag("R5", "說出口的話裡有「第幾日」", text=b["text"][:160], action=aid, day=w.day)
+    for a in actions or ():
+        if a["id"].startswith("tell:") and DAY_NUMBER.search(a["label"]):
+            run.flag("R5", "「告訴」的選項裡有「第幾日」", label=a["label"], day=w.day)
+    for b in beats:
+        if b["kind"] != "speech" or "「" not in b["text"]:
+            continue
+        nid = by_name.get(b.get("speaker"))
+        if nid not in learned:
+            continue
+        quote = b["text"].split("「", 1)[1]
+        keys = {speech.story_key(f) for f in learned[nid]}
+        # 一句話裡也可能順口提到兩人都知道的舊事（見面提起你做過的事）：那些事的日子也算
+        both = [w.facts[f] for f in p["knows"] if f in w.npcs[nid]["knows"] and f in w.facts]
+        # 說話的那天：玩家聽到的那天（動作做到過了半夜，畫面出來時已經換日）
+        today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
+        allowed = {_when_word(today, _root_day(w, x)) for x in both + learned[nid]}
+        # 只看講到這些事的句子（句子裡有事情裡的人）：「今天又出來轉轉？」這種招呼不算
+        refs = {r for f in learned[nid] for r in f["roles"].values()}
+        who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
+        who |= {"我"} if nid in refs else set()
+        who |= {"你"} if "player" in refs else set()
+        used = {wd for sent in re.split(r"[。！？；」]", quote) if any(x and x in sent for x in who)
+                for wd in WHEN_WORDS if wd in sent}
+        if used - allowed:
+            run.flag("R5", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
+                     text=b["text"][:160], action=aid, day=w.day)
+        if any(x in quote for x in RECALL_WORDS) and any(told.get((nid, k)) == today for k in keys):
+            run.flag("R5", "同一天才講過，卻說「上回跟你提的」", text=b["text"][:160], action=aid, day=w.day)
+    for nid, facts in learned.items():      # 這一步講完了才記：同一步裡的幾段話是同一回
+        for f in facts:
+            told[(nid, speech.story_key(f))] = p["knows"][f["id"]]["day"]
+
+
+def _check_own_news(run: Run, w, beats, aid: str, knew: set):
+    """R3（第三、四輪試玩）：人物把自己的事當新聞講——自己進鎮、玩家早就知道的自己的事（隔十幾天再講一次，沒有新進展）；
+    講自己的事站錯了邊（討債的自己說「被找上門」）。"""
+    from . import speech
+
+    by_name = {w.name(nid): nid for nid in w.npcs}
+    learned = _learned_from(w, knew)
+    for b in beats:
+        nid = by_name.get(b.get("speaker"))
+        if b["kind"] != "speech" or nid not in learned:
+            continue
+        sample = dict(text=b["text"][:160], action=aid, day=w.day)
+        mine = [f for f in learned[nid] if nid in f["roles"].values()]
+        if any(f["type"] in ("arrival", "trader") for f in mine):
+            run.flag("R3", "人物把自己進鎮當新聞講", **sample)
+        for key in {speech.story_key(f) for f in mine}:
+            told = [f for f in learned[nid] if speech.story_key(f) == key]
+            before = [w.facts[x] for x in knew if x in w.facts and speech.story_key(w.facts[x]) == key]
+            # 這回講的每一段都比玩家早就知道的還舊（同一天另起的一段，例如當場又指認了一回，不算）
+            if before and max(_root_day(w, f) for f in told) < max(_root_day(w, x) for x in before):
+                run.flag("R3", "人物重講玩家早就知道的自己的事", type=told[-1]["type"], **sample)
+        for f in mine:
+            dun = f["type"] in speech.DUNNING and any(f["roles"].get(r) == nid for r in speech.DUNNER_ROLES)
+            if dun and any(x in b["text"] for x in speech.FAMILY_AGAIN["debt"]):
+                run.flag("R3", "討債的一方用欠債人的口氣講", **sample)
+
+
+# ---------------------------------------------------------------- R6：告訴選單只列消息
+def _names_listener(w, nid: str, text: str) -> bool:
+    """text 裡用名字或稱呼叫了 nid（地名裡的人名不算）。"""
+    for loc in PLACE_NAMES:
+        text = text.replace(loc, "")
+    n = w.npcs[nid]
+    return any(x and x in text for x in (n.get("call"), n.get("name")))
+
+
+def _check_told_party(run: Run, w, beats, aid: str):
+    """R6：玩家當面把事情告訴當事人本人時，句子裡用第三人稱叫他。"""
+    if not aid.startswith("tell:"):
+        return
+    nid = w.player.get("talking_to")
+    fid = aid[5:]
+    if not nid or fid not in w.facts:
+        return
+    for b in beats:
+        m = re.match(r"你跟[^：「]{1,8}說：「(?P<said>[^」]*)」", b["text"])
+        if m and nid in w.facts[fid]["roles"].values() and _names_listener(w, nid, m.group("said")):
+            run.flag("R6", "「告訴」當事人本人卻用第三人稱叫他", text=b["text"][:160], action=aid, day=w.day)
+
+
+def _check_tell_menu(run: Run, w, v):
+    """R6：「告訴」的選項只列對方還不知道（照玩家的記憶）的消息。"""
+    from . import speech
+
+    p = w.player
+    nid = p.get("talking_to")
+    if not nid:
+        return
+    for a in v["actions"]:
+        if not a["id"].startswith("tell:") or a["id"][5:] not in w.facts:
+            continue
+        story = speech.story_facts(w, "player", speech.story_key(w.facts[a["id"][5:]]))
+        if story and all(p["knows"][f["id"]].get("src") == nid for f in story):
+            run.flag("R6", "把對方講給你聽的事列成「告訴他」", label=a["label"], to=w.npcs[nid]["call"], day=w.day)
+        # 當事人本人（失主、被指認的人）聽得到新消息時才列，而且當面講到他要叫「你」，不能用第三人稱叫他
+        if any(nid in f["roles"].values() for f in story) and _names_listener(w, nid, a["label"]):
+            run.flag("R6", "「告訴」當事人本人卻用第三人稱叫他", label=a["label"], to=w.npcs[nid]["call"], day=w.day)
+        # 每一段玩家都在裡頭、又都不是吃虧被幫的那一方：那是玩家自己的事，不是消息
+        roles = [[r for r, who in f["roles"].items() if who == "player"] for f in story]
+        if story and all(rs and not set(rs) & {"victim", "target"} for rs in roles):
+            run.flag("R6", "把玩家自己的事列成「告訴他」", label=a["label"],
+                     roles=sorted({f"{f['type']}/{r}" for f, rs in zip(story, roles) for r in rs}), day=w.day)
 
 
 def _owed_to_player(w) -> dict:

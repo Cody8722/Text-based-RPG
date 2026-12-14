@@ -168,6 +168,26 @@ def party_to(w, nid, facts) -> bool:
     return all(lived_through(w, nid, f) for f in facts)
 
 
+def heard_from(w, nid, facts) -> bool:
+    """玩家知道的這件事（一整個故事），每一段都是從 nid 那裡聽來的。只看玩家自己的記憶（聽誰說的），不看 nid 真正知道什麼。"""
+    return bool(facts) and all((w.player["knows"].get(f["id"]) or {}).get("src") == nid for f in facts)
+
+
+PLAYER_NEWS_ROLES = ("victim", "target")    # 玩家在事情裡是吃虧、被幫的那一方：說出去才算一件消息
+
+
+def own_affair(facts) -> bool:
+    """這件事（一整個故事）每一段都是玩家自己的事——玩家是動手的、欠錢的、借出去的、答應人的、被醫治的……
+    那是玩家的私事，不是「告訴」選單裡的消息。玩家是苦主（被偷、被打、被救）的，照樣算消息。"""
+    if not facts:
+        return False
+    for f in facts:
+        mine = [r for r, who in f["roles"].items() if who == "player"]
+        if not mine or any(r in PLAYER_NEWS_ROLES for r in mine):
+            return False
+    return True
+
+
 def talk_actions(w, nid) -> list[dict]:
     n = w.npcs[nid]
     p = w.player
@@ -187,13 +207,20 @@ def talk_actions(w, nid) -> list[dict]:
     # 對方自己經歷的事（自己丟的錢、自己收下的錢、自己病倒）不拿去跟本人說——除非玩家知道是誰下的手，那對他才是新消息
     # 合併起來的故事也一樣：只要他是其中任何一段的當事人（抓賊的、被抓的、賊本人、債主），就不拿去跟他說
     stories = [fs for fs in stories if not party_to(w, nid, fs)]
+    # 這件事是他講給你聽的（你知道的每一段都是從他那裡聽來的）：不拿回去講給他聽
+    stories = [fs for fs in stories if not heard_from(w, nid, fs)]
+    # 自己的事不是消息：自己欠的債、自己給的錢、自己的承諾、自己偷東西被抓……（吃了虧的那一方例外：丟了錢、被打，說出去是有用的）
+    stories = [fs for fs in stories if not own_affair(fs)]
     # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
     mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
     fresh = [fs for fs in stories if fs not in mine
              and p["knows"].get(fs[-1]["id"], {}).get("day", w.day) >= w.day - ASK_RECENT_DAYS]
     for fs in (mine + fresh)[:TELL_LIMIT]:
         with T.player_view(w):     # 玩家要講出去的是自己記得的版本：沒聽過名字的人只說身分
-            label = speech.story_text(w, fs, timed=False, owner="_label")
+            if fs in mine:         # 事情裡有他（失主、被指認的人）：選項就是當面要說的話，講到他叫「你」、講到自己叫「我」
+                label = speech.story_text(w, fs, speaker="player", listener=nid, timed=False, owner="_label")
+            else:
+                label = speech.story_text(w, fs, timed=False, owner="_label")
         out.append(act(f"tell:{fs[-1]['id']}", (label[:38] + "……") if len(label) > 40 else label + "。", "tell"))
     if n["status"] == "normal":
         for amt in (10, 30, 50):
@@ -523,10 +550,33 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+OWN_NOT_NEWS = ("arrival", "trader")      # 自己進了鎮：人就站在你面前，不拿來當新聞講
+
+
+def stale_own_news(w, nid, f) -> bool:
+    """nid 自己就在這件事裡，這件事對玩家卻不是新消息（只看世界狀態，不看措辭的記性）：
+    - 自己進鎮、行商自己回鎮；
+    - 玩家已經知道這件事裡同樣晚、或更晚的一段（同一件事的舊段落、另一種說法，隔了十幾天再講一次）；
+    - 傳開的走樣版本，說的卻是自己親身經歷、換了人的那件事（自己知道原本是怎麼回事）。"""
+    if nid not in f["roles"].values():
+        return False
+    if f["type"] in OWN_NOT_NEWS:
+        return True
+    if f.get("rumor_of") in w.facts and not f["data"].get("slant"):
+        root = w.facts[f["rumor_of"]]
+        if nid in root["roles"].values() and root["id"] in w.npcs[nid]["knows"]:
+            return True
+    key = speech.story_key(f)
+    day = speech.event_day(w, f)
+    known = [x for x in speech.story_facts(w, "player", key)]
+    return any(speech.event_day(w, x) >= day for x in known)
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic, types)
+    opts = [(fid, wt) for fid, wt in behaviors.shareable(w, nid, "player", topic, types)
+            if not stale_own_news(w, nid, w.facts[fid])]
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -553,7 +603,12 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     told_before = skey in told   # 這個人自己之前跟玩家講過這件事
     if not told_before:
         told.append(skey)
-    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before))
+    # 上一回講這件事是哪天（措辭的記性，放 World.text）：同一天才講過，就不說「上回跟你提的」
+    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
+    told_today = told_day.get(skey) == w.day
+    told_day[skey] = w.day
+    say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
+                              told_today=told_today))
     if shaky:
         notice_hesitation(w, nid, shared, shaky)
     return True

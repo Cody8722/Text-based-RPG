@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "ab55048082be5610"      # 2026-12-15 第五輪整合：再疊上偷竊文字對上在場的人（#78）：主人不在、四下沒人時沒得手，不記被逮；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "c834fe28e94b7cc8"      # 2026-12-15 第五輪整合：再疊上閒話時間詞與告訴選單（#83～#88）：世界規則沒變，告訴選單不列對方講的事、不列玩家自己的事，腳本玩家挑的選項清單變短、挑到的動作不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

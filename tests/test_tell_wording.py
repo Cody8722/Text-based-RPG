@@ -47,8 +47,8 @@ class TellTests(unittest.TestCase):
         f = w.facts[fid]
         for _ in range(12):     # 兩個句型都會輪到
             s = speech.spoken(w, f, timed=False, owner="_t")
-            if "起就" in s:
-                self.assertIn(f"第{f['day']}日起就", s)
+            if "起就" in s:      # 起點照說話這天說（前天起），不報「第幾日」（第三、四輪試玩）
+                self.assertIn(f"{speech.when(w, f['day'])}起就", s)
             self.assertFalse(s.startswith("起就"))
 
     def test_promise_what_not_doubled(self):
