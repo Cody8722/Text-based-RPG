@@ -76,7 +76,7 @@ def witnesses_at(w: World, place: str, exclude=(), notice_pct: float = 100) -> l
             continue
         if notice_pct >= 100 or w.roll(notice_pct + w.npcs[nid]["traits"]["gossip"] * 2):
             out.append(nid)
-    if player_here(w, place) and "player" not in exclude:
+    if player_here(w, place) and "player" not in exclude and not w.player.get("sleeping"):   # 睡著的人什麼也沒看見
         if notice_pct >= 100 or w.roll(notice_pct + 10):
             out.append("player")
     return out
