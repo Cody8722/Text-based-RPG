@@ -9,7 +9,7 @@
   `can(w, nid, "credit")`、`credit_limit(w, nid)` 是給其他系統（例如賒帳）查的。
   人物頁顯示的是玩家感覺到的那一份（rapport 記下的印象），不是 NPC 心裡的數字。
 - 融入（standing）：住了幾天、幫過幾個人、被請到家裡幾回、認識多少熟人、有沒有賴帳或被抓過——
-  一天結算一次，分四階（外地人→住客→熟面孔→鎮上人）。影響別人怎麼稱呼你、熟人肯為你做到什麼程度、話說得多深。
+  一天結算一次，分四階（外地人→落腳的外地人→熟面孔→鎮上人）。影響別人怎麼稱呼你、熟人肯為你做到什麼程度、話說得多深。
 - 熟人出事（branches）：交情到「熟人」以上的人遇上難處，會有機率自己來找你（plea）。
   事情本身一律在當事人原本所在的地方發生，世界不替玩家挪人：你碰巧在場才看得到、插得上手，不在就事後聽說。
 - 風聲（arcs）：每天清晨看一次鎮上的「壓力」：同一個人短期內接連出事、兩個人的恩怨越積越深、一件祕密知道的人越來越多。
@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from . import rapport, sim, speech
+from . import limits, rapport, sim, speech
 from .content.locations import LOCATIONS
 
 # ---------------------------------------------------------------- 交情的層次
@@ -55,6 +55,28 @@ UNLOCK_LINES = {
     5: ["{n}看著你，一字一句：「往後誰要為難你，先來問過我。」",
         "{n}重重地拍了下你的背：「你的事，就是我的事。」"],
 }
+
+# 臥床的人、孩子做不來請吃飯、賒帳、作保（limits.ABILITY_BARRED）：交情到了，說出口的是他做得到的事
+UNLOCK_LINES_BY_KIND = {
+    "child": {
+        3: ["{n}咧嘴一笑：「往後要跑腿、要找人，喊我一聲就成，不收你錢！」"],
+        4: ["{n}湊到你耳邊：「我跟你說個祕密，你可別告訴別人喔。」"],
+        5: ["{n}挺起胸膛：「誰敢欺負你，我第一個不答應！」"],
+    },
+    "bedridden": {
+        3: ["{n}拉著你的手：「往後常來坐坐。我這兒沒什麼好招待的，有人說說話就好。」"],
+        4: ["{n}示意你坐近些，壓低了聲音：「有些話，我只跟你說。」"],
+        5: ["{n}握著你的手，好一會兒才放開：「你的事，我都記在心上。」"],
+    },
+}
+
+
+def unlock_lines(w, nid: str, lv: int) -> list[str] | None:
+    for k in limits.kinds(w, nid):
+        pool = UNLOCK_LINES_BY_KIND.get(k, {}).get(lv)
+        if pool:
+            return pool
+    return UNLOCK_LINES.get(lv)
 
 
 # 光聊天聊不成知交：這兩階還要有幾天真的一起經歷過事（幫過忙、出過手、看過病、到家裡吃過飯……；
@@ -124,6 +146,8 @@ def can(w, nid: str, ability: str) -> bool:
     n = w.npcs.get(nid)
     if not n or n["status"] not in ("normal", "jailed"):
         return False
+    if limits.barred(w, nid, ability):      # 臥床的人、孩子：交情再深也做不來（limits.py）
+        return False
     return effective(w, nid) >= ABILITY_LEVEL[ability]
 
 
@@ -147,7 +171,7 @@ def will_extend_credit(w, nid: str, amount: int) -> bool:
 
 
 # ---------------------------------------------------------------- 融入
-STAGES = [("outsider", "外地人"), ("lodger", "住客"), ("familiar", "熟面孔"), ("local", "鎮上人")]
+STAGES = [("outsider", "外地人"), ("lodger", "落腳的外地人"), ("familiar", "熟面孔"), ("local", "鎮上人")]
 STAGE_BONUS = [0, 0, 1, 2]
 HELP_TYPES = {"rescue", "persuade", "debt_paid_by", "help_money", "medicine", "loan"}
 # 各階的門檻：(至少住了幾天, 至少幾個熟人, 至少幾個朋友, 分數至少多少)
@@ -156,11 +180,12 @@ LOCAL_HELPS = 1   # 成為「鎮上人」之前，至少要真的幫過一個人
 SHORT_BG = {"scholar": "書生", "escort": "鏢師", "peddler": "貨郎", "herbalist": "郎中", "heir": "少爺", "drifter": "流浪漢"}
 CALLED = ["那個外地人", "那個新來的", "那個{bg}", "鎮上那個{bg}"]
 STAGE_NEWS = {
-    1: ["住了幾天，市集的攤販已經不再把你當成過路的客人了。"],
+    1: ["才來了{days}天，市集的攤販已經認得你這張臉，不再把你當成過路的生面孔了。"],     # 不管住哪裡：沒住客棧也成立
     2: ["走在街上，開始有人隔著老遠跟你點頭，叫得出你是那個{bg}。"],
     3: ["不知從哪天起，街坊說起你，用的是「咱們鎮上的」。"],
     -1: ["這幾天，街坊看你的眼神多了幾分提防。"],
 }
+CN_NUM = {1: "一", 2: "兩", 3: "三", 4: "四", 5: "五", 6: "六", 7: "七", 8: "八", 9: "九", 10: "十"}
 GREET = {
     2: ["「又見面了。」", "「是你啊，今天又出來轉轉？」", "「喲，{bg}來啦。」"],
     3: ["「自家人，客氣什麼。」", "「喲，咱們鎮上的{bg}來了。」", "「來來，坐。」"],
@@ -220,7 +245,9 @@ def update_standing(w, announce: bool = True):
     del st["history"][:-10]
     if announce:
         pool = STAGE_NEWS[new] if new > old else STAGE_NEWS[-1]
-        sim.beat(w, "standing", speech.pick(w, "_standing", pool).format(bg=SHORT_BG.get(p["background"], "外地人")))
+        days = max(1, w.display_day(w.day) - 1)        # 抵達那天算第一天：第三天清晨是「來了兩天」
+        sim.beat(w, "standing", speech.pick(w, "_standing", pool).format(bg=SHORT_BG.get(p["background"], "外地人"),
+                                                                         days=CN_NUM.get(days, str(days))))
 
 
 def player_called(w) -> str:

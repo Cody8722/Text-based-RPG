@@ -282,7 +282,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
     n = namer(w, speaker, listener)
     pool = SPOKEN.get(f["type"])
-    if not pool:
+    if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
@@ -292,7 +292,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
         "cause": ("，" + d["cause_text"]) if d.get("cause_text") else "",
-        "property": d.get("property", "產業"),
+        "property": T._self_ref(w, d.get("property", "產業"), speaker),     # 「蘇娘子的繡攤」由蘇娘子講：「我的繡攤」
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
         "text": d.get("text", "有難處"),
@@ -322,6 +322,58 @@ def _names(n, refs: list[str]) -> str:
     return "、".join(seen)
 
 
+def crime_of(w, f: dict) -> str | None:
+    """這條事實說的是哪一筆失竊（以原始的那筆偷竊為準）。"""
+    if f["type"] == "theft":
+        return w.root_fact(f["id"])["id"]
+    c = f["data"].get("crime")
+    return w.root_fact(c)["id"] if c in w.facts else c
+
+
+def claim_key(w, f: dict) -> str | None:
+    """拿來比對「同一筆失竊」的鍵：有原始偷竊就用它；憑空冒出來的指認（沒有對應的偷竊）只能看是誰丟的錢。"""
+    c = crime_of(w, f)
+    if c:
+        return c
+    v = f["roles"].get("victim")
+    return f"loss:{v}" if v else None
+
+
+def convo_claims(w, speaker: str) -> dict:
+    """這段對話裡，speaker 已經說過哪筆失竊是誰拿的（措辭的記性，放 World.text；換人說話、開始新的一段對話就重來）。
+    同一段對話聊過半夜還是同一段：不看日子換了沒有（dialogue.start_talk 會清掉）。"""
+    c = w.text.get("claims")
+    if not c or c.get("nid") != speaker:
+        c = w.text["claims"] = {"nid": speaker, "by_crime": {}}
+    return c["by_crime"]
+
+
+def note_claim(w, speaker: str, crime: str | None, thief: str | None):
+    if crime and thief:
+        convo_claims(w, speaker).setdefault(crime, thief)
+
+
+def believed_thief(w, speaker: str, crime: str | None) -> str | None:
+    """speaker 認定這筆失竊是誰拿的：自己知道的偷竊（照自己的版本）或破案，否則這段對話裡自己剛說過的。"""
+    if not crime:
+        return None
+    if crime.startswith("loss:"):
+        return convo_claims(w, speaker).get(crime)
+    n = w.npcs[speaker]
+    for fid, k in n["knows"].items():
+        f = w.facts.get(fid)
+        if not f:
+            continue
+        if f["type"] == "case_solved" and crime_of(w, f) == crime:
+            return f["roles"].get("thief")
+        if f["type"] == "theft" and crime_of(w, f) == crime:
+            v = k.get("view")
+            who = v.get("actor") if v is not None else f["roles"].get("thief")
+            if who:
+                return who
+    return convo_claims(w, speaker).get(crime)
+
+
 def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     n = namer(w, speaker, listener)
     s = n(subject)
@@ -349,6 +401,19 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         elif len(caught) == 1:
             tpl += "，有一回還被當場逮住"
         parts.append(tpl)
+    # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
+    doubted = []
+    if speaker in w.npcs:
+        for f in steals + solved:
+            note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))
+        for a in accs:
+            mine = believed_thief(w, speaker, claim_key(w, a))
+            # 自己就是下手的人：別人冤枉誰都好，照樣跟著傳（不會說溜嘴）
+            if mine and mine not in (a["roles"].get("accused"), speaker):
+                doubted.append((a, mine))
+        accs = [a for a in accs if a not in [d[0] for d in doubted]]
+        for a in accs:
+            note_claim(w, speaker, claim_key(w, a), a["roles"].get("accused"))
     if accs:
         if len(accs) == 1:
             a = accs[0]
@@ -361,6 +426,16 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         else:
             victims = _names(n, [a["roles"].get("victim") for a in accs])
             parts.append(f"好幾個人都說，{victims}丟的錢跟{s}脫不了關係")
+    if len(doubted) == 1:
+        a, mine = doubted[0]
+        acc, vic = a["roles"].get("accuser"), a["roles"].get("victim")
+        who = "有人" if acc in (None, speaker) else n(acc)
+        whose = "自己" if acc == vic and acc not in (None, speaker) else n(vic)
+        parts.append(pick(w, owner, [f"{who}說{whose}丟的錢是{s}拿的——可照我知道的，那是{n(mine)}幹的",
+                                     f"也有人把{n(vic)}丟的錢算到{s}頭上，我看是{n(mine)}"]))
+    elif doubted:
+        victims = _names(n, [a["roles"].get("victim") for a, _ in doubted])
+        parts.append(f"也有人把{victims}丟的錢算到{s}頭上——可照我知道的，不是這麼回事")
     if arrests:
         a = arrests[-1]
         out_after = [o for o in outs if o["day"] >= a["day"]]
@@ -572,8 +647,20 @@ DEED_TAIL = {
     "bad": ["這種事在青石鎮傳得快。", "我勸你收斂點。", "別在我這兒動歪腦筋。", "哼。"],
     "bad_soft": ["日子再難，也別走那條路。", "我就當沒聽過，你好自為之。"],
     "good": ["這年頭，肯伸手的人不多了。", "看不出來，你還挺講義氣。", "這份情，鎮上的人會記得的。"],
-    "sorry": ["你自己小心點。", "那些人惹不起，能躲就躲。", "沒傷著哪吧？"],
+    # 玩家吃了虧（被打、被偷、被逼債、被同行記恨）才說「小心」；依吃的是哪種虧挑句子
+    "sorry": ["你自己小心點。"],
+    "sorry_hurt": ["沒傷著哪吧？", "你自己小心點。"],
+    "sorry_money": ["錢袋可得看緊點。", "你自己小心點。"],
+    "sorry_debt": ["那些人惹不起，能躲就躲。", "你自己小心點。"],
+    "sorry_trade": ["同行是冤家，你自己掂量著點。", "做生意，難免得罪人。"],
 }
+SORRY_KIND = {"fight": "sorry_hurt", "debt_beating": "sorry_hurt", "dog_bite": "sorry_hurt",
+              "theft": "sorry_money", "caught_stealing": "sorry_money", "theft_report": "sorry_money",
+              "debt_threat": "sorry_debt", "debt_warning": "sorry_debt", "property_seized": "sorry_debt",
+              "trade_rivalry": "sorry_trade"}
+# 玩家只是「經手」、沒有吃虧也沒有做好事做壞事的事：見面不拿來說（請吃飯是主人家自己的事，察看只是看了一眼）
+QUIET_TYPES = {"invited"}
+HARM_EFFECTS = {"pain", "collapse", "power_loss", "thing_cracked", "thing_shattered", "bleed"}
 VICTIM_OF_PLAYER = ["「你還敢站到我面前？」", "「手放在我看得見的地方。」", "「上回的帳，我可沒忘。」", "「離我的錢遠一點。」"]
 GUARD_AFTER = ["「出來了？這回的教訓，記住了。」", "「再讓我逮到一次，就不是關幾天的事了。」", "「我盯著你呢。」"]
 JAILER_AFTER = ["「喲，出來啦。裡頭的飯不好吃吧？」", "「別再進來了，我可懶得給你送飯。」"]
@@ -601,6 +688,37 @@ def own_harm(n: dict, f: dict) -> bool:
 HARM_TYPES = ("theft", "caught_stealing", "fight", "debt_beating")
 
 
+def act_kind(n: dict, f: dict) -> str | None:
+    """玩家的自由行動，在 n 的版本裡是哪一種：傷了人（bad）、幫了人（good），其餘（看一眼、沒什麼結果）不值得提。"""
+    v = (n["knows"].get(f["id"]) or {}).get("view") or {}
+    eff = set(v.get("effects") or f["data"].get("effects") or ())
+    if eff & HARM_EFFECTS:
+        return "bad"
+    if "relief" in eff:
+        return "good"
+    return None
+
+
+def deed_kind(n: dict, f: dict) -> str | None:
+    """n 會怎麼看這件跟玩家有關的事：bad（玩家下的手）、good（玩家幫了人）、sorry（玩家吃了虧）；None＝不值得跟玩家提。"""
+    t, r = f["type"], f["roles"]
+    if t in QUIET_TYPES:
+        return None
+    if t == "act":
+        return act_kind(n, f) if r.get("actor") == "player" else None
+    v = (n["knows"].get(f["id"]) or {}).get("view")
+    actor = v.get("actor") if v is not None else None
+    culprit = actor or r.get("thief") or r.get("attacker") or r.get("culprit") or r.get("accused")
+    if culprit == "player" or r.get("suspect") == "player" or r.get("prisoner") == "player" or \
+            (t == "release" and r.get("who") == "player"):
+        return "bad"
+    if t in GOOD_TYPES:
+        return "good"
+    if t in SORRY_KIND and "player" in (r.get("victim"), r.get("debtor"), r.get("who")):
+        return "sorry"
+    return None
+
+
 def deed_remark(w, nid) -> str | None:
     """nid 聽說過玩家做的事時，見面會提起。每個故事只提一次（故事有新進展才會再提），
     不是每個人都會提——當事人、在場的人、捕快一定會，其他人看性子。回傳整句台詞或 None。"""
@@ -611,7 +729,7 @@ def deed_remark(w, nid) -> str | None:
     for key, facts in stories_of(w, nid).items():
         # 玩家自己告訴他的事，他不會再拿來對玩家說一遍
         mine = [f for f in facts if involves_player(n, f) and f["type"] not in MINOR_TYPES
-                and n["knows"].get(f["id"], {}).get("src") != "player"]
+                and n["knows"].get(f["id"], {}).get("src") != "player" and deed_kind(n, f)]
         # 自己對玩家下的手（偷你的錢、打你）不會順口跟你提；要說出口是另一回事（confess.py，世界層擲骰）
         if any(own_harm(n, f) for f in mine):
             continue
@@ -631,6 +749,7 @@ def deed_remark(w, nid) -> str | None:
         return None
     name = w.name(nid)
     culprit = w.culprit_of(latest)
+    kind = deed_kind(n, latest)
     if key == "crime:player":
         arrested = any(f["type"] == "arrest" for f in mine)
         if any(f["roles"].get("victim") == nid for f in mine):
@@ -639,23 +758,30 @@ def deed_remark(w, nid) -> str | None:
             return f"{name}斜眼看你：{pick(w, nid, GUARD_AFTER)}"
         if arrested and nid == "xiaoli":
             return f"{name}咧嘴一笑：{pick(w, nid, JAILER_AFTER)}"
+    if latest["type"] == "act" and latest["roles"].get("target") == nid:
+        # 玩家的手是落在自己身上的：幫了就道謝，傷了就翻臉
+        return f"{name}：{pick(w, nid, THANKED)}" if kind == "good" else \
+            f"{name}一見是你，臉就沉了下來：{pick(w, nid, VICTIM_OF_PLAYER)}"
     if latest["type"] in GOOD_TYPES and culprit != "player" and nid in latest["roles"].values() and \
             latest["roles"].get("attacker") != nid:
         return f"{name}：{pick(w, nid, THANKED)}"
     if key == "crime:player" and any(f["type"] in ("caught_stealing", "theft") and f["roles"].get("thief") == nid
                                      for f in w.facts_known(nid)):
         return f"{name}瞇著眼睛打量你：{pick(w, nid, KINDRED)}"
-    if culprit == "player" or key == "crime:player":
+    if kind == "sorry" and nid in latest["roles"].values():
+        return None     # 自己就是讓玩家吃虧的另一方（討債的、記恨的同行）：不會反過來叫玩家小心
+    if kind == "bad" or key == "crime:player":
         mood = "bad" if w.opinion(nid, "player") < 30 and n["traits"]["kind"] < 7 else "bad_soft"
         look = "bad"
-    elif latest["type"] in GOOD_TYPES:
+    elif kind == "good":
         mood = look = "good"
     else:
-        mood = look = "sorry"
+        look = "sorry"
+        mood = SORRY_KIND.get(latest["type"], "sorry")
     src = n["knows"].get(latest["id"], {}).get("src", "town")
     heard_pool = DEED_HEARD["npc"] if src in w.npcs else DEED_HEARD.get(src, DEED_HEARD["town"])
     heard = pick(w, nid, heard_pool).format(x=w.name(src) if src in w.npcs else "")
     body = story_text(w, mine, speaker=nid, owner=nid)
     tail = pick(w, nid, DEED_TAIL[mood], optional=True) or ""
-    return f"{name}{pick(w, nid, DEED_LOOK[look])}：「{heard}{body}？{tail}」" if mood != "sorry" else \
+    return f"{name}{pick(w, nid, DEED_LOOK[look])}：「{heard}{body}？{tail}」" if look != "sorry" else \
         f"{name}{pick(w, nid, DEED_LOOK[look])}：「{heard}{body}。{tail}」"

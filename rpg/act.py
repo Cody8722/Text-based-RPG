@@ -24,17 +24,32 @@ PHYSICAL = {"vibration", "blunt", "cut", "heat", "cold", "qi"}
 def do(w, text: str, llm=None):
     p = w.player
     sim.beat(w, "player_say", f"你打算：{clean(text)}")
+    t = intent_mod.normalize((text or "").strip()[:200])
+    # 先看玩家是不是想去別處、或想做一件選單上本來就有的事（幹活、吃飯、睡覺……）：對上了就照那個做，不硬套成察看／動手
+    if (dest := wants_to_go(w, t)) is not None:
+        w.flags["_do_opts"] = []
+        return go_toward(w, dest)
+    if (cat := everyday_kind(t)) is not None:
+        return offer_everyday(w, cat)
+    if chore := tidy_up(t):
+        w.flags["_do_opts"] = []
+        return chore(w)
     it, opts = intent_mod.parse(w, text, llm)
     if not it and (gone := intent_mod.absent_mention(w, text, intent_mod.candidates(w))):
         w.flags["_do_opts"] = []
         sim.beat(w, "system", f"你要找的「{gone}」不在眼前。")
+        return
+    if not it and (who := absent_person(w, t)):
+        w.flags["_do_opts"] = []
+        sim.beat(w, "system", f"{who}不在這裡。")
         return
     if not it:
         w.flags["_do_opts"] = opts
         if opts:
             sim.beat(w, "system", "你想做的是哪一個？")
         else:
-            sim.beat(w, "system", "你想了想，一時不知道該從何下手。")
+            sim.beat(w, "system", "你想了想，一時不知道該從何下手。"
+                     "（可以說說想去哪裡、想找誰、想看看什麼，或直接從選項裡挑。）")
         return
     w.flags["_do_opts"] = []
     resolve(w, it)
@@ -52,8 +67,8 @@ def live_options(w) -> list[tuple[int, dict]]:
     cands = intent_mod.candidates(w)
     here = {c["id"] for c in cands["targets"]}
     usable = {c["id"] for c in cands["means"]}
-    return [(i, o) for i, o in enumerate(opts)
-            if (not o.get("target") or o["target"] in here) and (not o.get("means") or o["means"] in usable)]
+    return [(i, o) for i, o in enumerate(opts) if not o.get("action")
+            and (not o.get("target") or o["target"] in here) and (not o.get("means") or o["means"] in usable)]
 
 
 def choose_option(w, idx: int):
@@ -75,6 +90,8 @@ def _target(w, ref: str | None):
         return None, None
     if ref == "self":
         return "self", "player"
+    if ref == "here":
+        return "around", "here"
     kind, _, rid = ref.partition(":")
     if kind == "p" and rid in w.npcs:
         return "person", rid
@@ -91,6 +108,13 @@ def resolve(w, it: dict):
         return note(w, it, ref if kind == "thing" else None)
     if verb in ("talk", "give", "take", "move", "wait"):
         return route_existing(w, it, kind, ref)
+    if kind == "self" and verb not in intent_mod.SELF_VERBS:
+        sim.beat(w, "action", "你比劃了一下，終究沒有對自己下手。")
+        return
+    if kind == "around":
+        if verb in ("examine", "tap"):
+            return sense_around(w, it)
+        kind = None
     if kind is None:
         sim.beat(w, "action", "你看了看四周，找不到你說的對象。")
         return
@@ -128,9 +152,9 @@ def route_existing(w, it, kind, ref):
             return dialogue.start_talk(w, ref)
         return dialogue.do_talk(w, "chat")
     if verb == "move":
-        for nb in LOCATIONS[p["location"]]["neighbors"]:
-            if LOCATIONS[nb]["name"] in it["text"] or LOCATIONS[nb]["name"][:2] in it["text"]:
-                return player_mod.do_move(w, nb)
+        dest = place_in(intent_mod.normalize(it["text"]))
+        if dest:
+            return go_toward(w, dest)
         sim.beat(w, "action", "你想了想，不知道該往哪裡去。")
         return
     if verb == "wait":
@@ -194,6 +218,188 @@ def examine(w, it, kind, ref):
                 lines.append(observe_line(w, t["id"], noticed))
         sim.beat(w, "action", "".join(lines) or "你仔細感覺了一下自己的身體，沒覺得哪裡不對。")
     sim.advance(w, 1)
+
+
+def sense_around(w, it):
+    """不指定對象，凝神感應身邊：只用不必碰到對方的感官（看、氣感、靈視……），所以誰也不會察覺你在做什麼。"""
+    p = w.player
+    lines = []
+    for who in ["player"] + [n for n in w.present_npcs(p["location"])]:
+        found = []
+        for t in mind.things_of(w, who, held=False):
+            noticed = mind.noticeable(w, p, t, contact=who == "player")
+            if noticed:
+                found.append(observe_line(w, t["id"], noticed))
+        if found:
+            whose = "你自己身上" if who == "player" else \
+                f"{w.name(who) if who in p['met'] else '那個' + w.npcs[who]['role']}身上"
+            lines.append(f"{whose}——" + "".join(found))
+    if lines:
+        sim.beat(w, "action", "你靜下心來，留意身邊的動靜。" + "".join(lines))
+    elif mind.sense(p, "qi") or mind.sense(p, "spirit"):
+        sim.beat(w, "action", "你凝神感應了好一會兒，四周的氣息平平常常，沒有什麼異樣。")
+    else:
+        sim.beat(w, "action", "你閉上眼睛靜了一會兒，只聽見周圍的人聲和風聲，什麼也沒察覺到。")
+    sim.advance(w, 1)
+
+
+# ---------------------------------------------------------------- 去哪裡
+# 玩家對各個地方的說法（地名、短稱、一般人會這麼叫的別稱）。只做精確的詞比對。
+PLACE_WORDS = {
+    "street": ["長街", "大街", "街上"], "tavern": ["老王酒館", "酒館", "酒鋪", "酒肆"], "market": ["市集", "集市", "市場"],
+    "inn": ["孫記客棧", "客棧", "旅店"], "gate": ["鎮口", "城門", "鎮門"], "dojo": ["鐵家武館", "武館"],
+    "pharmacy": ["濟世堂", "藥鋪", "醫館", "藥房"], "yamen": ["巡檢所", "衙門", "官府"], "alley": ["窄巷", "巷子", "小巷"],
+    "temple": ["土地廟", "廟"], "den": ["後巷賭坊", "賭坊", "賭場"],
+    "dock": ["河埠頭", "埠頭", "碼頭", "河邊", "河岸", "河畔", "渡口", "岸邊"], "mansion": ["馮家大宅", "大宅", "馮家", "馮府"],
+}
+GO_WORDS = ["走到", "前往", "回到", "跑到", "趕到", "去", "往", "到"]
+NOT_GO_BEFORE_DAO = "看找聽遇想收拿得受做碰"   # 「看到」「找到」不是要去哪裡
+
+
+def place_in(t: str) -> str | None:
+    """句子裡提到的地方（取最長的那個說法）。"""
+    hits = [(len(x), loc) for loc, ws in PLACE_WORDS.items() for x in ws if x in t]
+    return max(hits)[1] if hits else None
+
+
+def wants_to_go(w, t: str) -> str | None:
+    """「去河邊洗把臉」「到客棧」：地名前面緊跟著去哪裡的字眼（中間最多隔兩個字，像「回到那家客棧」）。"""
+    dest = place_in(t)
+    if not dest:
+        return None
+    for x in PLACE_WORDS[dest]:
+        i = t.find(x)
+        if i < 0:
+            continue
+        before = t[max(0, i - 4):i]
+        for g in GO_WORDS:
+            j = before.rfind(g)
+            if j < 0 or len(before) - (j + len(g)) > 2:
+                continue
+            k = i - len(before) + j      # 這個字眼在原句裡的位置
+            if g == "到" and k > 0 and t[k - 1] in NOT_GO_BEFORE_DAO:
+                continue
+            return dest
+    return None
+
+
+def route(src: str, dest: str) -> list[str]:
+    """從 src 走到 dest 的路（不含 src）。地圖很小，直接廣度優先。"""
+    prev, todo = {src: None}, [src]
+    while todo:
+        cur = todo.pop(0)
+        if cur == dest:
+            break
+        for nb in LOCATIONS[cur]["neighbors"]:
+            if nb not in prev:
+                prev[nb] = cur
+                todo.append(nb)
+    if dest not in prev:
+        return []
+    path, cur = [], dest
+    while cur != src:
+        path.append(cur)
+        cur = prev[cur]
+    return path[::-1]
+
+
+def go_toward(w, dest: str):
+    """往一個地方去：一次走一段（跟點地名一樣花一次移動的時間）；不相鄰就先到路上的下一個地方。"""
+    from . import player as player_mod
+
+    here = w.player["location"]
+    if dest == here:
+        sim.beat(w, "system", f"你就在{LOCATIONS[here]['name']}。")
+        return
+    path = route(here, dest)
+    if not path:
+        sim.beat(w, "action", "你想了想，不知道該往哪裡去。")
+        return
+    if len(path) > 1:
+        sim.beat(w, "system", f"{LOCATIONS[dest]['name']}還要再過去一段，你先往{LOCATIONS[path[0]]['name']}走。")
+    player_mod.do_move(w, path[0])
+
+
+# ---------------------------------------------------------------- 選單上本來就有的事
+# 玩家用自己的話說要幹活、吃飯、睡覺……：找出眼下選單裡對得上的那幾個動作給玩家挑。
+# 能不能做、做了會怎樣，全照那個動作原本的規則；這裡只負責「聽懂」。
+EVERYDAY = [
+    ("work", ["搬", "扛", "幹活", "做工", "做活", "找活", "找事做", "幫工", "出力", "賺錢", "掙錢", "幫忙", "擺攤", "賣藝",
+              "看車"],
+     ("work_dock", "stall:", "convoy", "gruel", "tired", "stall_closed"),
+     "這裡一時沒有要人出力的活。"),
+    ("eat", ["吃飯", "吃點", "吃東西", "吃碗", "吃個", "填肚子", "填飽", "吃一頓", "討口飯", "領粥", "喝粥"],
+     ("eat", "eat_credit:", "alms_gruel"), "這裡一時找不到吃的。"),
+    ("drink", ["喝酒", "喝一壺", "喝兩杯", "喝一杯", "買酒", "來壺酒"], ("drink",), "這裡沒有酒賣。"),
+    ("sleep", ["睡覺", "睡一覺", "睡一晚", "過夜", "歇一晚", "住店", "住一晚", "要間房", "開間房", "找地方睡", "睡"],
+     ("rest_inn", "sleep_temple", "sleep_rough", "no_room"), "天還亮著，還不是睡覺的時候。"),
+    ("gamble", ["賭", "下注", "押注", "押一把"], ("gamble:",), "這裡沒有賭局。"),
+    ("notices", ["告示"], ("notices",), "這裡沒有告示可看。"),
+    ("look", ["四處看看", "到處看看", "看看四周", "環顧", "四下看看", "四周看看", "看看周圍", "四處逛逛", "到處走走"],
+     ("look",), ""),
+]
+EVERYDAY_ORDER = [k for k, *_ in EVERYDAY]
+
+
+def everyday_kind(t: str) -> str | None:
+    if intent_mod.verb_hits(t) - {"examine", "move", "wait"}:
+        return None    # 句子裡有明確的「對人做什麼」（醫治、動手、給東西……）：交給意圖解析
+    for kind, words, _, _ in EVERYDAY:
+        if any(x in t for x in words):
+            return kind
+    return None
+
+
+def offer_everyday(w, kind: str):
+    from . import player as player_mod
+
+    _, _, prefixes, none_here = next(e for e in EVERYDAY if e[0] == kind)
+    acts = [a for a in player_mod.available_actions(w, promote=False)
+            if any(a["id"] == x or (x.endswith(":") and a["id"].startswith(x)) for x in prefixes)]
+    real = [a for a in acts if a.get("hint") != "info"]
+    if real:
+        w.flags["_do_opts"] = [{"action": a["id"], "label": a["label"]} for a in real[:4]]
+        sim.beat(w, "system", "你想做的是哪一個？")
+        return
+    w.flags["_do_opts"] = []
+    if kind == "sleep" and w.period in player_mod.NIGHT_PERIODS:
+        none_here = "這裡找不到睡的地方。"
+    sim.beat(w, "system", acts[0]["label"] + "。" if acts else none_here or "這裡沒有什麼可做的。")
+
+
+# ---------------------------------------------------------------- 打理自己（只花一點時間，不改變任何人）
+TIDY_WORDS = ["洗臉", "洗把臉", "洗手", "洗把手", "洗個手", "梳頭", "整理衣", "理一理衣", "拍拍身上", "擦把汗", "擦擦汗"]
+WATER_PLACES = {"dock": "你蹲在埠頭的石階上，掬起河水洗了一把，涼意一下子讓人清醒了些。",
+                "inn": "你跟店裡討了一盆水，草草洗了一把。", "tavern": "你跟店裡討了一瓢水，草草洗了一把。",
+                "temple": "你在廟後的水缸舀了點水，洗了一把。"}
+
+
+def tidy_up(t: str):
+    if not any(x in t for x in TIDY_WORDS):
+        return None
+
+    def run(w):
+        loc = w.player["location"]
+        if any(x in t for x in ("洗", "擦")):
+            sim.beat(w, "action", WATER_PLACES.get(loc, "這附近找不到水，你只拍了拍身上的灰，理了理衣裳。"))
+        else:
+            sim.beat(w, "action", "你理了理頭髮和衣裳，看起來精神了些。")
+        sim.advance(w, 1)
+    return run
+
+
+def absent_person(w, t: str) -> str | None:
+    """玩家叫得出名字、卻不在眼前的人（「跟老何打聽」而老何不在）。只看玩家認得的人，不洩漏誰在哪裡。"""
+    from .content import text as T
+
+    here = set(w.present_npcs(w.player["location"]))
+    known = set(w.player["met"]) | T.heard_names(w)
+    for nid in sorted(known - here):
+        n = w.npcs.get(nid)
+        for x in [*n.get("aliases", []), n.get("call"), n.get("name")] if n else []:
+            if x and len(x) >= 2 and x in t:
+                return x
+    return None
 
 
 def outward(w, nid: str) -> str:

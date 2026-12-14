@@ -136,7 +136,8 @@ class TalkFeelsLikePeopleTests(unittest.TestCase):
 
     def test_strangers_heard_of_long_ago_are_not_listed(self):
         w = opening()
-        stranger = next(i for i in w.npcs if i not in w.player["met"])
+        already = set(dialogue.people_of_interest(w, "nobody"))     # 開局就聽過新鮮事的人不算
+        stranger = next(i for i in w.npcs if i not in w.player["met"] and i not in already)
         fid = w.add_fact("gossip", {"subject": stranger}, place="street", importance=1)
         w.player["knows"][fid] = {"day": w.day - dialogue.ASK_RECENT_DAYS - 2, "src": "town"}
         self.assertNotIn(stranger, dialogue.people_of_interest(w, "nobody"))

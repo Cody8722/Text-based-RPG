@@ -8,7 +8,7 @@ LLM 完全不參與這一層。
 
 from __future__ import annotations
 
-from . import care, mind, sim, stance, views
+from . import care, limits, mind, sim, stance, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
 
@@ -20,7 +20,8 @@ def maybe_act(w, nid):
     chance = ACT_CHANCE + n["stress"] / 400 + care.act_boost(w, n)    # 家人病危時更常出門張羅（care.py）
     if w.rng.random() >= chance:
         return
-    choice = w.pick_weighted([(b, fn_w(w, n) * care.distract_scale(w, n, b)) for b, (fn_w, _) in BEHAVIORS.items()])
+    choice = w.pick_weighted([(b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, nid, b))
+                              for b, (fn_w, _) in BEHAVIORS.items()])
     if choice:
         BEHAVIORS[choice][1](w, n)
 
@@ -314,7 +315,8 @@ def lend_chance(w, lender: str, borrower: str) -> float:
 def find_lender(w, n, amount):
     best = []
     for lid, l in w.npcs.items():
-        if lid == n["id"] or l["status"] != "normal" or lid == "qian" or l.get("bedridden") or lid in n.get("family", []):
+        if lid == n["id"] or l["status"] != "normal" or lid == "qian" or l.get("bedridden") or lid in n.get("family", []) \
+                or limits.is_child(w, lid):
             continue
         # 借錢的人只看得到對方的交情與家底，看不到對方心裡改了什麼——開口了才知道肯不肯
         if w.opinion(n["id"], lid) >= 25 and w.opinion(lid, n["id"]) >= 35 and \
@@ -343,6 +345,8 @@ def r_borrow(w, n):
         owns = any(p["owner"] == n["id"] for p in w.properties.values())
         # 錢三爺只借給還得起的人：有收入或有產業可以抵
         cap = (n["income"] + n.get("wage", 0)) * 10 + (200 if owns else 0)
+        if limits.is_child(w, n["id"]):
+            cap = 0                     # 錢三爺不跟孩子打交道
         if not w.free("qian") or w.opinion("qian", n["id"]) < -40 or w.money("qian") < amount or amount > cap:
             w.stress(n["id"], 8)
             return
@@ -620,6 +624,7 @@ def strength(w, ref):
     n = w.npcs[ref]
     base = tr(n, "courage") * 0.6 + tr(n, "temper") * 0.3 + n["health"] / 25
     # 體內練出來的東西（內丹之類）是真實的力量來源：受損了，人就變弱
+    base += limits.CHILD_STRENGTH if limits.is_child(w, ref) else 0
     return base + {"tie": 4, "aniu": 5, "shitou": 4, "liu6": 2, "zhao": 4}.get(ref, 0) + mind.power_of(w, ref) * 0.5
 
 
@@ -647,17 +652,21 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
     # 打架通常不出人命；只有血仇（至親死在對方手上）才可能下死手
     blood = loser != "player" and winner != "player" and w.npcs[winner]["blame"].get(loser, 0) >= 120
     dmg = w.rng.randint(10, 25)
-    if blood and w.roll(25):
+    hurts = limits.overpowers(w, winner, loser)       # 孩子佔了上風也只是掙脫跑掉，打不傷大人
+    if not hurts:
+        pass
+    elif blood and w.roll(25):
         w.hurt(loser, dmg + 40)
     else:
         e = w.ent(loser)
         e["health"] = max(5, e["health"] - dmg)
-    if loser != "player":
+    if loser != "player" and hurts:
         w.npcs[loser]["condition"] = "injured"
     w.hurt(winner, w.rng.randint(0, 10))
     roles = {"attacker": a, "victim": b}
     cause = w.npcs[a].get("blame_src", {}).get(b) if a != "player" else None
-    fid = w.add_fact("fight", roles, place=loc, data={"reason": reason, "winner": winner}, importance=3,
+    fid = w.add_fact("fight", roles, place=loc, data={"reason": reason, "winner": winner, **({} if hurts else {"escaped": True})},
+                     importance=3,
                      causes=[cause] if cause else [],
                      known_by=[x for x in (a, b) if x != "player"],
                      witnesses=list(sim.witnesses_at(w, loc, exclude=(a, b))) + list(extra_witness))
@@ -671,7 +680,7 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
         w.npcs[a]["blame"].pop(b, None)
         w.adjust_opinion(a, b, 12)   # 出了這口氣，火就消了一些
     w.bump("fights")
-    if loser != "player":
+    if loser != "player" and hurts:
         sim.check_death(w, loser, fid, "跟人打架受了重傷", attacker=winner)
     sim.emit(w, fid, loc)
     return fid, winner

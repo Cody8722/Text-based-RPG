@@ -72,6 +72,9 @@ LATE_CLOSE = ["{n}掩著嘴打了個呵欠：「天晚了，明兒再說吧。�
 
 WEARY = ["{n}擺擺手，不想再說了。", "{n}打了個哈欠：「改天再聊吧。」說完就忙自己的去了。",
          "{n}看了看天色：「好了，我還有事。」", "{n}的眼神已經飄到別處去了，顯然不想再聊。"]
+# 臥床的人沒有「還有事」「忙自己的去」：是累了、喘不過氣
+WEARY_BED = ["{n}閉上眼，輕輕擺了擺手：「我累了，你先回吧。」", "{n}喘了口氣，聲音低了下去：「改天再聊吧。」",
+             "{n}靠回枕頭上，半天沒再開口。"]
 
 
 def tier(w, nid):
@@ -80,7 +83,8 @@ def tier(w, nid):
 
 
 def say(w, nid, text):
-    sim.beat(w, "speech", text, None)
+    # 同一個人接著說的兩段話（招呼＋正事、報價＋囑咐）併成一段引號，不寫成「……」「……」黏在一起
+    sim.beat(w, "speech", text.replace("」「", ""), None)
     w.feed[-1]["speaker"] = nid
 
 
@@ -261,6 +265,7 @@ def start_talk(w, nid):
     p = w.player
     p["talking_to"] = nid
     p["convo"] = {"nid": nid, "asked": {}, "turns": 0}
+    w.text.pop("claims", None)     # 新的一段對話：誰拿了哪筆錢的說法重新記
     n = w.npcs[nid]
     first = nid not in p["met"]
     if first:
@@ -273,7 +278,7 @@ def start_talk(w, nid):
     from .player import closed_up
     if closed_up(w, nid):
         p["convo"]["late"] = True
-        say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, LATE_GREET)}")
+        say(w, nid, f"{w.name(nid)}：「{speech.pick(w, nid, LATE_GREET)}」")
     elif not first and greeted.get(nid) == w.day:
         say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, AGAIN[t])}")
     else:
@@ -311,7 +316,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
-    sim.beat(w, "action", speech.pick(w, nid, WEARY).format(n=w.name(nid)))
+    sim.beat(w, "action", speech.pick(w, nid, WEARY_BED if w.npcs[nid].get("bedridden") else WEARY).format(n=w.name(nid)))
     rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
@@ -592,14 +597,19 @@ def h_ask_about(w, nid, ref):
         return
     op = w.opinion(nid, ref)
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
-    feel = speech.pick(w, nid, FEEL[band])
-    # 旁白裡怎麼稱呼被問的人：跟選項一樣照玩家知道的叫（沒聽過名字的人說「見過的那個某某」）
-    sim.beat(w, "action", feel.format(t=T.known_label(w, ref), s=w.name(nid)) + "。")
     shared = 0
+    cold_to_you = w.opinion(nid, "player") < -30
+    feel_line = speech.pick(w, nid, FEEL[band]).format(t=T.known_label(w, ref), s=w.name(nid)) + "。"
+    # 對方先衝著你來（嫌你問東問西、根本不想理你）：就不再寫他聽到那個名字時神情怎麼變——兩種臉色擺在一起讀起來是矛盾的
+    n0 = len(w.feed)
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
+    if band == "plain" or not (len(w.feed) > n0 or cold_to_you):
+        # 旁白裡怎麼稱呼被問的人：跟選項一樣照玩家知道的叫（沒聽過名字的人說「見過的那個某某」）
+        sim.beat(w, "action", feel_line)
+        w.feed.insert(n0, w.feed.pop())     # 神情寫在對方開口之前
     if mood == "stonewall":
         return
-    if w.opinion(nid, "player") < -30:
+    if cold_to_you:
         rebuff(w, nid)
         return
     bonus = 10 if w.player["background"] == "scholar" else 0
@@ -608,8 +618,10 @@ def h_ask_about(w, nid, ref):
         if w.roll(55 + n["traits"]["gossip"] * 4 + bonus + w.opinion(nid, "player") / 4) and share_one(w, nid, ref):
             shared += 1
     if not shared:
-        if ref in w.npcs and w.rng.random() < 0.7:
-            key = "warm" if op >= 30 else "cold" if op <= -25 else "neutral"
+        # 擲骰照舊（世界亂數的次數不變）；對被問的人有好感的，不會一面神情軟下來、一面推說不清楚
+        if ref in w.npcs and (w.rng.random() < 0.7 or band in ("respect", "like")):
+            # 跟上面寫神情用同一組門檻：神情軟下來，接的就是好話
+            key = "warm" if band in ("respect", "like") else "cold" if band in ("hate", "dislike") else "neutral"
             line = speech.pick(w, nid, T.IMPRESSION[key]).format(t=w.name(ref), role=w.npcs[ref]["role"])
             say(w, nid, f"{w.name(nid)}：{line}")
         else:
@@ -666,11 +678,12 @@ def h_ask_self(w, nid, _):
             say(w, nid, f"{w.name(nid)}沉默了很久，只說了一句：「……人沒了。」")
         else:
             line = state_line(w, nid)
-            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE)}")
+            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE_BED if n.get('bedridden') else FINE)}")
     w.adjust_opinion(nid, "player", 2)
 
 
 FINE = ["「我？好得很，多謝關心。」", "「托你的福，還過得去。」", "「老樣子，餓不死也撐不著。」", "「沒什麼好抱怨的。」"]
+FINE_BED = ["「老樣子，躺著也是躺著。」", "「今天精神還算好些。」", "「還能說說話，就算不錯了。」"]
 ALREADY = ["「這事我早知道了。」", "「你也聽說了？我早就知道了。」", "「這還用你說。」", "「嗯，聽說了。」"]
 
 
@@ -736,7 +749,7 @@ def h_lend(w, nid, amt):
     w.add_loan("player", nid, got, 7, 0, fact_id=fid)
     w.adjust_opinion(nid, "player", 8)
     w.stress(nid, -8)
-    say(w, nid, f"{w.name(nid)}接過錢：{voice(w, nid, 'thanks')}「七天，七天之內一定還你。」")
+    say(w, nid, f"{w.name(nid)}接過錢：{voice(w, nid, 'thanks')}頓了頓又說：「七天，七天之內一定還你。」")
 
 
 def h_collect(w, nid, lid):
