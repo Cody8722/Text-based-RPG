@@ -268,6 +268,15 @@ def present(w) -> list[dict]:
     return out
 
 
+def tired_health(w) -> str:
+    """身子狀況＋熬夜的樣子（熬了夜就不說「精神飽滿」）。"""
+    base = T.health_word(w.player["health"])
+    aw = player_mod.awake_word(w)
+    if not aw:
+        return base
+    return f"{'還撐得住' if base == '精神飽滿' else base}，{aw}"
+
+
 def player_panel(w) -> dict:
     p = w.player
     pw = player_mod.prowess(w)
@@ -279,7 +288,7 @@ def player_panel(w) -> dict:
         "background": p["bg_name"],
         "money": p["money"],
         "health": p["health"],
-        "health_word": T.health_word(p["health"]),
+        "health_word": tired_health(w),
         "prowess_word": "身手了得" if pw >= 8 else "練過幾年" if pw >= 6 else "略懂拳腳" if pw >= 4.5 else "手無縛雞之力",
         "medicine": p["inventory"].get("medicine", 0),
         "debts": debts,
@@ -316,7 +325,7 @@ def build(w, beats: list[dict] | None = None) -> dict:
         "player": player_panel(w),
         "conversation": convo,
         "pending": pending,
-        "actions": [{**a, **({"time": t} if (t := player_mod.time_label(player_mod.action_ticks(a["id"]))) else {})}
+        "actions": [{**a, **({"time": t} if (t := player_mod.shown_time(w, a["id"])) else {})}
                     for a in actions],
         "journal": journal(w),
         "people": people(w),

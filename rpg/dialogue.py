@@ -72,6 +72,9 @@ LATE_CLOSE = ["{n}掩著嘴打了個呵欠：「天晚了，明兒再說吧。�
 
 WEARY = ["{n}擺擺手，不想再說了。", "{n}打了個哈欠：「改天再聊吧。」說完就忙自己的去了。",
          "{n}看了看天色：「好了，我還有事。」", "{n}的眼神已經飄到別處去了，顯然不想再聊。"]
+# 臥床的人沒有「還有事」「忙自己的去」：是累了、喘不過氣
+WEARY_BED = ["{n}閉上眼，輕輕擺了擺手：「我累了，你先回吧。」", "{n}喘了口氣，聲音低了下去：「改天再聊吧。」",
+             "{n}靠回枕頭上，半天沒再開口。"]
 
 
 def tier(w, nid):
@@ -131,6 +134,21 @@ def people_of_interest(w, exclude: str) -> list[str]:
     return seen[:ASK_LIMIT]
 
 
+def lived_through(w, nid, f) -> bool:
+    """照玩家知道的版本，nid 是不是這件事的當事人、不用別人告訴他就知道。
+    被偷、被打的人不見得知道是誰下的手：玩家的版本裡有別人當兇手，這件事對他仍是新消息。"""
+    r = f["roles"]
+    if nid not in r.values():
+        return False
+    v = (w.player["knows"].get(f["id"]) or {}).get("view") or {}
+    culprit = v.get("actor") if v else w.culprit_of(f)
+    for role, who in r.items():
+        if who == nid and role not in ("victim", "accused"):
+            return True
+    # nid 只是苦主（或被指認的人）：玩家說得出另一個人下的手（或誰在指認他），才算新消息
+    return not (culprit and culprit != nid) and f["type"] not in ("accusation",)
+
+
 def talk_actions(w, nid) -> list[dict]:
     n = w.npcs[nid]
     p = w.player
@@ -147,6 +165,8 @@ def talk_actions(w, nid) -> list[dict]:
     tried = p.get("told_to", {}).get(nid, {})
     # 跟這個人說過（或被回「早知道了」）的事，除非後來又有新進展，否則不再列出
     stories = [fs for fs in stories if tried.get(speech.story_key(fs[-1]), 0) < len(fs)]
+    # 對方自己經歷的事（自己丟的錢、自己收下的錢、自己病倒）不拿去跟本人說——除非玩家知道是誰下的手，那對他才是新消息
+    stories = [fs for fs in stories if not all(lived_through(w, nid, f) for f in fs)]
     # 只列跟眼前這個人有關的（事情裡有他）或剛聽來的新鮮事；有關的排前面。舊而不相干的事就不一一攤出來
     mine = [fs for fs in stories if any(nid in f["roles"].values() for f in fs)]
     fresh = [fs for fs in stories if fs not in mine
@@ -295,7 +315,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
-    sim.beat(w, "action", speech.pick(w, nid, WEARY).format(n=w.name(nid)))
+    sim.beat(w, "action", speech.pick(w, nid, WEARY_BED if w.npcs[nid].get("bedridden") else WEARY).format(n=w.name(nid)))
     rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
@@ -650,11 +670,12 @@ def h_ask_self(w, nid, _):
             say(w, nid, f"{w.name(nid)}沉默了很久，只說了一句：「……人沒了。」")
         else:
             line = state_line(w, nid)
-            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE)}")
+            say(w, nid, f"{w.name(nid)}：{line or speech.pick(w, nid, FINE_BED if n.get('bedridden') else FINE)}")
     w.adjust_opinion(nid, "player", 2)
 
 
 FINE = ["「我？好得很，多謝關心。」", "「托你的福，還過得去。」", "「老樣子，餓不死也撐不著。」", "「沒什麼好抱怨的。」"]
+FINE_BED = ["「老樣子，躺著也是躺著。」", "「今天精神還算好些。」", "「還能說說話，就算不錯了。」"]
 ALREADY = ["「這事我早知道了。」", "「你也聽說了？我早就知道了。」", "「這還用你說。」", "「嗯，聽說了。」"]
 
 
@@ -674,6 +695,7 @@ def h_tell(w, nid, fid):
     with T.player_view(w):
         what = speech.story_text(w, story, timed=False, owner="_player")
     what = "自己" + what[1:] if what.startswith("你") else what
+    what = what.replace("，是你", "，是自己")
     sim.beat(w, "action", f"你把{what}的事告訴了{w.name(nid)}。")
     culprit = w.culprit_of(f)
     if nid == "zhao" and f["type"] in ("theft", "caught_stealing", "debt_beating", "fight", "clue", "theft_report", "smuggling"):
