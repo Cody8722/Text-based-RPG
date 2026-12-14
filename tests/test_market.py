@@ -161,6 +161,7 @@ class StallMarketTests(unittest.TestCase):
                 w.npcs[nid]["health"] = 60
         w.weather = "晴"
         at(w, "market", 1)
+        w.player["inventory"]["herbs"] = [[w.day, 9]]    # 賣藥草要先有藥草（rpg/herbs.py）
         dom = vocation.stall_trades(w)[0]
         before = w.player["money"]
         player_mod.perform(w, f"stall:{dom}")
@@ -447,7 +448,7 @@ class ShockTests(unittest.TestCase):
         w0 = opening()
         w = self.force("levy")
         self.assertGreater(market.meal_price(w), player_mod.DAILY_COST)
-        richest = max(w.npcs, key=lambda n: w0.npcs[n]["money"])
+        richest = max(w0.npcs, key=lambda n: w0.npcs[n]["money"])     # 只比開局就在的人（之後可能來了新面孔）
         self.assertLess(w.npcs[richest]["money"], w0.npcs[richest]["money"] + 400)
         self.assertGreater(market.demand(w, "lore")[0], market.demand(w0, "lore")[0])
 

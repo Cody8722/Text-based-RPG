@@ -295,7 +295,23 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "theft_report":
         return f"{g('victim')}在{_loc(f['place'])}丟了{amt}文錢，還不知道是誰偷的。"
     if t == "caught_stealing":
+        if r.get("catcher"):
+            return f"{g('thief')}摸了{g('victim')}的錢袋想跑，被{g('catcher')}當場攔了下來。"
         return f"{g('thief')}想偷{g('victim')}的錢，被當場撞破。"
+    if t == "thief_stopped":
+        return f"{g('helper')}在{_loc(f['place'])}攔下了摸走{g('target')}錢袋的{g('attacker')}，錢都還了回去。"
+    if t == "quarrel":
+        tail = ""
+        if r.get("mediator"):
+            tail = f"，後來{g('mediator')}出面勸開了"
+        elif r.get("backer"):
+            tail = f"，{g('backer')}幫著{g('a') if d.get('backed') == r.get('a') else g('b')}說話"
+        elif d.get("escalated"):
+            tail = "，吵著吵著就動了手"
+        return f"{g('a')}和{g('b')}在{_loc(f['place'])}當街吵了一架{tail}。"
+    if t == "collapse":
+        tail = f"，是{g('helper')}扶起來的" if r.get("helper") else "，好一陣子沒人扶"
+        return f"{g('who')}在{_loc(f['place'])}突然倒在地上{tail}。"
     if t == "fight":
         why = FIGHT_WHY.get(d.get("reason"), "") if d.get("reason") else ""   # 內部的原因標記不直接印出來
         if d.get("escaped"):        # 孩子跟大人：拉扯一陣，沒傷著人（limits.overpowers）
@@ -471,6 +487,12 @@ WITNESS = {
     "trader": ["一陣騾鈴聲由遠而近——行商{trader}的貨隊進鎮了。"],
     "fire": ["濃煙從{owner}的鋪子竄出來，街坊們提著水桶跑來跑去。"],
     "rescue": ["{helper}一步跨上前，硬生生架住了{attacker}的手。"],
+    # 扒手被喊破、拔腿就跑（street.py）：data["ran"]
+    "caught_stealing_run": ["{thief}揣著錢袋往外跑，被{catcher}一把揪住後領，錢袋掉在地上。"],
+    "theft_run": ["{thief}撥開人群一溜煙跑了，{victim}追了兩步，只能站在原地跺腳。"],
+    "quarrel": ["{a}跟{b}當街吵了起來，你一句我一句，越吵越大聲。"],
+    "collapse": ["{who}腳下一軟，倒在了地上。"],
+    "thief_stopped": ["{helper}伸手一攔，把{attacker}扭住了。"],
     "persuade": ["{helper}擋在中間說了好一陣，{attacker}終於啐了一口，悻悻地走了。"],
     "quit_job": ["{who}把圍裙往桌上一丟，頭也不回地走了出去。"],
     "fired": ["{owner}冷著臉對{who}說：「明天起不用來了。」"],
@@ -492,6 +514,7 @@ DISTANT = {
     "arrest": "遠處有人喊：「捕頭抓人了！」",
     "fire": "空氣裡飄來一股焦味，有人喊著「走水了」。",
     "caught_stealing": "遠遠聽見一聲「抓賊啊」，接著一陣騷動。",
+    "quarrel": "不遠處有人扯著嗓子在吵架。",
     "death": "窄巷那邊隱約傳來哭聲。",
 }
 

@@ -31,7 +31,8 @@ def do(w, text: str, llm=None):
         return go_toward(w, dest)
     if (soc := social(w, (text or "").strip()[:200])) is not None:
         return soc(w)
-    if (cat := everyday_kind(t)) is not None:
+    reads, tv = intent_mod.read(w, text)      # 說得不明確的動手／拿走／給東西已經遮掉（「殺價」不是動手）
+    if (cat := everyday_kind(tv)) is not None:
         return offer_everyday(w, cat)
     if chore := tidy_up(t):
         w.flags["_do_opts"] = []
@@ -44,6 +45,10 @@ def do(w, text: str, llm=None):
     if not it and (who := absent_person(w, t)):
         w.flags["_do_opts"] = []
         sim.beat(w, "system", f"{who}不在這裡。")
+        return
+    if not it and not opts and reads:
+        w.flags["_do_opts"] = []      # 說明白了要動手／拿／給，可是「他」已經不在眼前（或分不出是哪一位）：不改找旁邊的人
+        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。")
         return
     if not it:
         w.flags["_do_opts"] = opts
@@ -164,8 +169,8 @@ def route_existing(w, it, kind, ref):
     if verb == "wait":
         sim.beat(w, "action", "你找了個地方歇著，讓時間過去。")
         return sim.advance(w, player_mod.COST["wait"])
-    if verb == "take" and kind != "person" and p["location"] in ("market", "tavern", "inn", "pharmacy"):
-        return player_mod.do_steal(w)
+    if verb == "take" and it.get("theft") and kind != "person" and p["location"] in ("market", "tavern", "inn", "pharmacy"):
+        return player_mod.do_steal(w)     # 只有明說偷、扒、摸走（或拿走別人的錢）才是偷；單說「拿」不算
     if verb == "give" and kind == "person":
         if p.get("talking_to") != ref:
             dialogue.start_talk(w, ref)
@@ -390,7 +395,7 @@ def social(w, text: str):
     work = any(x in t for x in HELP_WORK) and any(x in t for x in ("幫", "替", "給", "搭"))
     if not (ask or tell or work):
         return None
-    if intent_mod.verb_hits(intent_mod.normalize(t)) & {"strike", "treat", "apply", "give", "take"}:
+    if intent_mod.verb_hits(intent_mod.read(w, t)[1]) & {"strike", "treat", "apply", "give", "take"}:
         return None      # 句子裡有明確的「對人做什麼」：交給意圖解析
     ms = mentions(w, t)
     to = next((h for h in ms if _after(t, h, LEADS) and not _after(t, h, ABOUT_LEADS)), None)
@@ -498,9 +503,11 @@ def social_talk(w, nid: str, it: dict):
 # 玩家用自己的話說要幹活、吃飯、睡覺……：找出眼下選單裡對得上的那幾個動作給玩家挑。
 # 能不能做、做了會怎樣，全照那個動作原本的規則；這裡只負責「聽懂」。
 EVERYDAY = [
+    ("gather", ["採藥", "採草藥", "採些藥", "挖藥", "上山採", "採藥草", "摘藥"],
+     ("gather", "gather_no_tool", "gather_late"), "要上山採藥，得先到鎮口出鎮。"),
     ("work", ["搬", "扛", "幹活", "做工", "做活", "找活", "找事做", "幫工", "出力", "賺錢", "掙錢", "幫忙", "擺攤", "賣藝",
               "看車"],
-     ("work_dock", "stall:", "convoy", "gruel", "tired", "stall_closed"),
+     ("work_dock", "stall:", "convoy", "gruel", "tired", "stall_closed", "stall_empty:"),
      "這裡一時沒有要人出力的活。"),
     ("eat", ["吃飯", "吃點", "吃東西", "吃碗", "吃個", "填肚子", "填飽", "吃一頓", "討口飯", "領粥", "喝粥"],
      ("eat", "eat_credit:", "alms_gruel"), "這裡一時找不到吃的。"),
@@ -508,6 +515,8 @@ EVERYDAY = [
     ("sleep", ["睡覺", "睡一覺", "睡一晚", "過夜", "歇一晚", "住店", "住一晚", "要間房", "開間房", "找地方睡", "睡"],
      ("rest_inn", "sleep_temple", "sleep_rough", "no_room"), "天還亮著，還不是睡覺的時候。"),
     ("gamble", ["賭", "下注", "押注", "押一把"], ("gamble:",), "這裡沒有賭局。"),
+    # 講價、問價錢、想買點什麼：對上眼下能買的東西（吃的、酒）；沒有就老實說
+    ("buy", ["價", "便宜", "貴", "買", "划算", "多少錢", "怎麼賣"], ("eat", "eat_credit:", "drink"), "眼下沒有你要買的東西，價錢也就無從講起。"),
     ("notices", ["告示"], ("notices",), "這裡沒有告示可看。"),
     ("look", ["四處看看", "到處看看", "看看四周", "環顧", "四下看看", "四周看看", "看看周圍", "四處逛逛", "到處走走"],
      ("look",), ""),
