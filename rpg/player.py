@@ -275,6 +275,14 @@ def _available_actions(w: World) -> list[dict]:
     return out
 
 
+# 睡到一半被身邊的事吵醒：入睡那句換成沒寫到天亮的版本，再交代被吵醒（只影響措辭，用文字專用亂數）
+SLEEP_CUT = ["你找了個地方躺下，沒多久就睡著了。",
+             "你合上眼，迷迷糊糊睡了過去。",
+             "你翻了個身躺好，很快就睡沉了。"]
+WOKEN = ["天還黑著，一陣吵嚷把你驚醒了。",
+         "睡到半夜，近處的動靜把你吵醒了。",
+         "夜還深，你被一陣人聲驚醒，揉著眼睛坐了起來。"]
+
 # 沒錢住店時，夜裡在別處將就一晚怎麼說（預設是找個屋簷底下）
 ROUGH_SPOTS = {
     "inn": ("在客棧門外的長凳上將就一夜", "掌櫃收了門板，你在門外的長凳上蜷著，聽著裡頭的鼾聲，迷迷糊糊熬到天亮。"),
@@ -713,6 +721,7 @@ def sleep_through(w: World):
 def do_sleep(w: World, inn: bool, rough: bool = False):
     p = w.player
     loc = p["location"]
+    lay_down = len(w.feed)          # 下面那句入睡的敘事（寫的是睡到天亮）會落在這個位置
     if rough:
         # 露宿：比廟簷下更難睡（沒有遮蔽、沒有別人作伴），下雨更糟；一樣可能被摸走錢袋
         if p["background"] == "drifter":
@@ -742,8 +751,16 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
     p["talking_to"] = None
     p["slept_for"] = w.day + 1      # 這一覺睡到明天清晨；清晨時用它判斷昨夜有沒有睡
     p["sleepless"] = 0
+    asleep_at = len(w.feed)
     sleep_through(w)
     if w.pending:
+        if w.clock % TICKS_PER_DAY:
+            # 天還沒亮，就在玩家睡的地方出了事，把人吵醒（世界在原地發生的事，不是挪過來的）：
+            # 入睡那句不能再寫「一覺到天亮」；吵醒要先交代，現場才接著演
+            if lay_down < asleep_at:
+                w.feed[lay_down]["text"] = speech.pick(w, "_sleep_cut", SLEEP_CUT)
+            sim.beat(w, "action", speech.pick(w, "_woken", WOKEN))
+            w.feed.insert(asleep_at, w.feed.pop())
         return
     if p.get("hungry_days"):
         # 空著肚子睡一夜補不回力氣，醒來只會更餓——要先去吃飯
