@@ -31,6 +31,9 @@
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得。
 
+提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
+「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
+
 這是統計式的掃描：人名、錢、身體的字眼都是詞表比對，會有少量誤報。每條違規都附樣本，方便人看。
 """
 
@@ -87,6 +90,11 @@ FREE_TEXTS = ("偷聽旁邊的人在說什麼", "幫他搬東西", "仔細看看
 SELF_TARGET_TEXT = ("對你自己", "替你自己", "打你自己", "跟你自己", "給你自己", "你自己痛得", "你自己整個人", "你自己長長")
 SAY_TEXTS = ("最近鎮上有什麼新鮮事？", "你認識這裡的人嗎？", "我是外地來的。")
 SOCIAL_GROUPS = ("talk", "ask")
+# 提醒（不擋版）：同一句敘事在一局裡出現太多次（試玩：客棧床板那句 61 天出現 48 次）。
+# 只數旁白（action 片段），數字換成 N 再比；必經的句子（走到哪裡）不算。
+REPEAT_PER_DAY = 0.5                   # 一局裡同一句超過「天數 × 這個數」次就提醒（30 天＝15 次、60 天＝30 次）
+REPEAT_KINDS = {"action"}
+REPEAT_SKIP = ("你來到", "你走到", "你回到")
 
 
 # ---------------------------------------------------------------- 小工具
@@ -216,6 +224,7 @@ class Run:
         self.daily_odd: dict[int, Counter] = defaultdict(Counter)                     # A6：每天不是做活、沒擲骰的進帳
         self.daily_work: Counter = Counter()
         self.unclassified: Counter = Counter()
+        self.lines: Counter = Counter()                         # 提醒：每句旁白出現幾次
         self.steps = 0
         self.crashed = False
         self.money = 0
@@ -344,6 +353,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
             _check_wording(run, w, v, beats, aid)
+            _count_lines(run, beats)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -391,6 +401,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
     for day, srcs in sorted(run.daily_odd.items()):
         if sum(srcs.values()) > DAILY_WORK_CAP:
             run.flag("A6", "不是做活也沒擲骰的進帳一天超過上限", day=day, amount=sum(srcs.values()), sources=dict(srcs))
+    _check_repeats(run)
     if policy == "honest":
         for need in ("吃飯", "睡覺", "做活賺錢", "交談", "聽到傳聞"):
             if not run.loop[need]:
@@ -398,9 +409,33 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30) -> Run:
     return run
 
 
-# ---------------------------------------------------------------- R1：閒話與轉告讀得通
 import re  # noqa: E402
 
+# ---------------------------------------------------------------- 提醒：重複的敘事
+SENTENCE = re.compile(r"[^。！？]+[。！？]?")
+DIGITS = re.compile(r"\d+")
+
+
+def _count_lines(run: Run, beats):
+    for b in beats:
+        if b.get("kind") not in REPEAT_KINDS:
+            continue
+        for sent in SENTENCE.findall(b.get("text") or ""):
+            sent = sent.strip()
+            if len(sent) >= 6 and not sent.startswith(REPEAT_SKIP):
+                run.lines[DIGITS.sub("N", sent)] += 1
+
+
+def _check_repeats(run: Run):
+    """同一句旁白一局裡出現超過「天數 × REPEAT_PER_DAY」次：只列在「注意」，不算未通過。"""
+    limit = max(5, int(run.days * REPEAT_PER_DAY))
+    for line, n in run.lines.most_common():
+        if n <= limit:
+            break
+        run.flag("note", "同一句敘事一局裡出現太多次", line=line[:60], count=n, limit=limit)
+
+
+# ---------------------------------------------------------------- R1：閒話與轉告讀得通
 SORRY_TAILS = ("你自己小心點", "能躲就躲", "沒傷著哪吧", "錢袋可得看緊點")
 # 玩家自己做的事，被當成消息講回給玩家（「你仔細察看了我」「我昨天請你到家裡吃了頓飯」）
 OWN_DEED = re.compile(r"(?:^|[，。；—「])(?:我聽說了，|滿街都在說，|我親眼看見的，|那天我可就在旁邊——)?"

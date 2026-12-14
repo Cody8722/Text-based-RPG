@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from . import mind, sim
+from . import mind, sim, speech
 from .content import text as T
 from .world import COST
 
@@ -44,6 +44,13 @@ STALL = {
     "trade": ("在市集替攤販吆喝、幫人估貨抽成", "替人看貨、喊價，抽了幾成佣錢", 3, 50),
     "engineering": ("在市集擺攤替人修補家什", "補了兩口鍋、修了一把斷了柄的鋤頭", 3, 50),
 }
+# 擺攤的敘事框：一天可能擺兩趟，同一句天天出現會很膩，輪著用（措辭用文字專用亂數，不動世界）
+STALL_DONE = ["你{label}，一個時辰下來，{done}，收了{pay}文。",
+              "你{label}，{done}，一個時辰過去，攢下{pay}文。",
+              "一個時辰裡，你{label}，{done}，前後進帳{pay}文。",
+              "你{label}，{done}，一個時辰後數了數錢，共{pay}文。",
+              "你{label}，忙了一個時辰，{done}，錢袋裡多了{pay}文。",
+              "這一個時辰，你{label}，{done}，算下來得了{pay}文。"]
 STALL_PERIODS = (1, 2, 3)   # 上午到傍晚
 STALL_EARLY = "攤販們還在卸貨搭棚，要到上午才開市，那時再來擺攤"
 STALL_LATE = "市集已經收了，擺攤要等明天上午"
@@ -138,7 +145,7 @@ def do_stall(w, domain: str):
     color = market.stall_color(w, domain, odds)
     if pay:
         w.add_money("player", pay)
-        sim.beat(w, "action", f"你{label}。一個時辰下來，{done}，收了{pay}文。{color}")
+        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done, pay=pay) + color)
         line = market.add_rep(w, market.family(domain), 1)
         if line:
             sim.beat(w, "action", market.REP_LINES[line])
