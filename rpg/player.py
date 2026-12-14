@@ -479,22 +479,47 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     for nid in shared:
         rapport.note_shared(w, nid)
     after_action(w)
+    # 先寫完這一步裡感覺到的態度變化，再寫對方離開：人走了，下一行不該還有他的臉色、台詞
     rapport.after_action(w, partners, why=why)
+    partner_left(w)
+    if w.pending and sim.pending_gone(w):
+        # 等你決定的那件事，當事人已經被抓走、死了或跑了（敘事裡已經看到）：這件事沒得管了
+        w.pending = None
     return list(w.feed)
+
+
+def _seen_gone(w: World, nid: str) -> bool:
+    """這一步的敘事裡，玩家已經親眼看到這個人被帶走、倒下或跑了。"""
+    for b in w.feed:
+        f = w.facts.get(b.get("fid")) if b.get("fid") else None
+        if f and f["type"] in GONE_TYPES and nid in (f["roles"].get("suspect"), f["roles"].get("who")):
+            return True
+    return False
+
+
+GONE_TYPES = ("arrest", "death", "fled")
+
+
+def partner_left(w: World):
+    """正在說話的人不在了：照實寫一句他走了；已經親眼看到他被帶走的，就不再說「先走了」。
+    這個片段帶 gone=nid（不進前端），playcheck 用它檢查人走了以後同一步不再出場。"""
+    p = w.player
+    nid = p.get("talking_to")
+    if not nid or nid not in w.npcs:
+        return
+    n = w.npcs[nid]
+    here = (n["status"] == "normal" and n["location"] == p["location"]) or (n["status"] == "jailed" and p["location"] == "yamen")
+    if here and asleep(w, nid):
+        p["talking_to"] = None
+        sim.beat(w, "action", f"夜深了，{w.name(nid)}打了個呵欠，說要歇了。", gone=nid)
+    elif not here:
+        p["talking_to"] = None
+        if not _seen_gone(w, nid):
+            sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)), gone=nid)
 
 
 def after_action(w: World):
     p = w.player
-    nid = p.get("talking_to")
-    if nid and nid in w.npcs:
-        n = w.npcs[nid]
-        here = (n["status"] == "normal" and n["location"] == p["location"]) or (n["status"] == "jailed" and p["location"] == "yamen")
-        if here and asleep(w, nid):
-            p["talking_to"] = None
-            sim.beat(w, "action", f"夜深了，{w.name(nid)}打了個呵欠，說要歇了。")
-        elif not here:
-            p["talking_to"] = None
-            sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)))
     for nid in w.present_npcs(p["location"]):
         p["last_seen"][nid] = {"day": w.day, "place": p["location"]}
     market.after_action(w)
@@ -1061,6 +1086,11 @@ def resolve_pending(w: World, choice: str):
     pd = w.pending
     w.pending = None
     if not pd:
+        return
+    gone = sim.pending_gone(w, pd)
+    if gone:
+        # 當事人已經被帶走、倒下或跑了：沒有人能再對你（或在你眼前）做這件事
+        sim.beat(w, "action", f"{'、'.join(T.seen_name(w, x) for x in gone)}已經不在了，這件事也就沒了下文。")
         return
     if pd["kind"] == "beating":
         resolve_beating(w, pd, choice)
