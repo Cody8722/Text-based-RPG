@@ -13,9 +13,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from rpg import holdout  # noqa: E402
 from rpg import player as player_mod  # noqa: E402
 from rpg import sim  # noqa: E402
 from rpg.world import World, new_world  # noqa: E402
+
+# 保留給人工試玩的種子（rpg/holdout.py）：測試一律不准用，new_world 拿到就失敗。
+holdout.arm()
 
 VALID_STATUS = {"normal", "jailed", "fled", "dead", "away"}
 ACTING_ROLES = ("thief", "attacker", "giver", "collector", "briber", "payer", "accuser")
