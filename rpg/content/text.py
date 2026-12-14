@@ -152,7 +152,7 @@ SLANT_TAIL = {
 
 def slant_tail(f: dict) -> str:
     how = f["data"].get("slant")
-    if not how or how not in SLANT_TAIL:
+    if not how or how not in SLANT_TAIL or (f["type"] == "fight" and f["data"].get("escaped")):
         return ""
     pool = SLANT_TAIL[how]
     return pool.get(f["type"], pool["_"])
@@ -191,6 +191,23 @@ def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", 
     return out
 
 
+def _self_ref(w, text: str, speaker: str | None) -> str:
+    """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
+    if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
+        return text
+    keep = {}
+    for i, loc in enumerate(sorted({x["name"] for x in LOCATIONS.values()}, key=len, reverse=True)):
+        if loc in text:                      # 地名裡的人名（老王酒館）不換
+            keep[f"\x00{i}\x00"] = loc
+            text = text.replace(loc, f"\x00{i}\x00")
+    for alias in sorted({w.npcs[speaker].get("name", ""), _n(w, speaker)}, key=len, reverse=True):
+        if alias:
+            text = text.replace(alias, "我")
+    for k, loc in keep.items():
+        text = text.replace(k, loc)
+    return text
+
+
 def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
     """speaker：說這句話的人（提到自己時用「我」）；listener：聽的人（是玩家時，提到玩家用「你」）。"""
     r, d, t = f["roles"], f["data"], f["type"]
@@ -207,7 +224,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
 
     amt = d.get("amount")
     if t == "grudge":
-        return f"{g('a')}和{g('b')}之間有過節：{d.get('reason', '')}。"
+        reason = _self_ref(w, d.get("reason", ""), speaker)
+        return f"{g('a')}和{g('b')}之間有過節：{reason}。"
     if t == "loan":
         extra = f"，還拿{d['secured']}作抵押" if d.get("secured") else ""
         guar = f"，{g('guarantor')}是保人" if r.get("guarantor") else ""
@@ -227,7 +245,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "debt_beating":
         return f"{g('attacker')}為了討{g('lender')}的債，把{g('victim')}打傷了。"
     if t == "property_seized":
-        return f"{g('lender')}收走了{g('debtor')}的{d.get('property', '產業')}抵債。"
+        return f"{g('lender')}收走了{g('debtor')}的{_self_ref(w, d.get('property', '產業'), speaker)}抵債。"
     if t == "debt_transferred":
         return f"{g('debtor')}還不出錢，{g('lender')}的債落到了保人{g('guarantor')}頭上。"
     if t == "debt_forgiven":
@@ -240,6 +258,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('thief')}想偷{g('victim')}的錢，被當場撞破。"
     if t == "fight":
         why = f"（{d['reason']}）" if d.get("reason") else ""
+        if d.get("escaped"):        # 孩子跟大人：拉扯一陣，沒傷著人（limits.overpowers）
+            return f"{g('attacker')}在{_loc(f['place'])}跟{g('victim')}拉扯了一陣，沒傷著人{why}。"
         return f"{g('attacker')}在{_loc(f['place'])}對{g('victim')}動了手，把人打傷了{why}。"
     if t == "gamble_loss":
         return f"{g('who')}在賭坊輸了{amt}文。"
@@ -281,7 +301,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "trader":
         return f"行商{g('trader')}進鎮了，帶來一批藥材和南貨。"
     if t == "news":
-        return f"{d.get('text', '')}。"
+        return f"{_self_ref(w, d.get('text', ''), speaker)}。"
     if t == "need":
         return f"{g('who')}{d.get('text', '有難處')}。"
     if t == "smuggling":
@@ -328,7 +348,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "found_purse":
         return f"{g('who')}在路邊撿到一個錢袋，裡頭有{amt}文。"
     if t == "fire":
-        return f"{g('owner')}的{d.get('property', '鋪子')}半夜起了一場小火，燒掉不少東西。"
+        return f"{g('owner')}的{_self_ref(w, d.get('property', '鋪子'), speaker)}半夜起了一場小火，燒掉不少東西。"
     if t == "dog_bite":
         return f"{g('who')}被一條野狗咬傷了腿。"
     if t == "letter":
