@@ -151,6 +151,32 @@ def time_label(ticks) -> str | None:
     return {1: "片刻", 2: "小半個時辰", 3: "半個時辰"}.get(ticks, "大半個時辰")
 
 
+DAWN_NOTE = "做完天就亮了"
+
+
+def shown_time(w: World, aid: str) -> str | None:
+    """按鈕上標的時間：深夜裡會做到天亮的動作，先說清楚（不然像是一下子跳到隔天）。"""
+    ticks = action_ticks(aid)
+    label = time_label(ticks)
+    if label and isinstance(ticks, int) and w.period in NIGHT_PERIODS and \
+            w.clock % TICKS_PER_DAY + ticks >= TICKS_PER_DAY:
+        return f"{label}，{DAWN_NOTE}"
+    return label
+
+
+def awake_word(w: World) -> str | None:
+    """熬夜的樣子：昨夜沒睡（清晨結算過），或是深夜了還沒睡。如實顯示在身子狀況旁邊。"""
+    p = w.player
+    n = p.get("sleepless", 0)
+    if n >= 2:
+        return "連著熬了幾夜，腳步發飄"
+    if n == 1:
+        return "一夜沒睡，眼皮發沉"
+    if w.period == max(NIGHT_PERIODS) and p.get("slept_for") != w.day + 1 and p.get("arrived", True):
+        return "夜深了，該歇了"
+    return None
+
+
 def period_progress(w: World) -> str:
     """這個時辰過了多少：剛到、過了一半、快過去了。"""
     into = w.clock % TICKS_PER_PERIOD
