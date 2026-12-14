@@ -321,6 +321,9 @@ def start_talk(w, nid):
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
     # 偷了你錢的人：平常不提，偶爾當面招認（世界層擲骰，招認了玩家就知道是他；見 confess.py）
+    # 欠著對方過了期的帳：當面碰上了，對方多半先提帳（擲骰；sim.dun_on_talk），其餘的事下回再說
+    if sim.dun_on_talk(w, nid):
+        return
     line = confess.confession(w, nid) or accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
