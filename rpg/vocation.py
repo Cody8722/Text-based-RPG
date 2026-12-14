@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from . import mind, sim
+from .content import text as T
 from .world import COST
 
 MED_DOMAINS = {"medicine_trad", "medicine_modern", "herbal"}
@@ -251,12 +252,12 @@ def pay_fee(w, nid: str):
     fee = min(FEE_CAP, n["money"] // FEE_SHARE)
     paid[nid] = w.day
     if fee <= 0:
-        sim.beat(w, "action", f"{w.name(nid)}拿不出錢來，只是一個勁地道謝。")
+        sim.beat(w, "action", f"{T.seen_name(w, nid)}拿不出錢來，只是一個勁地道謝。")
         w.adjust_opinion(nid, "player", 3)
         return
     w.transfer(nid, "player", fee)
     w.adjust_opinion(nid, "player", 2)
-    sim.beat(w, "action", f"{w.name(nid)}執意塞給你{fee}文，算是診金。")
+    sim.beat(w, "action", f"{T.seen_name(w, nid)}執意塞給你{fee}文，算是診金。")
 
 
 def shoptalk(w, domain: str):

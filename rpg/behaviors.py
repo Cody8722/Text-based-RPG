@@ -236,7 +236,7 @@ def r_speculate(w, n):
         if w.learn("player", aid, n["id"]):
             from .content import text as T
 
-            sim.beat(w, "overheard", f"{w.name(n['id'])}拍著桌子說：「{T.fact_text(w, w.facts[aid], speaker=n['id'], listener='others')}」", aid)
+            sim.beat(w, "overheard", f"{T.seen_name(w, n['id'])}拍著桌子說：「{T.fact_text(w, w.facts[aid], speaker=n['id'], listener='others')}」", aid)
 
 
 # ---------------- 喝酒 ----------------

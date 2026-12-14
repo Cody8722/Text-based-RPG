@@ -108,6 +108,11 @@ def seen_name(w, ref):
     return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
 
 
+def of(name: str) -> str:
+    """「某人的」：身分本身以「的」結尾（替人收帳的）就不再疊一個「的」。"""
+    return name if name.endswith("的") else name + "的"
+
+
 def seen_names(w, refs: dict) -> dict:
     """一句旁白裡的幾個角色（key → 人）：不認識的同一個人第二次出現叫「那個某某」；
     兩個不認識的人身分一樣，後一個叫「另一個某某」。回傳 key → (第一次的叫法, 之後的叫法)。"""
@@ -165,13 +170,14 @@ BECAUSE_TAIL = {
 BECAUSE_ROLE = {"loan": "lender", "loan_refused": "lender", "help_money": "giver"}
 
 
-def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player") -> str:
+def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
     why = f["data"].get("because")
     role = BECAUSE_ROLE.get(f["type"])
     if not why or why not in BECAUSE_TAIL or not role:
         return ""
     ref = f["roles"].get(role)
-    x = "我" if speaker and ref == speaker else "那個外地人" if ref == "player" and listener != "player" else _n(w, ref)
+    x = "我" if speaker and ref == speaker else "那個外地人" if ref == "player" and listener != "player" else \
+        "對方" if as_seen else _n(w, ref)       # 旁白裡這個人前面已經出現過了
     return BECAUSE_TAIL[why].format(x=x)
 
 
@@ -179,7 +185,7 @@ def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player
 def fact_text(w, f: dict, speaker: str | None = None, listener: str = "player", as_seen: bool = False) -> str:
     """as_seen：這是旁白（玩家親眼看到的），不認識的人只說身分（seen_name）。"""
     out = _fact_text(w, f, speaker=speaker, listener=listener, as_seen=as_seen)
-    tail = slant_tail(f) + because_tail(w, f, speaker=speaker, listener=listener)
+    tail = slant_tail(f) + because_tail(w, f, speaker=speaker, listener=listener, as_seen=as_seen)
     if tail and out.endswith("。"):
         out = out[:-1] + tail + "。"
     return out
@@ -211,7 +217,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "loan_repaid":
         return f"{g('borrower')}把欠{g('lender')}的錢還清了。"
     if t == "loan_refused":
-        return f"{g('borrower')}開口跟{g('lender')}借錢，{g('lender')}沒肯借。"
+        return f"{g('borrower')}開口跟{g('lender')}借錢，對方沒肯借。"
     if t == "debt_paid_by":
         return f"{g('payer')}替{g('debtor')}還清了欠{g('lender')}的{amt}文。"
     if t == "debt_warning":
@@ -619,7 +625,7 @@ LOCAL_NEWS = {
 
 # ---------------- 四處看看：每個人在做什麼（依身分與地點；不寫代名詞） ----------------
 ACTIVITY = {
-    "wang": {"tavern": ["在吧台後面擦著酒碗", "正往酒罈裡舀酒", "皺著眉頭翻帳本", "吆喝著要阿月去收桌子"]},
+    "wang": {"tavern": ["在吧台後面擦著酒碗", "正往酒罈裡舀酒", "皺著眉頭翻帳本", "吆喝著要跑堂去收桌子"]},
     "ayue": {"tavern": ["端著酒盤在桌子間穿梭", "蹲在角落收拾碎碗", "被一桌客人叫住，正陪著笑"],
              "alley": ["坐在門檻上補衣裳", "在屋外的小爐子上煎藥"]},
     "linshen": {"alley": ["靠在床頭，望著窗外", "閉著眼，呼吸很輕"]},

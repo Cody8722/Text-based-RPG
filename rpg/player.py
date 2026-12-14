@@ -394,7 +394,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         fid = w.add_fact("bribe", {"briber": "player", "guard": "xiaoli", "prisoner": "player"}, place="yamen",
                          secrecy="secret", importance=3, known_by=["xiaoli"])
         deed(w, fid)
-        sim.beat(w, "action", "小李左右看了看，把錢收進袖子裡，悄悄拉開了木柵：「快走，就當我沒看見。」")
+        sim.beat(w, "action", f"{T.seen_name(w, 'xiaoli')}左右看了看，把錢收進袖子裡，悄悄拉開了木柵：「快走，就當我沒看見。」")
     elif kind == "inventory":
         sim.beat(w, "system", f"你身上有{p['inventory'].get('medicine', 0)}帖藥。")
     see_faces(w)
@@ -466,7 +466,7 @@ def check_release(w: World):
     if p.get("jailed_until") and p["jailed_until"] < w.day:
         p["jailed_until"] = 0
         p["location"] = "yamen"
-        sim.beat(w, "action", "木柵打開了。小李朝外頭努了努嘴：「出去吧，別再讓我看見你。」")
+        sim.beat(w, "action", f"木柵打開了。{T.seen_name(w, 'xiaoli')}朝外頭努了努嘴：「出去吧，別再讓我看見你。」")
 
 
 def check_collapse(w: World):
@@ -481,7 +481,7 @@ def check_collapse(w: World):
     sleep_through(w)
     p["location"] = "pharmacy"
     p["health"] = 35
-    sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。白大夫說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
+    sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
 def do_move(w: World, dest: str):
@@ -820,7 +820,7 @@ def do_steal(w: World):
         # 被逮過的地方，兩天內大家都盯著你；人也被轟了出去
         watched[loc] = w.clock + TICKS_PER_DAY * 2
         pool = STEAL_CAUGHT_OWNER if here else STEAL_CAUGHT
-        sim.beat(w, "action", speech.pick(w, "_steal_bad", pool).format(v=w.name(victim)), fid)
+        sim.beat(w, "action", speech.pick(w, "_steal_bad", pool).format(v=T.seen_name(w, victim)), fid)
         if loc != "street":
             p["location"] = "street"
             p["talking_to"] = None
@@ -838,7 +838,7 @@ def jail_day(w: World):
     sim.beat(w, "action", speech.pick(w, "_jail", pool))
     sounds = [x for x in JAIL_SOUNDS if ("{zhao}" not in x or w.free("zhao")) and ("{li}" not in x or w.free("xiaoli"))]
     if speech.chance(w, "_jail", 70):
-        sim.beat(w, "ambient", speech.pick(w, "_jail_sound", sounds).format(zhao=w.name("zhao"), li=w.name("xiaoli")))
+        sim.beat(w, "ambient", speech.pick(w, "_jail_sound", sounds).format(zhao=T.seen_name(w, "zhao"), li=T.seen_name(w, "xiaoli")))
     sim.advance_to_next_dawn(w)
     check_release(w)
     if not jailed(w):
@@ -966,12 +966,12 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 w.adjust_opinion("qian", "player", -25)
                 ln["due_day"] = w.day + 1
-            sim.beat(w, "action", f"你一把扣住{w.name(a)}的手腕，反手一推，{w.name(a)}踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。", fid)
+            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。", fid)
             sim.emit(w, fid, loc)
             return
         dmg = w.rng.randint(20, 35)
         w.hurt("player", dmg)
-        sim.beat(w, "action", f"你衝上去，卻被{w.name(a)}一肘撞在胸口，眼前一陣發黑。")
+        sim.beat(w, "action", f"你衝上去，卻被{T.seen_name(w, a)}一肘撞在胸口，眼前一陣發黑。")
         w.adjust_opinion(a, "player", -20)
         w.adjust_opinion(v, "player", 15)
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -981,7 +981,7 @@ def resolve_beating(w: World, pd: dict, choice: str):
         for x in sim.witnesses_at(w, loc, exclude=("player",)):
             w.learn(x, fid, "witness")
         w.adjust_opinion(a, "player", 5)
-        sim.beat(w, "action", f"你把錢數出來，遞到{w.name(a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{w.name(v)}愣愣地看著你。", fid)
+        sim.beat(w, "action", f"你把錢數出來，遞到{T.seen_name(w, a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{T.seen_name(w, v)}愣愣地看著你。", fid)
     elif choice == "talk":
         a_n = w.npcs[a]
         chance = 20 + w.opinion(a, "player") / 2 + a_n["traits"]["kind"] * 3 + (10 if w.player["background"] == "scholar" else 0)
@@ -992,10 +992,10 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 ln["due_day"] = w.day + 2
                 ln["stage"] = max(0, ln["stage"] - 1)
-            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{w.name(a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
+            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{T.seen_name(w, a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
             sim.emit(w, fid, loc)
         else:
-            sim.beat(w, "action", f"{w.name(a)}根本不聽你說話，一把把你推開。")
+            sim.beat(w, "action", f"{T.seen_name(w, a)}根本不聽你說話，一把把你推開。")
             _proceed(w, pd, ln, extra_witness=["player"])
     else:
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -1030,9 +1030,9 @@ def resolve_theft_seen(w: World, pd: dict, choice: str):
             w.adjust_opinion(victim, "player", 30)
             w.npcs[victim].setdefault("to_report", []).append(cid)
         w.flags.setdefault("_town_news", []).append(cid)
-        sim.beat(w, "action", f"「站住！」你一聲大喝，{w.name(thief)}渾身一僵，錢撒了一地。所有人都轉過頭來。", cid)
+        sim.beat(w, "action", f"「站住！」你一聲大喝，{T.seen_name(w, thief)}渾身一僵，錢撒了一地。所有人都轉過頭來。", cid)
     else:
-        sim.beat(w, "action", f"你移開了視線，假裝什麼都沒看見。這件事，現在只有你和{w.name(thief)}知道。")
+        sim.beat(w, "action", f"你移開了視線，假裝什麼都沒看見。這件事，現在只有你和{T.seen_name(w, thief)}知道。")
 
 
 def collector_confronts_player(w: World, ln: dict, collector: str, stage: int):
@@ -1040,11 +1040,11 @@ def collector_confronts_player(w: World, ln: dict, collector: str, stage: int):
         fid = w.add_fact("debt_warning", {"collector": collector, "debtor": "player", "lender": ln["lender"]},
                          place=w.player["location"], secrecy="private", importance=2, known_by=[collector])
         w.learn("player", fid, "witness")
-        sim.beat(w, "witness", f"{w.name(collector)}不知道什麼時候站到了你身後：「錢三爺讓我提醒你，那筆錢該還了。{ln['due_amount']}文，一文都不能少。」", fid)
+        sim.beat(w, "witness", f"{T.seen_name(w, collector)}不知道什麼時候站到了你身後：「錢三爺讓我提醒你，那筆錢該還了。{ln['due_amount']}文，一文都不能少。」", fid)
         return
     w.pending = {"kind": "player_threat", "collector": collector, "loan": ln["id"], "stage": stage,
                  "place": w.player["location"]}
-    sim.beat(w, "witness", f"{w.name(collector)}擋住你的去路，手往你肩上一搭：「躲得了初一，躲不過十五。今天這筆帳，怎麼算？」")
+    sim.beat(w, "witness", f"{T.seen_name(w, collector)}擋住你的去路，手往你肩上一搭：「躲得了初一，躲不過十五。今天這筆帳，怎麼算？」")
 
 
 def resolve_player_threat(w: World, pd: dict, choice: str):
@@ -1055,16 +1055,16 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
         return
     if choice == "pay" and w.money("player") >= ln["due_amount"]:
         sim.repay(w, ln)
-        sim.beat(w, "action", f"你把錢數給{w.name(c)}。他點了點，滿意地拍拍你的臉：「這才對嘛。」")
+        sim.beat(w, "action", f"你把錢數給{T.seen_name(w, c)}。對方點了點，滿意地拍拍你的臉：「這才對嘛。」")
     elif choice == "partial":
         paid = w.transfer("player", ln["lender"], w.money("player"))
         ln["due_amount"] -= paid
         ln["due_day"] = w.day + 2
-        sim.beat(w, "action", f"你把身上的{paid}文全掏了出來。{w.name(c)}哼了一聲：「剩下的，兩天。」")
+        sim.beat(w, "action", f"你把身上的{paid}文全掏了出來。{T.seen_name(w, c)}哼了一聲：「剩下的，兩天。」")
     elif choice == "beg":
         if w.roll(35 + w.opinion(c, "player") / 2):
             ln["due_day"] = w.day + 2
-            sim.beat(w, "action", f"{w.name(c)}盯著你看了一會兒，嘆了口氣：「就兩天。兩天後再拿不出來，別怪我。」")
+            sim.beat(w, "action", f"{T.seen_name(w, c)}盯著你看了一會兒，嘆了口氣：「就兩天。兩天後再拿不出來，別怪我。」")
         else:
             _beat_player(w, c, ln, loc)
     elif choice == "fight":
@@ -1078,7 +1078,7 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
             deed(w, fid)
             w.adjust_opinion("qian", "player", -40)
             ln["due_day"] = w.day + 1
-            sim.beat(w, "action", f"你搶先一拳打在{w.name(c)}的下巴上，他摔進了路邊的水溝。爬起來時，他的眼神很難看。", fid)
+            sim.beat(w, "action", f"你搶先一拳打在{T.of(T.seen_name(w, c))}下巴上，對方摔進了路邊的水溝。爬起來時，眼神很難看。", fid)
         else:
             _beat_player(w, c, ln, loc)
 
@@ -1089,7 +1089,7 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
     fid = w.add_fact("debt_beating", {"attacker": c, "victim": "player", "lender": ln["lender"]}, place=loc,
                      importance=4, known_by=[c], witnesses=sim.witnesses_at(w, loc, exclude=(c,)))
     w.learn("player", fid, "self")
-    sim.beat(w, "action", f"{w.name(c)}的拳頭落在你的肚子上，你彎下腰，又挨了兩腳。「這是利息。」", fid)
+    sim.beat(w, "action", f"{T.of(T.seen_name(w, c))}拳頭落在你的肚子上，你彎下腰，又挨了兩腳。「這是利息。」", fid)
 
 
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
