@@ -58,7 +58,7 @@ class SceneCallTests(unittest.TestCase):
         self.assertIsNotNone(collector)
 
     def test_look_tells_two_strangers_apart(self):
-        for seed in range(1, 40):
+        for seed in range(1, 160):        # 兩個同身分的陌生人很少見（新面孔），多試一些種子
             w = opening(seed)
             roles = {}
             for nid in townsfolk(w):
