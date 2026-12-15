@@ -63,9 +63,18 @@ def choose(w, policy: str, state: dict) -> str:
     if P.jailed(w):
         return ids[0]
     if p.get("talking_to"):
-        if policy != "idle" and "buy_tools" in kinds and state.get("tools_try") != w.day:
+        from . import vocation
+
+        wants_herbs = "herbal" in vocation.stall_trades(w) or state.get("gather_any")
+        if policy != "idle" and wants_herbs and "buy_tools" in kinds and state.get("tools_try") != w.day:
             state["tools_try"] = w.day
             return kinds["buy_tools"]
+        if policy != "idle" and "buy_iron" in kinds and state.get("iron_try") != w.day:
+            state["iron_try"] = w.day
+            return kinds["buy_iron"]
+        if policy != "idle" and "sell_herbs" in kinds and state.get("sell_try") != w.day:
+            state["sell_try"] = w.day
+            return kinds["sell_herbs"]
         if policy != "idle" and "work" in kinds:
             return kinds["work"]
         return "end_talk" if "end_talk" in ids else ids[-1]
@@ -90,14 +99,48 @@ def choose(w, policy: str, state: dict) -> str:
         return "wait"
     from . import herbs, vocation
 
-    # 賣藥草的：先買藥鋤（錢夠、賣家有貨），身上沒藥草就趁早上山採
-    herbal = "herbal" in vocation.stall_trades(w)
+    # 賣藥草的：先買藥鋤（錢夠、賣家有貨），身上沒藥草就趁早上山採。
+    # state["gather_any"]（herbstats 用）：不會草藥的出身也上山採，採到的拿去濟世堂賣
+    stall_herbal = "herbal" in vocation.stall_trades(w)
+    herbal = stall_herbal or state.get("gather_any")
+    if herbal and not stall_herbal and herbs.count(w) and state.get("sell_go") != w.day and \
+            w.period not in NIGHT_PERIODS and (herbs.count(w) >= 4 or p.get("gathered_day") == w.day):
+        bai = w.npcs.get(herbs.BUYER)
+        if bai and w.free(herbs.BUYER) and bai["location"]:
+            if bai["location"] == loc and f"talk:{herbs.BUYER}" in ids:
+                state["sell_go"] = w.day
+                return f"talk:{herbs.BUYER}"
+            nxt = path_step(loc, bai["location"])
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
     if herbal and not herbs.has_tools(w) and p["money"] >= herbs.TOOL_PRICE + 12 and state.get("tools_try") != w.day:
-        seller = next((n for n in herbs.seller_ids(w) if herbs.stock(w, n) > 0 and w.free(n)), None)
+        seller = next((n for n in herbs.seller_ids(w) if herbs.stock(w, n) > 0 and w.free(n)
+                       and p["money"] >= herbs.price(n) + 12 and w.npcs[n]["location"]), None)
         if seller:
             if w.npcs[seller]["location"] == loc and f"talk:{seller}" in ids:
                 return f"talk:{seller}"
             nxt = path_step(loc, w.npcs[seller]["location"])
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
+    if herbal and not herbs.has_tools(w) and policy != "idle" and not herbs.active_sellers(w):
+        # 鎮上沒人賣藥鋤了（暫時賣完的話就等行商補貨）：自己綁一副（木柄藤條上山砍、鐵件跟船家或行商買）
+        got = herbs.inv(w)
+        if "make_tools" in kinds:
+            return "make_tools"
+        if "cut_wood" in kinds:
+            return "cut_wood"
+        if not got.get(herbs.IRON) and state.get("iron_go") != w.day:
+            src = next((n for n in herbs.IRON_SELLERS if herbs.iron_stock(w, n) > 0 and w.free(n)
+                        and w.npcs[n]["location"] and p["money"] >= herbs.IRON_PRICE[n] + 12), None)
+            if src:
+                if w.npcs[src]["location"] == loc and f"talk:{src}" in ids:
+                    state["iron_go"] = w.day
+                    return f"talk:{src}"
+                nxt = path_step(loc, w.npcs[src]["location"])
+                if nxt and f"move:{nxt}" in ids:
+                    return f"move:{nxt}"
+        if not got.get(herbs.WOOD) and p.get("wood_day") != w.day and w.period in herbs.GATHER_PERIODS:
+            nxt = path_step(loc, "gate")
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
     if "gather" in kinds and herbs.count(w) < 4:
