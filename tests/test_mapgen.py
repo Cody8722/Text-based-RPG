@@ -130,6 +130,33 @@ class HardConditions(unittest.TestCase):
             self.assertLessEqual(min(abs(pts[k][0] - cx) + abs(pts[k][1] - cy) for k in inside) // 10,
                                  t["w"] // 4, s)
 
+    def test_canal_follows_the_grid(self):
+        """城裡的河整治成順著坊格的河道：坊不被切成殘塊，河道佔一條（或轉一個直角的兩條）街線，不當大街；
+        水門開在河道口，離城門至少一個坊距。"""
+        for s in range(1, 41):
+            m = gen(s)
+            t = m["town"]
+            self.assertTrue(all(b["shape"] is None and not b["cut"] for b in m["blocks"]), s)
+            self.assertFalse(any(b["kind"] == "water" for b in m["blocks"]), s)
+            L, R, T, B = 10 * t["x"], 10 * (t["x"] + t["w"]), 10 * t["y"], 10 * (t["y"] + t["h"])
+            xs = {10 * (t["x"] + g * t["pitch"]) + 5 for g in range(1, t["grid"])}
+            ys = {10 * (t["y"] + g * t["pitch"]) + 5 for g in range(1, t["grid"])}
+            inside = [(x, y) for x, y in m["river"]["line"] if L + 15 <= x < R - 15 and T + 15 <= y < B - 15]
+            off = [(x, y) for x, y in inside
+                   if min(abs(x - v) for v in xs) > 9 and min(abs(y - v) for v in ys) > 9]
+            self.assertEqual(off, [], s)                       # 城裡的河道點都落在街線上（轉角的斜角容許一點）
+            for mm in m["mains"]:
+                line = (xs if mm["dir"] == "v" else ys)
+                pos = 10 * ((t["x"] if mm["dir"] == "v" else t["y"]) + mm["index"] * t["pitch"]) + 5
+                self.assertIn(pos, line)
+                on = [p for p in inside if abs((p[0] if mm["dir"] == "v" else p[1]) - pos) <= 2]
+                self.assertLess(len(on), 4, s)                 # 大街不跟河道同一條線
+            nodes = m["graph"]["nodes"]
+            for wg in (g for g in m["gates"] if g["to"] == "water"):
+                for cg in (g for g in m["gates"] if g["node"]):
+                    (ax, ay), (bx, by) = wg["xy"], nodes[cg["node"]]["xy"]
+                    self.assertGreaterEqual(abs(ax - bx) + abs(ay - by), t["pitch"], s)
+
     def test_places_spread_over_wards(self):
         """地點分散：坊夠多時，一個坊只放一個地點（市不算）。"""
         for s in range(1, 41):

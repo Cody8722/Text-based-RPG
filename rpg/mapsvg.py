@@ -6,7 +6,12 @@
 
 from __future__ import annotations
 
+import base64
+import struct
+import zlib
 from xml.sax.saxutils import escape
+
+from . import mapdecor
 
 PX = 10   # 一格幾個像素（河道與削角的座標是十分之一格，剛好等於像素）
 
@@ -50,6 +55,69 @@ def _inside_px(poly, x, y) -> bool:
     return inside
 
 
+
+def _terrain_png(hh: list, c: int, size: int) -> str:
+    """粗高度格雙線性內插成 size×size 的小圖：低處淡、高處濃，加上光從西北來的山影。回傳 base64 PNG。"""
+    lo, hi = min(hh), max(hh)
+    span = max(1, hi - lo)
+
+    def H(x, y):
+        x = min(c - 1.0, max(0.0, x))
+        y = min(c - 1.0, max(0.0, y))
+        x0, y0 = int(x), int(y)
+        x1, y1 = min(c - 1, x0 + 1), min(c - 1, y0 + 1)
+        fx, fy = x - x0, y - y0
+        a = hh[y0 * c + x0] * (1 - fx) + hh[y0 * c + x1] * fx
+        b = hh[y1 * c + x0] * (1 - fx) + hh[y1 * c + x1] * fx
+        return (a * (1 - fy) + b * fy - lo) / span
+
+    rows = []
+    k = c / size
+    for py in range(size):
+        row = bytearray([0])
+        for px in range(size):
+            x, y = px * k - 0.5, py * k - 0.5
+            v = H(x, y)
+            sh = (H(x + 0.5, y) - H(x - 0.5, y)) + (H(x, y + 0.5) - H(x, y - 0.5))
+            g = 244 - v * 110 - sh * 220
+            g = max(70, min(250, g))
+            row += bytes((int(g), int(g - 3 - v * 10), int(g - 12 - v * 22)))
+        rows.append(bytes(row))
+    raw = zlib.compress(b"".join(rows), 9)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) \
+        + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+    return base64.b64encode(png).decode()
+
+
+def _mountain_paths(g: dict):
+    """一座山的亮面、暗面、輪廓線（SVG path）。山坡是弧線，峰頭往坡緩的那邊偏，副峰比主峰矮。"""
+    x, y, w, h, sk, tips = g["x"], g["y"], g["w"], g["h"], g["skew"], g["tips"]
+    L, R = x - w / 2, x + w / 2
+    peaks = [(x + sk * w, y - h)]
+    if tips >= 2:
+        peaks.append((x + sk * w - w * 0.24, y - h * 0.68))
+    if tips >= 3:
+        peaks.append((x + sk * w + w * 0.22, y - h * 0.74))
+    peaks.sort()
+    d = f"M{L:.1f} {y:.1f}"
+    prev = (L, y)
+    for k, (px, py) in enumerate(peaks):
+        if k:
+            mx, my = (prev[0] + px) / 2, max(prev[1], py) + h * 0.14
+            d += f" Q{(prev[0] + mx) / 2:.1f} {my - h * 0.02:.1f} {mx:.1f} {my:.1f}"
+            prev = (mx, my)
+        d += f" Q{(prev[0] + px) / 2 - w * 0.04:.1f} {(prev[1] + py) / 2 - h * 0.12:.1f} {px:.1f} {py:.1f}"
+        prev = (px, py)
+    d += f" Q{(prev[0] + R) / 2 + w * 0.04:.1f} {(prev[1] + y) / 2 - h * 0.12:.1f} {R:.1f} {y:.1f}"
+    top = min(peaks, key=lambda p: p[1])
+    dark = (f"M{top[0]:.1f} {top[1]:.1f} Q{(top[0] + R) / 2 + w * 0.04:.1f} {(top[1] + y) / 2 - h * 0.12:.1f} {R:.1f} {y:.1f} "
+            f"L{top[0] + w * 0.08:.1f} {y:.1f} Q{top[0] + w * 0.02:.1f} {y - h * 0.5:.1f} {top[0]:.1f} {top[1]:.1f} Z")
+    return d + " Z", dark, d
+
 class _Boxes:
     def __init__(self):
         self.boxes = []
@@ -69,49 +137,55 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {W + 40}" width="{W}" height="{W + 40}" '
            f'font-family="serif">']
     out.append(f'<rect width="{W}" height="{W + 40}" fill="#f4efe3"/>')
-    # 地形：高度深淺＋山影，再描幾條等高線
+    deco = mapdecor.decorate(m)
+    # 地形：平滑的高度深淺＋山影（一張內嵌的小圖），再描幾條淡淡的等高線
     c = m["coarse"]["n"]
     hh = m["coarse"]["h"]
     f = n // c * PX
     lo, hi = min(hh), max(hh)
     span = max(1, hi - lo)
-    for y in range(c):
-        for x in range(c):
-            v = (hh[y * c + x] - lo) * 1000 // span
-            sh = _shade(hh, c, x, y)
-            base = 246 - v * 120 // 1000 + sh * 45 // 1024
-            g = max(60, min(250, base))
-            out.append(f'<rect x="{x * f}" y="{y * f}" width="{f + 0.5}" height="{f + 0.5}" '
-                       f'fill="rgb({g},{g - 4 - v // 120},{g - 14 - v // 60})"/>')
+    out.append(f'<image x="0" y="0" width="{W}" height="{W}" preserveAspectRatio="none" '
+               f'href="data:image/png;base64,{_terrain_png(hh, c, 256)}"/>')
     for k, lv in enumerate((0.3, 0.42, 0.54, 0.64, 0.74, 0.83, 0.91)):
         level = lo + int(span * lv)
         d = "".join(f"M{a[0]:.1f} {a[1]:.1f}L{b[0]:.1f} {b[1]:.1f}" for a, b in _contours(hh, c, f, level))
         if d:
-            out.append(f'<path d="{d}" stroke="#5a4a36" stroke-opacity="{0.22 + k * 0.08:.2f}" stroke-width="1" fill="none"/>')
-    # 山峰：高處的局部最高點畫一個山形（亮面、暗面）
-    def at(xx, yy):
-        return hh[min(c - 1, max(0, yy)) * c + min(c - 1, max(0, xx))]
-    rel = [hh[y * c + x] - sum(at(x + i, y + j) for i in range(-2, 3) for j in range(-2, 3)) // 25
-           for y in range(c) for x in range(c)]
-    for y in range(c):
-        for x in range(c):
-            v = hh[y * c + x]
-            if (v - lo) * 1000 // span < 450 or rel[y * c + x] <= 0:
-                continue
-            if any(rel[yy * c + xx] > rel[y * c + x] for yy in range(max(0, y - 2), min(c, y + 3))
-                   for xx in range(max(0, x - 2), min(c, x + 3))):
-                continue
-            tt = m["town"]
-            if tt["x"] - 2 <= (x + 0.5) * f / PX <= tt["x"] + tt["w"] + 2 and tt["y"] - 2 <= (y + 0.5) * f / PX <= tt["y"] + tt["h"] + 3:
-                continue                                    # 鎮裡不畫山
-            size = 8 + (v - lo) * 14 // span
-            X, Y = (x + 0.5) * f, (y + 0.5) * f
-            out.append(f'<path d="M{X - size:.1f} {Y + size * 0.6:.1f}L{X:.1f} {Y - size:.1f}L{X:.1f} {Y + size * 0.6:.1f}Z" '
-                       f'fill="#d8cfbd"/>')
-            out.append(f'<path d="M{X:.1f} {Y - size:.1f}L{X + size:.1f} {Y + size * 0.6:.1f}L{X:.1f} {Y + size * 0.6:.1f}Z" '
-                       f'fill="#8c7c62"/>')
-            out.append(f'<path d="M{X - size:.1f} {Y + size * 0.6:.1f}L{X:.1f} {Y - size:.1f}L{X + size:.1f} {Y + size * 0.6:.1f}" '
-                       f'fill="none" stroke="#3e3426" stroke-width="1.2"/>')
+            out.append(f'<path d="{d}" stroke="#5a4a36" stroke-opacity="{0.12 + k * 0.05:.2f}" stroke-width="0.8" fill="none"/>')
+    # 鎮外：田、路、村、渡口
+    for fd in deco["fields"]:
+        x, y, w, h = fd["r"]
+        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{"#b9c79a" if fd["wet"] else "#cfc79a"}" '
+                   f'fill-opacity="0.55" stroke="#8a8a60" stroke-width="0.5"/>')
+        for k in range(2, (h if fd["rows"] == "h" else w), 4):
+            if fd["rows"] == "h":
+                out.append(f'<line x1="{x}" y1="{y + k}" x2="{x + w}" y2="{y + k}" stroke="#8a8a60" stroke-width="0.4"/>')
+            else:
+                out.append(f'<line x1="{x + k}" y1="{y}" x2="{x + k}" y2="{y + h}" stroke="#8a8a60" stroke-width="0.4"/>')
+    for r in deco["roads"]:
+        d = "M" + " L".join(f"{x} {y}" for x, y in r["pts"])
+        if r["kind"] == "road":
+            out.append(f'<path d="{d}" stroke="#7a6446" stroke-width="{4 if r["to"] == "road" else 2.5}" fill="none" '
+                       f'stroke-linecap="round" stroke-linejoin="round"/>')
+        else:
+            out.append(f'<path d="{d}" stroke="#6a5438" stroke-width="1.6" stroke-dasharray="4 3" fill="none"/>')
+    for v in deco["villages"]:
+        for x, y, r, _ in v["trees"]:
+            out.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#6f8a5a" fill-opacity="0.7"/>')
+        for x, y, w, h in v["houses"]:
+            out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#8a6f4e" stroke="#4a3a28" stroke-width="0.5"/>')
+    for fe in deco["ferries"]:
+        (x, y), (dx, dy) = fe["xy"], fe["dir"]
+        ln = max(1.0, (dx * dx + dy * dy) ** 0.5)
+        nx, ny = -dy / ln, dx / ln
+        out.append(f'<line x1="{x - nx * 18:.1f}" y1="{y - ny * 18:.1f}" x2="{x + nx * 18:.1f}" y2="{y + ny * 18:.1f}" '
+                   f'stroke="#3e3426" stroke-width="1" stroke-dasharray="2 2"/>')
+        out.append(f'<ellipse cx="{x + nx * 6:.1f}" cy="{y + ny * 6:.1f}" rx="5" ry="2" fill="#5a4630"/>')
+    # 山：位置與大小照高度，形狀照坡向（陡的那邊短），一到三個峰頭
+    for g in deco["mountains"]:
+        light, dark, line = _mountain_paths(g)
+        out.append(f'<path d="{light}" fill="#e6dcc6" fill-opacity="0.92"/>')
+        out.append(f'<path d="{dark}" fill="#6e5d45" fill-opacity="{0.35 + g["v"] * 0.4:.2f}"/>')
+        out.append(f'<path d="{line}" fill="none" stroke="#3e3426" stroke-width="1"/>')
     # 河：曲線，粗細照河寬
     pts, ws = m["river"]["line"], m["river"]["w"]
     for k in range(len(pts) - 1):
@@ -134,6 +208,24 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
         elif b["kind"] != "water":
             out.append(f'<rect x="{x * PX}" y="{y * PX}" width="{w * PX}" height="{h * PX}" fill="{fills[b["kind"]]}" '
                        f'stroke="{stroke}" stroke-width="1.5"/>')
+    # 坊裡：巷子、院牆、屋、樹
+    for bid, bd in deco["blocks"].items():
+        for x, y, w, h in deco["lanes"][bid]:
+            out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#e2d6bd"/>')
+        for it in bd["items"]:
+            x, y, w, h = it["r"]
+            k = it["k"]
+            if k == "tree":
+                out.append(f'<circle cx="{x}" cy="{y}" r="{w}" fill="#6f8a5a" fill-opacity="0.75"/>')
+            elif k == "court":
+                out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#efe6d2" stroke="#7a6446" stroke-width="0.8"/>')
+            elif k == "yard":
+                out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#e8dcc0" stroke="#9a8a6a" stroke-width="0.5" stroke-dasharray="2 1"/>')
+            elif k == "field":
+                out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#c9c897" fill-opacity="0.7"/>')
+            else:
+                col = {"house": "#9c7f5a", "big": "#7a4f35", "stall": "#b86b45"}[k]
+                out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{col}" stroke="#3f3122" stroke-width="0.4"/>')
     # 街道
     nodes = m["graph"]["nodes"]
     mains = {(mm["dir"], (t["y"] if mm["dir"] == "h" else t["x"]) + mm["index"] * t["pitch"]) for mm in m["mains"]}
@@ -179,6 +271,14 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
         texts.append(f'<text x="{tx}" y="{y * PX + 9}" font-size="11" fill="#8a3b2a" stroke="#f4efe3" stroke-width="3" '
                      f'paint-order="stroke">{word}</text>')
         boxes.add((min(tx, x * PX - 3), y * PX - 3, len(word) * 11 + 22, 16))
+    for fe in deco["ferries"]:
+        x, y = fe["xy"]
+        for bx, by in ((x + 10, y - 14), (x + 10, y + 18), (x - 34, y - 14), (x - 34, y + 18)):
+            if boxes.fits((bx, by - 11, 24, 13)):
+                boxes.add((bx, by - 11, 24, 13))
+                texts.append(f'<text x="{bx}" y="{by}" font-size="11" fill="#3e3426" stroke="#f4efe3" stroke-width="2.5" '
+                             f'paint-order="stroke">渡口</text>')
+                break
     for pid in sorted(m["places"]):
         p = m["places"][pid]
         x, y = p["xy"]
@@ -219,7 +319,8 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
                 continue
             if boxes.fits(box):
                 boxes.add(box)
-                texts.append(f'<text x="{tx}" y="{ty}" font-size="11" fill="#7a6a50">{escape(b["name"])}</text>')
+                texts.append(f'<text x="{tx}" y="{ty}" font-size="11" fill="#5d4e38" stroke="#f4efe3" stroke-width="2.5" '
+                             f'paint-order="stroke">{escape(b["name"])}</text>')
                 break
     out.extend(texts)
     out.append(f'<text x="8" y="{W + 26}" font-size="15" fill="#221c14">{escape(title)}　種子 {m["seed"]}'
