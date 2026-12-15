@@ -54,7 +54,7 @@
     const n = m.coarse.n, h = m.coarse.h, f = (m.size / n) * U;
     const lo = Math.min(...h), hi = Math.max(...h), span = Math.max(1, hi - lo);
     const at = (x, y) => h[Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))];
-    // 粗高度格 → 一張小圖：高處墨濃（六層），再加山影（光從西北來，背光的坡更濃），交給瀏覽器平滑放大、暈染毛邊
+    // 粗高度格 → 一張小圖：高處墨濃、背光的坡更濃（光從西北來），交給瀏覽器平滑放大、暈染毛邊
     const c = document.createElement("canvas");
     c.width = n;
     c.height = n;
@@ -62,56 +62,122 @@
     const img = ctx.createImageData(n, n);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const i = y * n + x;
-      const band = Math.floor(((h[i] - lo) / span) * 6) / 6;
+      const v = (h[i] - lo) / span;
       const shade = ((at(x + 1, y) - at(x - 1, y)) + (at(x, y + 1) - at(x, y - 1))) / span;   // 正＝背光
       img.data[i * 4] = 52; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 36;
-      img.data[i * 4 + 3] = Math.max(0, Math.min(235, Math.round(8 + band * 100 + shade * 260)));
+      img.data[i * 4 + 3] = Math.max(0, Math.min(225, Math.round(6 + v * v * 130 + shade * 300)));
     }
     ctx.putImageData(img, 0, 0);
     const g = el("g", { "aria-hidden": "true", filter: "url(#wash)" }, svg);
     el("image", { href: c.toDataURL(), x: -f / 2, y: -f / 2, width: n * f + f, height: n * f + f,
                   preserveAspectRatio: "none", style: "image-rendering:auto" }, g);
-    // 山：比四周高出一截的地方畫山形（近處的一層層疊上去），避開鎮的範圍
-    const t = m.town, peaks = [];
-    const rel = [];
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      let sum = 0;
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) sum += at(x + i, y + j);
-      rel.push(h[y * n + x] - sum / 25);
-    }
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const v = h[y * n + x], r = rel[y * n + x];
-      if ((v - lo) / span < 0.42 || r <= 0) continue;
-      let top = true;
-      for (let dy = -2; dy <= 2 && top; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const yy = y + dy, xx = x + dx;
-        if (yy < 0 || xx < 0 || yy >= n || xx >= n) continue;
-        if (rel[yy * n + xx] > r) { top = false; break; }
+  }
+
+  function mountainPath(gm) {
+    // 跟上帝視角同一套形狀：山坡是弧線，峰頭往坡緩的那邊偏，副峰比主峰矮
+    const { x, y, w, h, skew, tips } = gm;
+    const L = x - w / 2, R = x + w / 2;
+    const peaks = [[x + skew * w, y - h]];
+    if (tips >= 2) peaks.push([x + skew * w - w * 0.24, y - h * 0.68]);
+    if (tips >= 3) peaks.push([x + skew * w + w * 0.22, y - h * 0.74]);
+    peaks.sort((a, b) => a[0] - b[0]);
+    let d = `M${L} ${y}`, prev = [L, y];
+    peaks.forEach(([px, py], k) => {
+      if (k) {
+        const mx = (prev[0] + px) / 2, my = Math.max(prev[1], py) + h * 0.14;
+        d += ` Q${(prev[0] + mx) / 2} ${my - h * 0.02} ${mx} ${my}`;
+        prev = [mx, my];
       }
-      const px = (x + 0.5) * f, py = (y + 0.5) * f;
-      const inTown = px > t.x * U - 30 && px < (t.x + t.w) * U + 40 && py > t.y * U - 30 && py < (t.y + t.h) * U + 50;
-      if (top && !inTown) peaks.push([v, px, py]);
-    }
-    peaks.sort((a, b) => a[2] - b[2]);          // 遠的（上面的）先畫，近的蓋上去
+      d += ` Q${(prev[0] + px) / 2 - w * 0.04} ${(prev[1] + py) / 2 - h * 0.12} ${px} ${py}`;
+      prev = [px, py];
+    });
+    d += ` Q${(prev[0] + R) / 2 + w * 0.04} ${(prev[1] + y) / 2 - h * 0.12} ${R} ${y}`;
+    const top = peaks.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const dark = `M${top[0]} ${top[1]} Q${(top[0] + R) / 2 + w * 0.04} ${(top[1] + y) / 2 - h * 0.12} ${R} ${y} ` +
+                 `L${top[0] + w * 0.08} ${y} Q${top[0] + w * 0.02} ${y - h * 0.5} ${top[0]} ${top[1]} Z`;
+    return { outline: d, dark, top };
+  }
+
+  function mountains(m) {
+    // 山：位置、大小都照高度（伺服器的 decor 算好），遠的先畫、近的蓋上去；暗面濃墨，再加兩三筆皴
     const mg = el("g", { filter: "url(#dry)", "aria-hidden": "true" }, svg);
-    for (const [v, px, py] of peaks) {
-      const s = 18 + 40 * (v - lo) / span;
-      for (const [ox, k, dark] of [[-s * 0.55, 0.6, 0.5], [s * 0.5, 0.7, 0.6], [0, 1, 0.85]]) {
-        const w = s * k, x0 = px + ox, base = py + s * 0.35, top = base - w * 0.95;
-        // 山體：亮面淡、暗面濃
-        el("path", {
-          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${top} ` +
-             `Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base} Z`,
-          fill: "#f3ecdc", "fill-opacity": 0.45,
-        }, mg);
-        el("path", {
-          d: `M${x0} ${top} Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base} L${x0 + w * 0.15} ${base} Q${x0 + w * 0.05} ${base - w * 0.5} ${x0} ${top} Z`,
-          fill: "url(#peak)", "fill-opacity": dark,
-        }, mg);
-        el("path", {
-          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${top} Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base}`,
-          fill: "none", stroke: "#2a241d", "stroke-opacity": 0.55 * dark + 0.2, "stroke-width": 1.3,
-        }, mg);
+    for (const gm of m.decor.mountains) {
+      const p = mountainPath(gm);
+      el("path", { d: p.outline + " Z", fill: "#efe7d6", "fill-opacity": 0.9 }, mg);
+      el("path", { d: p.dark, fill: "#2a241d", "fill-opacity": (0.22 + gm.v * 0.4).toFixed(2) }, mg);
+      el("path", { d: p.outline, fill: "none", stroke: "#2a241d", "stroke-opacity": (0.45 + gm.v * 0.4).toFixed(2), "stroke-width": 1.4 }, mg);
+      const [tx, ty] = p.top;
+      for (let k = 1; k <= 2; k++) {
+        const yy = ty + gm.h * (0.3 + k * 0.2), xx = tx + gm.w * 0.06 * k;
+        el("path", { d: `M${xx} ${yy} q${gm.w * 0.08} ${gm.h * 0.08} ${gm.w * 0.14} ${gm.h * 0.22}`, fill: "none",
+                     stroke: "#2a241d", "stroke-opacity": 0.35, "stroke-width": 1 }, mg);
+      }
+    }
+  }
+
+  function outskirts(m) {
+    const d = m.decor;
+    // 田：淡淡一塊，壟線幾條
+    const fg = el("g", { "aria-hidden": "true", filter: "url(#brush)" }, svg);
+    for (const fd of d.fields) {
+      const [x, y, w, h] = fd.r;
+      el("rect", { x, y, width: w, height: h, fill: fd.wet ? "#7f9a74" : "#a39a62", "fill-opacity": 0.16,
+                   stroke: "#5d5838", "stroke-opacity": 0.3, "stroke-width": 0.7 }, fg);
+      const len = fd.rows === "h" ? h : w;
+      for (let k = 3; k < len; k += 4) {
+        const ln = el("line", fd.rows === "h" ? { x1: x + 1, y1: y + k, x2: x + w - 1, y2: y + k } : { x1: x + k, y1: y + 1, x2: x + k, y2: y + h - 1 }, fg);
+        ln.setAttribute("stroke", "#5d5838");
+        ln.setAttribute("stroke-opacity", 0.22);
+        ln.setAttribute("stroke-width", 0.5);
+      }
+    }
+    // 路：官道粗、旁門細、上山是虛線小路
+    const rg = el("g", { "aria-hidden": "true", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", filter: "url(#brush)" }, svg);
+    for (const r of d.roads) {
+      const path = smoothPath(r.pts);
+      if (r.kind === "trail") {
+        el("path", { d: path, stroke: "#3b342a", "stroke-opacity": 0.55, "stroke-width": 1.4, "stroke-dasharray": "4 4" }, rg);
+      } else {
+        el("path", { d: path, stroke: "#3b342a", "stroke-opacity": r.to === "road" ? 0.5 : 0.35, "stroke-width": r.to === "road" ? 3.6 : 2.2 }, rg);
+      }
+    }
+    // 村：幾間小屋、幾棵樹
+    const vg = el("g", { "aria-hidden": "true", filter: "url(#brush)" }, svg);
+    for (const v of d.villages) {
+      for (const [x, y, r] of v.trees) el("circle", { cx: x, cy: y, r: r + 0.5, fill: "#2a241d", "fill-opacity": 0.22 }, vg);
+      for (const [x, y, w, h] of v.houses) el("rect", { x, y, width: w, height: h, fill: "#2a241d", "fill-opacity": 0.5 }, vg);
+    }
+  }
+
+  function ferries(m) {
+    // 渡口：橫過河的擺渡虛線、一條小船
+    const g = el("g", { "aria-hidden": "true" }, svg);
+    for (const fe of m.decor.ferries) {
+      const [x, y] = fe.xy, [dx, dy] = fe.dir, l = Math.hypot(dx, dy) || 1;
+      const nx = -dy / l, ny = dx / l;
+      el("line", { x1: x - nx * 18, y1: y - ny * 18, x2: x + nx * 18, y2: y + ny * 18, stroke: "#2a241d",
+                   "stroke-opacity": 0.6, "stroke-width": 1, "stroke-dasharray": "2 2" }, g);
+      const a = Math.atan2(dy, dx) * 180 / Math.PI;
+      el("path", { d: "M-6 -1.5 Q0 3 6 -1.5 Z", fill: "#2a241d", "fill-opacity": 0.75,
+                   transform: `translate(${x + nx * 6} ${y + ny * 6}) rotate(${a.toFixed(1)})` }, g);
+    }
+  }
+
+  function wardInside(m) {
+    // 坊裡：巷子、院牆、屋舍、樹；富坊院落大、貧坊屋擠、市是一排排攤棚
+    const g = el("g", { "aria-hidden": "true", filter: "url(#brush)" }, svg);
+    for (const [bid, bd] of Object.entries(m.decor.blocks)) {
+      for (const [x, y, w, h] of m.decor.lanes[bid] || []) el("rect", { x, y, width: w, height: h, fill: "#f3ecdc", "fill-opacity": 0.8 }, g);
+      for (const it of bd.items) {
+        const [x, y, w, h] = it.r;
+        if (it.k === "tree") el("circle", { cx: x, cy: y, r: w, fill: "#2a241d", "fill-opacity": 0.2 }, g);
+        else if (it.k === "court") el("rect", { x, y, width: w, height: h, fill: "none", stroke: "#2a241d", "stroke-opacity": 0.4, "stroke-width": 0.8 }, g);
+        else if (it.k === "yard") el("rect", { x, y, width: w, height: h, fill: "none", stroke: "#2a241d", "stroke-opacity": 0.3, "stroke-width": 0.6, "stroke-dasharray": "2 2" }, g);
+        else if (it.k === "field") el("rect", { x, y, width: w, height: h, fill: "#7f9a74", "fill-opacity": 0.18 }, g);
+        else {
+          const op = { house: 0.42, big: 0.62, stall: 0.45 }[it.k];
+          el("rect", { x, y, width: w, height: h, fill: it.k === "stall" ? "#7a3322" : "#2a241d", "fill-opacity": op }, g);
+        }
       }
     }
   }
@@ -296,6 +362,18 @@
       }
       boxes.push({ x: X - 10, y: Y - 10, w: 20, h: 20 });
     }
+    // 渡口
+    for (const fe of m.decor.ferries) {
+      const [x, y] = fe.xy;
+      for (const [bx, by] of [[x + 10, y - 12], [x + 10, y + 18], [x - 36, y - 12], [x - 36, y + 18]]) {
+        const box = { x: bx, y: by - 12, w: 26, h: 14 };
+        if (fits(box)) {
+          boxes.push(box);
+          el("text", { x: bx, y: by, "font-size": 11, fill: "#2a241d", class: "halo" }, lg).textContent = "渡口";
+          break;
+        }
+      }
+    }
     // 地點：小朱點＋招牌名；名字擺不下就換個方向
     const ids = Object.keys(m.places).sort();
     for (const id of ids) {
@@ -329,7 +407,7 @@
           .every(([px, py]) => inside(poly, px, py));
         if (ok && fits(box)) {
           boxes.push(box);
-          el("text", { x: tx, y: ty, "font-size": 10.5, fill: "#5d544a", "fill-opacity": 0.8 }, lg).textContent = b.name;
+          el("text", { x: tx, y: ty, "font-size": 10.5, fill: "#4a4238", class: "halo" }, lg).textContent = b.name;
           break;
         }
       }
@@ -345,12 +423,16 @@
     defs();
     el("rect", { x: -400, y: -400, width: world.w + 800, height: world.h + 800, fill: "#f3ecdc" }, svg);
     terrain(m);
+    outskirts(m);
+    mountains(m);
     river(m);
+    ferries(m);
     town(m);
+    wardInside(m);
     labels(m);
     el("rect", { x: -400, y: -400, width: world.w + 800, height: world.h + 800, filter: "url(#paper)",
                  opacity: 0.28, "pointer-events": "none", style: "mix-blend-mode:multiply" }, svg);
-    const t = m.town, pad = 9;
+    const t = m.town, pad = 15;          // 連鎮外的路、田、山一起看
     home = { x: (t.x - pad) * U, y: (t.y - pad) * U, w: (t.w + 2 * pad) * U, h: (t.h + 2 * pad) * U };
     vb = { ...home };
     apply();

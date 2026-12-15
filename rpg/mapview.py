@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from . import mapgen
+from . import mapdecor, mapgen
 from .content.locations import LOCATIONS
 from .content.townplan import TOWN
 
@@ -54,6 +54,9 @@ def project(m: dict) -> dict:
         else:
             x = t["x"] + mm["index"] * t["pitch"]
             mains.append({"name": mm["name"], "a": [x, t["y"]], "b": [x, t["y"] + t["h"]], "long": mm["long"]})
+    decor = mapdecor.decorate(m)
+    for r in decor["roads"]:
+        r.pop("cells", None)             # 找路用的粗格，畫圖用不到
     return {
         "version": m["version"],
         "size": m["size"],
@@ -67,4 +70,5 @@ def project(m: dict) -> dict:
         "bridges": [list(br["xy"]) for br in m["bridges"]],
         "gates": gates,
         "places": places,
+        "decor": decor,                  # 畫面裝飾（屋舍、路、田、村、渡口、山形），不是世界裡的東西
     }

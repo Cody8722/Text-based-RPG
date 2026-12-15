@@ -25,7 +25,7 @@ class Projection(unittest.TestCase):
         """平面圖只給畫圖要的形狀：不給街道圖的節點代號與邊長、生成用的種子與重抽次數。"""
         p = mapview.preview(5)
         self.assertEqual(set(p), {"version", "size", "mountain", "coarse", "river", "town", "blocks", "streets",
-                                  "mains", "bridges", "gates", "places"})
+                                  "mains", "bridges", "gates", "places", "decor"})
         text = json.dumps(p, ensure_ascii=False)
         for leak in ('"graph"', '"node"', '"edge"', '"attempt"', '"seed"', "door_", '"_'):
             self.assertNotIn(leak, text)
