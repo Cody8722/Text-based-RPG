@@ -113,7 +113,7 @@ FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
                "alms_gruel": COST["eat"], "no_room": 0, "stall_closed": 0,
-               "gather": herbs.GATHER_TICKS, "gather_no_tool": 0, "gather_late": 0, "stall_empty": 0}
+               "gather": herbs.GATHER_TICKS, "cut_wood": herbs.WOOD_TICKS, "make_tools": herbs.MAKE_TICKS, "gather_no_tool": 0, "gather_late": 0, "stall_empty": 0}
 TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 # 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
@@ -256,6 +256,7 @@ def _available_actions(w: World) -> list[dict]:
         out.append(act_("work_dock", "到碼頭扛貨賺點錢", "here"))
     out += vocation.work_actions(w)
     out += herbs.actions(w)
+    out += herbs.make_actions(w)
     if loc == "tavern" and p["money"] >= DRINK_PRICE:
         out.append(act_("drink", f"要一壺酒，坐著聽人聊天（{DRINK_PRICE}文）", "here"))
     if loc == "den" and w.period in (3, 4, 5):
@@ -421,6 +422,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         vocation.do(w, kind, arg)
     elif kind == "gather":
         herbs.gather(w)
+    elif kind == "cut_wood":
+        herbs.cut_wood(w)
+    elif kind == "make_tools":
+        herbs.make(w)
     elif kind in ("gather_no_tool", "gather_late", "stall_empty"):
         sim.beat(w, "system", next(a["label"] for a in available_actions(w, promote=False) if a["id"] == action_id) + "。")
     elif kind in dialogue.TALK_KINDS or action_id == "say":
@@ -546,7 +551,7 @@ def check_collapse(w: World):
     if p["health"] > 0:
         return
     lost = p["money"] // 2
-    p["money"] -= lost
+    w.add_money("player", -lost, why="collapse")
     p["talking_to"] = None
     w.pending = None
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
@@ -696,7 +701,7 @@ def do_drink(w: World):
         w.transfer("player", owner, DRINK_PRICE)
         w.adjust_opinion(owner, "player", 2)
     else:
-        w.add_money("player", -DRINK_PRICE)
+        w.add_money("player", -DRINK_PRICE, why="drink_no_owner")
     sim.beat(w, "action", "你要了一壺溫酒，挑了個角落坐下，豎起耳朵聽四周的人聊天。")
     overhear(w, "tavern", 0.7)
     sim.advance(w, COST["drink"])
@@ -723,13 +728,13 @@ def do_gamble(w: World, bet: int):
         if house:
             w.transfer(house, "player", bet)
         else:
-            w.add_money("player", bet)
+            w.add_money("player", bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"骰子停下來，三個六。你贏了{bet}文。", f"「開——大！」你押對了，贏了{bet}文。"]))
     else:
         if house:
             w.transfer("player", house, bet)
         else:
-            w.add_money("player", -bet)
+            w.add_money("player", -bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"碗一掀，你輸了{bet}文。", f"莊家把你的{bet}文撥了過去，連看都沒看你一眼。"]))
     overhear(w, "den", 0.3)
     sim.advance(w, COST["gamble"])
@@ -1002,7 +1007,7 @@ def player_daily(w: World):
     if p["money"] < cost:
         cost = market.meal_price(w)    # 講究不起了，就跟大家一樣吃
     if p["money"] >= cost:
-        p["money"] -= cost
+        w.add_money("player", -cost, why="player_daily")
         p["hungry_days"] = 0
         # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
         note = f"新的一天。吃飯、雜用花掉了{cost}文，身上還剩{p['money']}文。"

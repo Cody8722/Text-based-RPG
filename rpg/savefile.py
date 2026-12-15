@@ -17,6 +17,8 @@
   它只影響「怎麼說」，不是世界狀態；搬出來之後，換一套措辭，世界雜湊照樣一樣。仍然跟世界存在同一個檔案裡、一起讀寫。
 - 版本 5：賣的藥草要上山採、會枯、要工具（rpg/herbs.py）。玩家行囊多了 `herbs`（一批一批：[採的那天, 幾把]）與 `herb_tools`；
   雜貨攤的攤主多了 `goods`（藥鋤、藥簍的存貨）。舊存檔補上空的行囊與開局那幾副存貨。
+- 版本 6：誰都能上山採藥，不會草藥的人會採錯。一批藥草從 `[採的那天, 幾把]` 變成 `[採的那天, 採對的幾把, 採錯的幾把]`；
+  舊存檔的藥草都是會草藥的人採的，補上 0（沒有採錯的）。玩家上山的趟數 `herb_trips` 懶建立，不用遷移。
 
 改 world 結構時：把 SAVE_VERSION 加一，在 MIGRATIONS 補一個「舊版 → 新版」的函式（只吃 dict、回傳 dict），
 並在 tests/test_savefile.py 加一份舊版的樣本檔測試。不要直接改舊的遷移函式。
@@ -31,7 +33,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 5
+SAVE_VERSION = 6
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -99,7 +101,15 @@ def _v4_to_v5(d: dict) -> dict:
     return dict(d, version=5)
 
 
-MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5}
+def _v5_to_v6(d: dict) -> dict:
+    """版本 6：一批藥草多記「採錯的幾把」。版本 5 只有會草藥的人能採，不會採錯，補 0。其他一字不動。"""
+    world = d["world"]
+    inv = world["player"].setdefault("inventory", {})
+    inv["herbs"] = [list(b[:2]) + [0] for b in inv.get("herbs", [])]
+    return dict(d, version=6)
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5, 5: _v5_to_v6}
 
 
 def migrate(d: dict) -> tuple[dict, int]:

@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "c1e7c03c002a0a1c"      # 2026-12-15 催債拿多少改成真的擲骰（脾氣影響搜光機率，沒搜光時拿幾成再擲）：鎮民被收帳的人打完搜身拿的錢數不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "3b1922e26decb18b"      # 2026-12-15 藥鋤藥簍多了來路（行商直接賣、自己綁、沒人賣時鎮民擲骰接手），疊在 main d1ad571（#89、#67、#69）之上：世界多了船家的舊鐵、行商隨身的貨，鎮口多了砍木料的選項；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
