@@ -47,7 +47,8 @@
   同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
   說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
 - R6 告訴選單只列消息（第三、四輪試玩）：「告訴」的選項不能是對方講給你聽的事（你知道的每一段都是從他那裡聽來的）；
-  也不能是玩家自己的事（每一段玩家都是動手、欠錢、借出、答應、受醫治的那一方；被偷、被打、被救的苦主不算）。
+  也不能是玩家自己的事（每一段玩家都是動手、欠錢、借出、答應、受醫治的那一方；被偷、被打、被救的苦主不算）；
+  對方是這件事的當事人（失主、被指認的人；玩家說得出他不知道的事才會列）時，選項和說出口的句子講到他要叫「你」。
 - R3 閒話的口氣對得上（第二輪試玩；第三、四輪加：自己進鎮當新聞講、重講玩家早就知道的自己的事、
   討債的一方用欠債人的口氣講）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
@@ -412,6 +413,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _check_gone(run, w, aid)
             # ---- R6
             _check_tell_menu(run, w, v)
+            _check_told_party(run, w, beats, aid)
             # ---- R5
             _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
             # ---- L1
@@ -915,6 +917,28 @@ def _check_own_news(run: Run, w, beats, aid: str, knew: set):
                 run.flag("R3", "討債的一方用欠債人的口氣講", **sample)
 
 
+def _names_listener(w, nid: str, text: str) -> bool:
+    """text 裡用名字或稱呼叫了 nid（地名裡的人名不算）。"""
+    for loc in PLACE_NAMES:
+        text = text.replace(loc, "")
+    n = w.npcs[nid]
+    return any(x and x in text for x in (n.get("call"), n.get("name")))
+
+
+def _check_told_party(run: Run, w, beats, aid: str):
+    """R6：玩家當面把事情告訴當事人本人時，句子裡用第三人稱叫他。"""
+    if not aid.startswith("tell:"):
+        return
+    nid = w.player.get("talking_to")
+    fid = aid[5:]
+    if not nid or fid not in w.facts:
+        return
+    for b in beats:
+        m = re.match(r"你跟[^：「]{1,8}說：「(?P<said>[^」]*)」", b["text"])
+        if m and nid in w.facts[fid]["roles"].values() and _names_listener(w, nid, m.group("said")):
+            run.flag("R6", "「告訴」當事人本人卻用第三人稱叫他", text=b["text"][:160], action=aid, day=w.day)
+
+
 GONE_TYPES = P.GONE_TYPES                          # R4：被抓走、死了、逃了
 # 寫「眼前正在發生」的片段；回想、聽來的消息、告示這類講的是已經發生的事，提到他不算
 PRESENT_KINDS = {"action", "witness", "speech", "approach", "rapport", "ambient"}
@@ -982,6 +1006,9 @@ def _check_tell_menu(run: Run, w, v):
         story = speech.story_facts(w, "player", speech.story_key(w.facts[a["id"][5:]]))
         if story and all(p["knows"][f["id"]].get("src") == nid for f in story):
             run.flag("R6", "把對方講給你聽的事列成「告訴他」", label=a["label"], to=w.npcs[nid]["call"], day=w.day)
+        # 當事人本人（失主、被指認的人）聽得到新消息時才列，而且當面講到他要叫「你」，不能用第三人稱叫他
+        if any(nid in f["roles"].values() for f in story) and _names_listener(w, nid, a["label"]):
+            run.flag("R6", "「告訴」當事人本人卻用第三人稱叫他", label=a["label"], to=w.npcs[nid]["call"], day=w.day)
         # 每一段玩家都在裡頭、又都不是吃虧被幫的那一方：那是玩家自己的事，不是消息
         roles = [[r for r, who in f["roles"].items() if who == "player"] for f in story]
         if story and all(rs and not set(rs) & {"victim", "target"} for rs in roles):

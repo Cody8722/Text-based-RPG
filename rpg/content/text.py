@@ -279,6 +279,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
             from .. import bonds
 
             return bonds.player_called(w)
+        if ref and ref == listener:
+            return "你"     # 當面講到聽的人自己：叫「你」
         return seen_name(w, ref) if as_seen else _n(w, ref)
 
     amt = d.get("amount")
