@@ -155,14 +155,20 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
         out.append(f'<line x1="{x - nx * 18:.1f}" y1="{y - ny * 18:.1f}" x2="{x + nx * 18:.1f}" y2="{y + ny * 18:.1f}" '
                    f'stroke="#3e3426" stroke-width="1" stroke-dasharray="2 2"/>')
         out.append(f'<ellipse cx="{x + nx * 6:.1f}" cy="{y + ny * 6:.1f}" rx="5" ry="2" fill="#5a4630"/>')
-    # 山：位置與大小照高度，形狀照坡向（陡的那邊短），一到三個峰頭
+    # 山：沿稜線擺、大小照高度與突出程度，一到四個峰頭；外框用經過中點的曲線，山脊才不像摺紙
+    def soft(p, closed):
+        mids = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(p, p[1:])]
+        d = f"M{p[0][0]} {p[0][1]} L{mids[0][0]:.1f} {mids[0][1]:.1f}"
+        for k in range(1, len(mids)):
+            d += f" Q{p[k][0]} {p[k][1]} {mids[k][0]:.1f} {mids[k][1]:.1f}"
+        d += f" L{p[-1][0]} {p[-1][1]}"
+        return d + (" Z" if closed else "")
     for g in deco["mountains"]:
-        line = "M" + " L".join(f"{x} {y}" for x, y in g["pts"])
-        out.append(f'<path d="{line} Z" fill="#e8dfca" fill-opacity="0.95"/>')
+        out.append(f'<path d="{soft(g["pts"], True)}" fill="#e8dfca" fill-opacity="0.95"/>')
         for sh in g["shades"]:
-            out.append(f'<path d="M{" L".join(f"{x} {y}" for x, y in sh)} Z" fill="#6e5d45" '
-                       f'fill-opacity="{0.3 + g["v"] * 0.4:.2f}"/>')
-        out.append(f'<path d="{line}" fill="none" stroke="#3e3426" stroke-width="1" stroke-linejoin="round"/>')
+            out.append(f'<path d="{soft(sh, True)}" fill="#6e5d45" fill-opacity="{0.2 + g["v"] * 0.3:.2f}"/>')
+        out.append(f'<path d="{soft(g["pts"], False)}" fill="none" stroke="#3e3426" stroke-opacity="0.85" '
+                   f'stroke-width="1" stroke-linejoin="round"/>')
     t = m["town"]
     if t.get("wall"):
         out.append(f'<polygon points="{" ".join(f"{x},{y}" for x, y in t["wall"])}" fill="#efe6d2" fill-opacity="0.6"/>')
