@@ -458,6 +458,7 @@ def new_world(seed: int | None = None, background: str | None = None, skills=(),
     from . import herbs
 
     w.npcs["chenbo"]["goods"] = {herbs.TOOL: herbs.TOOL_STOCK}   # 雜貨攤開局帶著的幾副藥鋤、藥簍
+    w.npcs["laohe"]["goods"] = {herbs.IRON: herbs.BOAT_IRON}     # 船上換下來的幾塊舊鐵（自己綁藥鋤用）
     for tenant, landlord in TENANTS.items():
         w.npcs[tenant]["landlord"] = landlord
     from . import mind

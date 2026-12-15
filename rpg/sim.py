@@ -25,10 +25,11 @@ DEEP_NIGHT_PERIOD = 5
 # ---------------- 對玩家的輸出片段 ----------------
 def beat(w: World, kind: str, text: str, fid: str | None = None, **extra):
     """extra：給說書人的結構資訊（例如抵達片段的 scene="establish"／"return"），不影響世界。
-    here：這個片段發生的當下，玩家身邊有誰（動作花了時間、有人照作息離開之後，說書人仍知道剛才誰在場）。"""
+    here：這個片段發生的當下，玩家身邊有誰（動作花了時間、有人照作息離開之後，說書人仍知道剛才誰在場）。
+    tick：這個片段發生在哪一刻（playcheck 用來判斷「同一刻」；不進前端）。"""
     loc = w.player.get("location")
     here = w.present_npcs(loc) if loc else []
-    w.feed.append({"kind": kind, "text": text, "fid": fid, "here": here, **extra})
+    w.feed.append({"kind": kind, "text": text, "fid": fid, "here": here, "tick": w.clock, **extra})
 
 
 def player_here(w: World, place: str) -> bool:
@@ -73,6 +74,12 @@ def fmt(w: World, tpl: str, f: dict, names: dict | None = None) -> str:
             if field in names:
                 out.append(names[field][1] if field in seen else names[field][0])
                 seen.add(field)
+            elif field == "property":
+                # 產業名帶著主人的名字（「某某的雜貨攤」）：主人另有欄位照認得規則叫，這裡拿掉那一截（#72）；
+                # 其餘還沒對上臉的主人名字也拿掉（#67），免得越權叫出名字
+                owner = f["roles"].get("debtor") or f["roles"].get("owner")
+                name = T.owned_thing(w, str(data[field]), owner)
+                out.append(format(T.unmet_owner_stripped(w, name), spec or ""))
             else:
                 out.append(format(data[field], spec or ""))
         return "".join(out)
@@ -171,6 +178,7 @@ def period_tick(w: World):
     from . import bonds
 
     bonds.period_hook(w)
+    dun_hook(w)
     ambient(w)
 
 
@@ -203,12 +211,14 @@ def schedule(w: World, period: int, kind: str, **data):
 
 
 def run_scheduled(w: World):
+    """到了時辰的排程照順序執行。眼前一出事等玩家決定（pending），後面的排程先擱著、事情了結後的下一個時辰補上：
+    不然收帳的人剛擋住你的去路，同一刻又被捕頭扭走，回頭還能收你的錢。"""
     items = w.flags.get("_sched", [])
     keep = []
     for it in items:
         if it["day"] < w.day:
             continue
-        if it["day"] == w.day and it["period"] == w.period:
+        if it["day"] == w.day and it["period"] <= w.period and not w.pending:
             if it["kind"] == "collect":
                 collection_visit(w, it["loan"])
             elif it["kind"] == "arrest":
@@ -250,7 +260,9 @@ def day_start(w: World):
     promises.daily(w)
     investigate(w)
     trader(w)
-    from . import market
+    from . import herbs, market
+
+    herbs.takeover(w)
 
     market.daily(w)
     mischief(w)
@@ -286,6 +298,18 @@ def owner_of(w: World, prop: str) -> str | None:
     return p["owner"] if p else None
 
 
+# 客人付的錢夠店主過日子的店（客棧、賭坊、藥鋪）：店主靠客人付的錢過日子，
+# 不再另外每天平白多一份固定收入（那一份等於把生意重算一次，見 rpg/flows.py 的流水帳）。
+# 酒館、武館、船家的客人付的錢不夠（或幾乎沒有客人），留到勞動力那一層再一起改（2026-12-14 Cody 決定）。
+CUSTOMER_SHOPS = ("inn", "den", "pharmacy")
+
+
+def runs_customer_shop(w: World, nid: str) -> bool:
+    n = w.npcs[nid]
+    return any(pid in w.properties and w.properties[pid]["owner"] == nid and w.properties[pid]["place"] == n["work"]
+               for pid in CUSTOMER_SHOPS)
+
+
 def economy(w: World):
     mult = (w.prosperity + 50) / 100
     owned = {}
@@ -300,6 +324,8 @@ def economy(w: World):
             own_prop = [pid for pid, p in w.properties.items() if p["place"] == n["work"] and p.get("orig_owner", p["owner"]) == nid]
             if own_prop and owner_of(w, own_prop[0]) != nid:
                 pass
+            elif runs_customer_shop(w, nid):
+                pass                # 店主的進帳就是客人付的錢
             else:
                 inc = int(n["income"] * mult)
                 if w.weather == "雨" and n["work"] in ("market", "dock"):
@@ -467,39 +493,99 @@ DUN_WORD = {
 DUN_TAKE_PCT = {"mild": 10, "firm": 40, "harsh": 75}
 DUN_TOOK = {
     "all": ["{n}不由分說，把你身上的{got}文全拿了去：「這些先抵著。」", "{n}伸手就把你身上的{got}文都掏走了：「先抵一點是一點。」"],
-    "some": ["{n}從你身上拿了{got}文，又塞回幾文給你：「留著吃飯。剩下的，你自己看著辦。」",
-             "{n}數了{got}文收下，剩下幾文推回給你：「總不能讓你餓著。」"],
+    "some": ["{n}從你身上拿了{got}文，剩下的{left}文塞回給你：「這些你留著。欠的，你自己看著辦。」",
+             "{n}數了{got}文收下，剩下{left}文推回給你：「總不能讓你餓著。」"],
     "cleared": ["{n}從你身上拿了{got}文：「行了，這筆帳兩清。」"],
 }
 
 
 def dun_player(w: World, ln: dict, overdue: int):
-    from . import speech
-
+    """清晨：玩家欠的帳過了期，債主今天要不要催（擲骰）、催得多兇（擲骰）。
+    要催的話先記著（ln["dun_due"]）：今天碰得上面就當面說（dun_hook／談話一開頭），整天沒碰上，隔天清晨才托人捎話。
+    世界不為此挪人：債主照自己的作息走，碰不碰得上看兩人各自在哪。"""
     lender = ln["lender"]
     n = w.npcs.get(lender)
     if not n or n["status"] != "normal":
+        ln.pop("dun_due", None)
         return
+    old = ln.get("dun_due")
+    if old and old["day"] < w.day:      # 昨天想催卻一整天沒碰上面：托人捎話
+        ln.pop("dun_due", None)
+        _dun_deliver(w, ln, old["sev"], face=False)
     if not w.roll_logged("dun", DUN_PCT + DUN_PCT_STEP * (overdue - 1), lender=lender, overdue=overdue):
         return
-    tr = n["traits"]
+    ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
+    if dun_can_face(w, ln):
+        dun_face(w, ln)
+
+
+def _dun_severity(w: World, ln: dict, overdue: int) -> str:
+    lender = ln["lender"]
+    tr = w.npcs[lender]["traits"]
     harsh = DUN_HARSH_PCT + (tr.get("pride", 5) - 5) * 4 - (tr.get("kind", 5) - 5) * 4 + overdue * 4
     if w.roll_logged("dun_harsh", harsh, lender=lender):
-        sev = "harsh"
-    elif w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
-        sev = "firm"
-    else:
-        sev = "mild"
-    w.adjust_opinion(lender, "player", -DUN_HIT[sev])
+        return "harsh"
+    if w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
+        return "firm"
+    return "mild"
+
+
+def dun_can_face(w: World, ln: dict) -> bool:
+    """債主跟玩家此刻在同一個地方、玩家醒著、沒關著：碰得上面。"""
+    n = w.npcs.get(ln["lender"])
     p = w.player
-    here = n["location"] == p["location"] and not p.get("jailed_until", 0) >= w.day
-    pool = DUN_FACE if here else DUN_WORD
+    return bool(n and n["status"] == "normal" and n["location"] == p["location"] and not p.get("sleeping")
+                and not p.get("jailed_until", 0) >= w.day)
+
+
+def dun_face(w: World, ln: dict):
+    sev = (ln.pop("dun_due", None) or {}).get("sev", "mild")
+    _dun_deliver(w, ln, sev, face=True)
+
+
+def dun_hook(w: World):
+    """每個時辰：今天要催的帳，債主跟玩家碰上面了就當面說。"""
+    if w.pending:
+        return
+    for ln in list(w.loans.values()):
+        d = ln.get("dun_due")
+        if d and d["day"] == w.day and ln["status"] == "open" and ln["borrower"] == "player" and dun_can_face(w, ln):
+            dun_face(w, ln)
+
+
+DUN_TALK_PCT = 70       # 帳過了期、今天還沒催過，跟債主說上話：對方開口提帳的機率（%）
+
+
+def dun_on_talk(w: World, nid: str) -> bool:
+    """玩家找債主說話：今天本來就要催的當場說；還沒打算催的，過了期也多半會提（擲骰）。回傳有沒有提。"""
+    for ln in w.open_loans(borrower="player", lender=nid):
+        if ln["due_day"] >= w.day or ln.get("dunned_day") == w.day:
+            continue
+        if ln.get("dun_due", {}).get("day") == w.day:
+            dun_face(w, ln)
+            return True
+        overdue = w.day - ln["due_day"]
+        if w.roll_logged("dun_talk", DUN_TALK_PCT, lender=nid, overdue=overdue):
+            ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
+            dun_face(w, ln)
+            return True
+    return False
+
+
+def _dun_deliver(w: World, ln: dict, sev: str, face: bool):
+    from . import speech
+
+    lender = ln["lender"]
+    ln["dunned_day"] = w.day
+    w.adjust_opinion(lender, "player", -DUN_HIT[sev])
+    pool = DUN_FACE if face else DUN_WORD
     beat(w, "action", speech.pick(w, "_dun", pool[sev]).format(n=w.name(lender), amt=ln["due_amount"]))
-    if here and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
+    if face and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
         got, all_ = collector_take(w, ln, lender)
         if got:
             key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
-            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got))
+            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got,
+                                                                              left=w.money("player")))
 
 
 # 借錢的人情（玩家借錢給鎮上人）：借出去那一下不加好感，等對方順利還了、或你肯寬限，才記著這份情。
@@ -537,15 +623,45 @@ def loan_thanks(w: World, ln: dict) -> int:
     return amt
 
 
-# 收帳的人當面把錢拿走：拿多少擲骰，收帳的人的性子影響骰子——狠的、貪的容易搜光，心軟的多半留下一頓飯錢；兩邊都不是一定。
-TAKE_ALL_PCT = 45       # 搜光的基本機率（%）
-TAKE_ALL_KIND = 8       # 心腸每軟一分，搜光的機率少這麼多
+# 收帳的人當面把錢拿走：拿多少擲骰，收帳的人的脾氣影響骰子（Cody 定的 Q2）。
+# 先擲「搜光」：脾氣兇的、貪的容易一文不剩全拿走，心軟的少；身上只剩飯錢時，搜光要再狠一點才下得了手。
+# 沒搜光：留下一頓飯錢，其餘拿多少成數再擲一次（兇的、貪的拿得多，心軟的拿得少）；所以就算身上的錢夠還，也不一定一次兩清。
+TAKE_ALL_PCT = 30       # 搜光的基本機率（%）
+TAKE_ALL_TEMPER = 5     # 脾氣每兇一分多這麼多
 TAKE_ALL_GREED = 4      # 每貪一分多這麼多
+TAKE_ALL_KIND = 6       # 心腸每軟一分少這麼多
+TAKE_ALL_LAST_MEAL = 0.5    # 身上只剩一頓飯錢以下：搜光的機率打這個折
+TAKE_SHARE_MID = 55     # 沒搜光時拿走「飯錢以外」的幾成（%）的中心；上下各 TAKE_SHARE_SPREAD
+TAKE_SHARE_SPREAD = 25
+TAKE_SHARE_TEMPER = 5
+TAKE_SHARE_GREED = 3
+TAKE_SHARE_KIND = 6
 
 
-def take_all_pct(w: World, taker: str) -> float:
+def _temperament(w: World, taker: str) -> tuple[int, int, int]:
+    """兇的程度：脾氣、貪心加分，心腸軟扣分（以 5 為中）。"""
     tr = w.npcs[taker]["traits"] if taker in w.npcs else {}
-    return TAKE_ALL_PCT - (tr.get("kind", 5) - 5) * TAKE_ALL_KIND + (tr.get("greed", 5) - 5) * TAKE_ALL_GREED
+    return tr.get("temper", 5) - 5, tr.get("greed", 5) - 5, tr.get("kind", 5) - 5
+
+
+def take_all_pct(w: World, taker: str, have: int | None = None) -> float:
+    t, g, k = _temperament(w, taker)
+    pct = TAKE_ALL_PCT + t * TAKE_ALL_TEMPER + g * TAKE_ALL_GREED - k * TAKE_ALL_KIND
+    if have is not None:
+        from . import market
+
+        if have <= market.meal_price(w):
+            pct *= TAKE_ALL_LAST_MEAL
+    return pct
+
+
+def take_share_range(w: World, taker: str) -> tuple[int, int]:
+    """沒搜光時，飯錢以外拿走幾成的範圍（%）。"""
+    t, g, k = _temperament(w, taker)
+    mid = TAKE_SHARE_MID + t * TAKE_SHARE_TEMPER + g * TAKE_SHARE_GREED - k * TAKE_SHARE_KIND
+    lo = int(max(10, min(90, mid - TAKE_SHARE_SPREAD)))
+    hi = int(max(lo, min(100, mid + TAKE_SHARE_SPREAD)))
+    return lo, hi
 
 
 def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
@@ -557,12 +673,22 @@ def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
     have = w.money(debtor)
     if have <= 0 or ln["status"] != "open":
         return 0, False
-    pct = take_all_pct(w, taker)
+    pct = take_all_pct(w, taker, have)
     if debtor == "player":
         all_ = w.roll_logged("take_all", pct, taker=taker, have=have)
     else:
         all_ = w.roll(pct)
-    want = have if all_ else max(0, have - market.meal_price(w))
+    if all_:
+        want = have
+    else:
+        spare = have - market.meal_price(w)
+        if spare <= 0:
+            return 0, False
+        lo, hi = take_share_range(w, taker)
+        share = w.rng.randint(lo, hi)
+        want = max(1, int(round(spare * share / 100)))
+        if debtor == "player":
+            w.flags["_roll_log"][-1]["share"] = share
     want = min(want, ln["due_amount"])
     if want <= 0:
         return 0, all_
@@ -785,6 +911,16 @@ def seize_or_garnish(w: World, ln: dict, collector: str, loc: str):
                          witnesses=witnesses_at(w, loc, exclude=(collector, debtor)))
         w.stress(debtor, 20)
         emit(w, fid, loc)
+
+
+def pending_gone(w: World, pd: dict | None = None) -> list[str]:
+    """眼前這件等你決定的事裡，已經不能再出手的當事人（被抓走、死了、逃了）。"""
+    from . import bonds
+
+    pd = pd if pd is not None else w.pending
+    if not pd:
+        return []
+    return sorted(x for x in bonds.involved_in(pd) if x in w.npcs and not w.free(x))
 
 
 def open_pending_beating(w: World, attacker: str, victim: str, loc: str, ln: dict | None, mode: str, reason: str = ""):
@@ -1106,7 +1242,7 @@ def trader(w: World):
         w.add_money("hu", 100, why="trader_return")
         from . import herbs
 
-        herbs.restock(w, "hu")     # 雜貨攤跟行商補藥鋤（錢從攤主轉給行商）
+        herbs.trader_arrives(w, "hu")     # 賣藥鋤的鎮民跟行商補貨（錢從攤主轉給行商），行商自己也帶幾副來賣
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])
         w.flags.setdefault("_town_news", []).append(fid)
         news = w.add_fact("news", {}, data={"text": w.rng.choice(T.OUTSIDE_NEWS)}, importance=1, known_by=["hu"])
@@ -1180,6 +1316,14 @@ def drifters(w: World):
         spawn_drifter(w)
 
 
+MARK_PARTS = ("臉上", "疤")    # 同一處寫兩種特徵就打架（臉上的新疤配上滿臉雀斑、新疤配舊疤）
+
+
+def mark_clash(look: str, mark: str) -> bool:
+    """外貌特徵跟身分本來的樣子寫到同一處：一個人臉上不會同時是「新疤」又「長滿雀斑」。"""
+    return any(part in look and part in mark for part in MARK_PARTS)
+
+
 def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     w.drifter_seq += 1
     nid = f"d{w.drifter_seq}"
@@ -1194,7 +1338,13 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     # 外貌：身分的樣子＋一個自己的特徵（盡量跟同身分的人不一樣）
     seen = {m.get("appearance", "") for m in w.npcs.values() if m.get("role") == role}
     marks = [mk for mk in DRIFTER_MARKS if not any(mk in a for a in seen)] or DRIFTER_MARKS
-    look = f"{look}{w.rng.choice(marks)}。"
+    mark = w.rng.choice(marks)
+    # 不跟身分本來的樣子打架：身分已經寫了臉上的疤，就不再配「臉上長滿雀斑」「眉毛上有一道舊疤」。
+    # 擲骰照舊（同一份清單、同一次 choice），抽到打架的就往後順延到第一個不打架的：外貌只是外貌，不該改動世界的骰子序列
+    if mark_clash(look, mark):
+        i = marks.index(mark)
+        mark = next((m for m in marks[i + 1:] + marks[:i] if not mark_clash(look, m)), mark)
+    look = f"{look}{mark}。"
     base = {"kind": 5, "greed": 5, "temper": 5, "courage": 5, "honesty": 5, "gossip": 4, "pride": 5, "vice": 3}
     base.update(traits)
     for k in base:

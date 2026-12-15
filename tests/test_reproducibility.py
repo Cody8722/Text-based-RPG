@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "66499e3e80d26a71"      # 2026-12-14 五個設計題合併（#61 借貸照擲骰、#62 藥草攤要採要本錢、#63 當街場面）：三者各自改了世界規則，疊起來世界擲骰序列不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "3b1e747ef6a6abef"      # 2026-12-15 逐支合併 #77 時查出：「四處看看」上一回看到的樣子（含神情的寫法）存在 player 的 last_look，改神情措辭就會改世界雜湊。搬到 World.text（措辭的記性），世界狀態少了這個欄位；世界規則沒變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
@@ -73,7 +73,7 @@ class ReproducibilityTests(unittest.TestCase):
     def test_wording_memory_is_not_world_state(self):
         w = scripted(steps=60)
         self.assertTrue(w.text["said_n"] > 0)
-        for k in ("said", "said_n", "said_day", "small_news", "remarked"):
+        for k in ("said", "said_n", "said_day", "small_news", "remarked", "last_look"):
             self.assertNotIn(k, w.player)
             self.assertNotIn(k, w.to_dict())
 
