@@ -113,6 +113,25 @@ def of(name: str) -> str:
     return name if name.endswith("的") else name + "的"
 
 
+def fill(tpl: str, **kw) -> str:
+    """像 str.format 一樣把稱呼填進句型；填進去的稱呼以「的」結尾（替人收帳的）、句型接著又是「的」時，
+    只留一個「的」（「替人收帳的的手」→「替人收帳的手」）。只看填進去的接縫，不動句型本身的字。"""
+    from string import Formatter
+
+    out, tail_de = [], False
+    for lit, field, spec, conv in Formatter().parse(tpl):
+        if tail_de and lit.startswith("的"):
+            lit = lit[1:]
+        out.append(lit)
+        if field is None:
+            tail_de = False
+            continue
+        val = format(kw[field], spec or "")
+        out.append(val)
+        tail_de = val.endswith("的")
+    return "".join(out)
+
+
 def seen_names(w, refs: dict) -> dict:
     """一句旁白裡的幾個角色（key → 人）：不認識的同一個人第二次出現叫「那個某某」；
     兩個不認識的人身分一樣，後一個叫「另一個某某」。回傳 key → (第一次的叫法, 之後的叫法)。"""
@@ -213,6 +232,18 @@ def owned_thing(w, name: str, owner: str | None) -> str:
     """產業名裡已經帶著主人（「陳伯的雜貨攤」），句子又寫「{主人}的{產業}」時，拿掉重複的那一截。"""
     n = getattr(w, "npcs", {}).get(owner) if owner else None
     if n and name:
+        for alias in (n.get("call"), n.get("name")):
+            if alias and name.startswith(alias + "的"):
+                return name[len(alias) + 1:]
+    return name
+
+
+def unmet_owner_stripped(w, name: str) -> str:
+    """產業名帶著主人的名字（「某某的雜貨攤」）：玩家還沒對上那個人的臉，旁白就只說「雜貨攤」（資訊不越權）。"""
+    met = w.player.get("met", [])
+    for nid, n in getattr(w, "npcs", {}).items():
+        if nid in met:
+            continue
         for alias in (n.get("call"), n.get("name")):
             if alias and name.startswith(alias + "的"):
                 return name[len(alias) + 1:]
@@ -430,6 +461,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return views.render(w, f, info.get("view"), speaker=speaker, listener=listener) + "。"
     if t == "trade_rivalry":
         return f"{g('rival')}嫌{g('who')}在市集擺攤{d.get('trade', '')}，搶了自己的生意。"
+    if t == "took_over_trade":
+        return (f"{g('who')}接手了{g('from')}那門雜貨生意，往後藥鋤、藥簍也找{g('who')}買。" if f["roles"].get("from")
+                else f"{g('who')}做起了賣藥鋤、藥簍的生意。")
     if t == "charity":
         return f"{g('giver')}在土地廟前熬粥，分給逃難來的人。"
     if t == "player_work":
@@ -527,8 +561,15 @@ def demeanor(w, n: dict) -> str:
         cues.append("神色焦躁，坐立不安")
     elif n["stress"] >= 60:
         cues.append("看起來心事重重")
-    elif n["stress"] <= 15 and not cues:
-        cues.append("神情輕鬆")
+    if not cues:
+        # 長期的壓力不高，但剛吃過虧（輸錢、被抓、挨打、病倒……）：臉上藏不住，不會是「神情輕鬆」
+        from .. import mood
+
+        blow = mood.recent_blow(w, n["id"])
+        if blow:
+            cues.append(mood.FACE[blow])
+        elif n["stress"] <= 15:
+            cues.append("神情輕鬆")
     if not n.get("employed", True):
         cues.append("看起來無所事事")
     return "，".join(cues[:2]) if cues else "看不出什麼異樣"
