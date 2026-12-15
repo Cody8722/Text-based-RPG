@@ -355,6 +355,7 @@ python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 3
   肯不肯借一律擲骰（`dialogue.ask_loan_chance`＝`behaviors.lend_chance` 依交情打折 `LOAN_LEVEL_SCALE`，外頭有過期的帳再打折），
   不到「朋友」也有機會、只是小；借到了條件比較差：最多 10～20 文，擲骰決定要利錢（`SHALLOW_INTEREST`）或期限短（`SHALLOW_DAYS`），貪的人多半要利錢。
   朋友以上（`bonds.credit_limit`）七天、不收利錢。條件由對方說出口；不肯借會說為什麼，順口指點錢三爺那條路。
+  上回跟同一個人借錢晚還（或沒還、對方認了），被拒時說的是上回那筆（`dialogue.late_before`，只換說法；晚還扣的好感本來就在骰子裡）。
   玩家欠鎮民的錢過了期，每天清晨各自擲骰要不要來催、催得多兇（`sim.dun_player`，記進 `_roll_log`）；要催的先記在 `ln["dun_due"]`，
   當天兩人碰上面（`sim.dun_hook` 每個時辰看、玩家醒著）或玩家找債主說話就當面說，整天沒碰上，隔天清晨才托人捎話（世界不挪人）。
   當天還沒打算催、玩家自己找上債主說話，過了期的帳對方多半會提（`DUN_TALK_PCT` 擲骰）。當面催時可能伸手先拿一些（`DUN_TAKE_PCT`）。
