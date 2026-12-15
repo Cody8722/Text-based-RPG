@@ -204,6 +204,19 @@ class Flows:
         rec = self._day(prev)
         rec["town_money"] = self._town_money(w)
         rec["medicine_stock"] = w.medicine_stock
+        rec["shops"] = {}
+        for pid in PAID_SHOPS:          # 店主撐不撐得下去：誰的店、手上多少錢、人還在不在
+            prop = w.properties.get(pid)
+            if not prop:
+                continue
+            o = w.npcs.get(prop["owner"])
+            orig = prop.get("orig_owner", prop["owner"])
+            rec["shops"][pid] = {"owner": prop["owner"], "orig": orig,
+                                 "money": o["money"] if o else 0, "status": o["status"] if o else "none",
+                                 "orig_money": w.npcs[orig]["money"] if orig in w.npcs else 0,
+                                 "orig_status": w.npcs[orig]["status"] if orig in w.npcs else "none",
+                                 "unpaid": sum(1 for n in w.npcs.values() if n.get("wage_from") == orig
+                                               and n.get("unpaid_wage_days", 0) > 0)}
         purse = self._purse(w)
         rec["purse"] = purse
         rec["shadow"] = {}
@@ -318,7 +331,14 @@ def summarize(runs: list[Flows], days: int) -> dict:
     vol = defaultdict(list)                  # pid → 各局每天變動幅度（絕對值％）
     flips = defaultdict(list)                # pid → 各局方向反轉次數
     n_days = 0
+    shop_end = defaultdict(list)       # 店 → 各局第 N 天原店主手上的錢
+    shop_broke = Counter()             # 店 → 原店主曾經一文不剩的局數
+    shop_lost = Counter()              # 店 → 店被收走（換了東家）的局數
+    shop_gone = Counter()              # 店 → 原店主逃走或死了的局數
+    shop_unpaid = Counter()            # 店 → 原店主曾經欠夥計工錢的局數
     for fl in runs:
+        seen = defaultdict(set)
+        last_money = {}
         start = fl.start_day
         last = {}
         dirs = {}
@@ -339,6 +359,16 @@ def summarize(runs: list[Flows], days: int) -> dict:
                 purse_curve[k].append(rec["purse"] / max(1.0, fl.purse0))
             shop_free.update(rec["shop_free"])
             shop_paid.update(rec["shop_paid"])
+            for pid, sh in (rec.get("shops") or {}).items():
+                if sh["orig_money"] <= 0 and sh["orig_status"] in ("normal", "jailed"):
+                    seen[pid].add("broke")
+                if sh["owner"] != sh["orig"]:
+                    seen[pid].add("lost")
+                if sh["orig_status"] in ("fled", "dead"):
+                    seen[pid].add("gone")
+                if sh["unpaid"]:
+                    seen[pid].add("unpaid")
+                last_money[pid] = sh["orig_money"]
             for pid, price in (rec.get("shadow") or {}).items():
                 if price is None:
                     continue
@@ -355,12 +385,21 @@ def summarize(runs: list[Flows], days: int) -> dict:
                 last[pid] = price
         for pid in SELLERS:
             flips[pid].append(flipc[pid])
+        for pid, m in last_money.items():
+            shop_end[pid].append(m)
+        for pid, tags in seen.items():
+            shop_broke[pid] += "broke" in tags
+            shop_lost[pid] += "lost" in tags
+            shop_gone[pid] += "gone" in tags
+            shop_unpaid[pid] += "unpaid" in tags
     games = max(1, len(runs))
     return {"games": len(runs), "days": days, "game_days": n_days,
             "created": created, "destroyed": destroyed, "moved": moved, "goods": goods,
             "per_day_created": per_day_created, "money_curve": money_curve, "purse_curve": purse_curve,
             "shop_free": shop_free, "shop_paid": shop_paid,
-            "shadow": shadow, "vol": vol, "flips": flips, "per_game": games}
+            "shadow": shadow, "vol": vol, "flips": flips, "per_game": games,
+            "shop_end": shop_end, "shop_broke": shop_broke, "shop_lost": shop_lost, "shop_gone": shop_gone,
+            "shop_unpaid": shop_unpaid}
 
 
 def report_lines(s: dict) -> list[str]:
@@ -394,6 +433,16 @@ def report_lines(s: dict) -> list[str]:
     for pid in PAID_SHOPS:
         L.append(f"| {SHOP_LABELS[pid]} | {s['shop_free'][pid] / gd:.1f} | {s['shop_paid'][pid] / gd:.1f} |")
     L.append(f"| 合計 | {sum(s['shop_free'].values()) / gd:.1f} | {sum(s['shop_paid'].values()) / gd:.1f} |")
+    L.append("")
+    L += ["### 店主撐不撐得下去（原本的店主）", "",
+          f"| 店 | 最後一天手上的錢（P10／中位數／P90） | 曾經一文不剩 | 欠過夥計工錢 | 店被收走 | 逃走或死了 |",
+          "|---|---|---|---|---|---|"]
+    g = s["games"]
+    for pid in PAID_SHOPS:
+        v = s["shop_end"].get(pid) or []
+        mid = f"{_pct(v, .1)}／**{statistics.median(v)}**／{_pct(v, .9)}" if v else "—"
+        L.append(f"| {SHOP_LABELS[pid]} | {mid} | {s['shop_broke'][pid]}/{g} | {s['shop_unpaid'][pid]}/{g} | "
+                 f"{s['shop_lost'][pid]}/{g} | {s['shop_gone'][pid]}/{g} |")
     L.append("")
     L += ["### 藥（藥鋪存貨的增減，依來源，全部局合計）", "", "| 來源 | 帖數 |", "|---|---|"]
     for (item, cat), v in sorted(s["goods"].items(), key=lambda x: -abs(x[1])):
