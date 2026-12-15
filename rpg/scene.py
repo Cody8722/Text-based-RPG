@@ -9,9 +9,18 @@
   沒聽過就只聽到一句沒頭沒尾的狠話。
 - 交情讀玩家自己記得的層次（`rapport` 的印象），不讀 NPC 心裡的數字。
 措辭只用文字專用亂數（`speech.pick`），不消耗 `world.rng`、不改任何狀態：交代現場不改變世界走向。
+
+玩家做了決定之後（`player.resolve_pending`），世界照規則把事情了結，那些事實照樣記下來、照樣傳開；
+但玩家眼前的敘事只接著寫「後來怎麼了」，不把開場再講一遍（`follow_text`）：
+- 開場交代過的人，之後一律照開場的叫法往下叫（不認識的叫「那個某某」，`again`）；
+- 玩家自己出手的那件事（救人、勸開、攔賊、幫腔），玩家自己那句已經寫了，世界不再補一句；
+- 有人倒下、玩家袖手，有沒有人扶是世界擲的骰（`street.fallen`），敘事照擲出來的結果交代。
+開場叫了誰、現在是不是在接場面，記在措辭的記性 `w.text["scene"]`，不在世界狀態裡。
 """
 
 from __future__ import annotations
+
+from contextlib import contextmanager
 
 from . import speech
 
@@ -77,24 +86,142 @@ def _reaction(w, nid: str) -> str:
 
 
 def again(w, nid: str) -> str:
-    """現場交代過之後再提到同一個人：認識的叫名字，不認識的叫「那個某某」。"""
+    """現場交代過之後再提到同一個人：照開場的叫法（認識的叫名字，不認識的叫「那個某某」「另一個某某」）。"""
+    told = (w.text.get("scene") or {}).get("names", {})
+    if nid in told:
+        return told[nid]
     n = w.npcs.get(nid)
     if not n or nid in w.player["met"]:
         return label(w, nid)
     return f"那個{n['role']}"
 
 
-def bystanders(w, place: str, exclude) -> str:
+# ---------------------------------------------------------------- 開場叫了誰、接場面
+SCENE_KINDS = {"beating", "quarrel", "thief_run", "collapse"}
+
+
+def _remember(w, place: str, names: dict, refs: dict):
+    """開場交代過的人與之後的叫法（只影響措辭）。names：T.seen_names 的結果；refs：key → 人。"""
+    w.text["scene"] = {"place": place, "names": {refs[k]: names[k][1] for k in refs if refs[k] and k in names},
+                       "crowd": any(k.startswith("x") for k in refs)}
+
+
+@contextmanager
+def following(w, pd: dict | None):
+    """玩家對眼前的場面做了決定、世界接著把事情了結的這段時間：敘事只寫後來怎麼了。結束後忘掉開場叫法。"""
+    sc = w.text.get("scene")
+    live = bool(pd) and pd.get("kind") in SCENE_KINDS and sc is not None and sc.get("place") == pd.get("place")
+    if live:
+        sc["live"] = True
+    try:
+        yield
+    finally:
+        if live:
+            w.text.pop("scene", None)
+
+
+# 接著開場往下寫的那一句（事實已經照規則記下了，這裡只決定玩家眼前怎麼寫）
+FOLLOW = {
+    "quarrel:mediator": ["{mediator}擠過來把兩個人拉開，好說歹說，{a}跟{b}這才各自散了。",
+                         "{mediator}上前一手攔住一個，勸了好一陣，{a}哼了一聲，{b}也別過臉去，兩人各走各的。"],
+    "quarrel:escalated": ["吵著吵著，{a}先動了手。", "嚷到後來，{a}按捺不住，掄起了拳頭。"],
+    "quarrel:apart": ["{a}跟{b}又嚷了幾句，誰也不讓誰，最後各自甩手走了。",
+                      "{a}罵罵咧咧地走開了，{b}衝著背影又回了兩句，這才作罷。"],
+    "fight:a": ["{attacker}的拳頭結結實實落了下去，{victim}招架不住，挨了好幾下。",
+                "{victim}躲閃不及，被{attacker}打得連退幾步，撞在牆上。"],
+    "fight:b": ["{attacker}一拳揮空，反被{victim}推倒在地，半天爬不起來。",
+                "{victim}一把架開{attacker}的拳頭，反手推了回去，{attacker}踉蹌著跌坐在地上。"],
+    "fight:a_escaped": ["{victim}一扭身掙脫開來，一溜煙跑了。"],
+    "fight:b_escaped": ["{attacker}被推了個踉蹌，沒討到便宜，悻悻地走了。"],
+    "debt_threat": ["{collector}又逼了{debtor}幾句，撂下一句「過兩天再來」，這才鬆手走了。",
+                    "{collector}揪著{debtor}又罵了一陣，往地上啐了一口，甩手走了。"],
+    "debt_beating": ["{attacker}掄起拳頭就往{victim}身上招呼，打完了又補上兩腳：「這是利息。本金，下次再來拿。」"],
+    "theft:ran": ["沒人攔得住，{thief}一轉眼就鑽進人堆不見了，{victim}追了兩步，只能站在原地跺腳。"],
+    "caught_stealing:ran": ["{catcher}伸手一攔，一把揪住{thief}的後領，錢袋掉在地上，{victim}撲過去撿了起來。"],
+    "collapse:helped": ["{helper}趕緊上前，把{who}扶了起來，攙著往住處去了。",
+                        "{helper}蹲下身把{who}架起來，讓人靠著自己，一步一步扶著走了。"],
+    "collapse:alone": ["旁人圍著看了一會兒，沒有誰上前。{who}在地上躺了好一陣，才自己撐著慢慢爬起來，一步一挪地走了。"],
+    "collapse:dead": ["旁人圍著看了一會兒，沒有誰上前。"],
+    "collapse:alone_empty": ["{who}在地上躺了好一陣，才自己撐著慢慢爬起來，一步一挪地走了。"],
+    "death": ["{who}躺在那裡，再也沒有起來。"],
+}
+
+
+def follow_key(w, f: dict) -> str | None:
+    """None：沒有接場面的說法（照平常寫）；""：這一句不用寫。"""
+    t, roles, data = f["type"], f["roles"], f["data"]
+    if t == "quarrel":
+        return "quarrel:mediator" if roles.get("mediator") else "quarrel:escalated" if data.get("escalated") \
+            else "quarrel:apart"
+    if t == "fight":
+        side = "a" if data.get("winner") == roles.get("attacker") else "b"
+        return f"fight:{side}" + ("_escaped" if data.get("escaped") else "")
+    if t in ("theft", "caught_stealing") and data.get("ran"):
+        return f"{t}:ran"
+    if t == "collapse":
+        if roles.get("helper"):
+            return "collapse:helped"
+        if w.npcs[roles["who"]]["status"] == "dead":
+            return "collapse:dead" if (w.text.get("scene") or {}).get("crowd") else ""
+        return "collapse:alone" if (w.text.get("scene") or {}).get("crowd") else "collapse:alone_empty"
+    return t if t in FOLLOW else None
+
+
+def follow_text(w, f: dict, place: str) -> str | None:
+    """接場面的那一句。None：不是在接場面（照平常的寫法）；""：玩家自己那句已經交代了，不再補。"""
+    sc = w.text.get("scene") or {}
+    if not sc.get("live") or sc.get("place") != place:
+        return None
+    if "player" in f["roles"].values():
+        return ""
+    key = follow_key(w, f)
+    if not key:
+        return key       # None：照平常的寫法；""：不用接（四下沒人、人就這麼沒了，下一句會交代）
+    from .content import text as T
+    from .sim import fmt
+
+    names = T.seen_names(w, f["roles"])
+    for k, nid in f["roles"].items():
+        if nid in sc.get("names", {}):
+            names[k] = (sc["names"][nid], sc["names"][nid])
+    return fmt(w, speech.pick(w, f"_follow:{key}", FOLLOW[key]), f, names)
+
+
+def onlookers(w, place: str, exclude) -> list[str]:
+    """開場時寫得到的旁人（最多兩個）。"""
     from .player import asleep
 
-    others = [x for x in w.present_npcs(place) if x not in exclude and not w.npcs[x].get("bedridden") and not asleep(w, x)]
-    if not others:
+    return [x for x in w.present_npcs(place) if x not in exclude and not w.npcs[x].get("bedridden")
+            and not asleep(w, x)][:2]
+
+
+def cast(w, place: str, parties: dict) -> tuple[dict, dict]:
+    """開場要寫到的人：當事人加上旁人。回傳（叫法 key → (第一次, 之後), key → 人），並記住開場的叫法。
+    一起算叫法，兩個不認識的人身分一樣時，後一個叫「另一個某某」。"""
+    from .content import text as T
+
+    refs = dict(parties)
+    for i, x in enumerate(onlookers(w, place, tuple(parties.values()))):
+        refs[f"x{i}"] = x
+    names = T.seen_names(w, refs)
+    _remember(w, place, names, refs)
+    return names, refs
+
+
+def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | None = None) -> str:
+    if refs is None:
+        others = onlookers(w, place, exclude)
+        refs = {f"x{i}": x for i, x in enumerate(others)}
+    keys = [k for k in refs if k.startswith("x")]
+    if not keys:
         return NOBODY
+    call = {k: (names[k][0] if names and k in names else label(w, refs[k])) for k in keys}
     lines = []
-    for x in others[:2]:
-        line = _reaction(w, x)
-        if lines and line.replace(label(w, x), "") == lines[0].replace(label(w, others[0]), ""):
-            line = speech.pick(w, "_scene_dup", BYSTANDER["plain"]).format(x=label(w, x))   # 兩個人不做一模一樣的動作
+    for k in keys:
+        x = refs[k]
+        line = _reaction(w, x).replace(label(w, x), call[k], 1)
+        if lines and line.replace(call[k], "") == lines[0].replace(call[keys[0]], ""):
+            line = speech.pick(w, "_scene_dup", BYSTANDER["plain"]).format(x=call[k])   # 兩個人不做一模一樣的動作
         lines.append(line)
     return "，".join(lines) + "。"
 
@@ -113,7 +240,8 @@ def _grudge_line(w, a: str, v: str) -> str:
 
 def beating_text(w, pd: dict) -> str:
     a, v, place = pd["attacker"], pd["victim"], pd["place"]
-    la, lv = label(w, a), label(w, v)
+    names, refs = cast(w, place, {"a": a, "v": v})
+    la, lv = names["a"][0], names["v"][0]
     mode = pd.get("mode")
     if mode in ("threat", "beat"):
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
@@ -124,7 +252,7 @@ def beating_text(w, pd: dict) -> str:
     else:
         drunk = DRUNK if w.npcs[a].get("drunk_until", -1) >= w.clock else ""
         head = speech.pick(w, "_scene", FIGHT).format(a=la, v=lv, drunk=drunk, shout=_grudge_line(w, a, v))
-    out = [head, bystanders(w, place, (a, v))]
+    out = [head, bystanders(w, place, (a, v), names, refs)]
     lvl = tie_level(w, v)
     if lvl is not None:
         out.append((TIE.get(min(5, lvl)) or TIE_MET).format(v=lv))
@@ -156,13 +284,6 @@ def watch_label(w, pd: dict) -> str:
 
 
 # ---------------------------------------------------------------- 當街的場面（street.py）
-def _pair(w, a: str, b: str) -> tuple[tuple[str, str], tuple[str, str]]:
-    from .content import text as T
-
-    names = T.seen_names(w, {"a": a, "b": b})
-    return names["a"], names["b"]
-
-
 def _tie(w, v: str, name: str) -> str:
     lvl = tie_level(w, v)
     if lvl is None:
@@ -184,13 +305,14 @@ CROWDED = "人擠人的，"
 def quarrel_text(w, pd: dict) -> str:
     from . import street
 
-    (a1, a2), (b1, b2) = _pair(w, pd["attacker"], pd["victim"])
+    names, refs = cast(w, pd["place"], {"a": pd["attacker"], "b": pd["victim"]})
+    (a1, a2), (b1, b2) = names["a"], names["b"]
     cause = pd.get("cause") or "jostle"
     shout = speech.pick(w, f"_quarrel:{cause}", QUARREL_SHOUT.get(cause, QUARREL_SHOUT["jostle"]))
     head = speech.pick(w, "_quarrel", QUARREL_HEAD).format(a=a1, a2=a2, b=b1, b2=b2, shout=shout)
     if street.crowd(w, pd["place"]) >= street.CROWD:
         head = CROWDED + head
-    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"])) + _tie(w, pd["attacker"], a2) + \
+    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs) + _tie(w, pd["attacker"], a2) + \
         _tie(w, pd["victim"], b2)
 
 
@@ -202,8 +324,7 @@ def open_quarrel(w, pd: dict):
 
 def quarrel_labels(w, pd: dict) -> tuple[str, str]:
     """幫哪一邊說話：認識的叫名字，不認識的說「那個某某」（兩個人身分一樣時分得出是哪一個）。"""
-    (_, a2), (_, b2) = _pair(w, pd["attacker"], pd["victim"])
-    return f"幫{a2}說話", f"幫{b2}說話"
+    return f"幫{again(w, pd['attacker'])}說話", f"幫{again(w, pd['victim'])}說話"
 
 
 THIEF_RUN = ["「抓賊啊！」{v}一摸腰間，錢袋空了，扯著嗓子大喊。{t}揣著東西，正從人堆裡往外鑽。",
@@ -213,9 +334,11 @@ THIEF_RUN = ["「抓賊啊！」{v}一摸腰間，錢袋空了，扯著嗓子大
 def open_thief_run(w, pd: dict):
     from . import sim
 
-    (t1, _), (v1, v2) = _pair(w, pd["thief"], pd["victim"])
+    names, refs = cast(w, pd["place"], {"t": pd["thief"], "v": pd["victim"]})
+    (t1, _), (v1, v2) = names["t"], names["v"]
     head = speech.pick(w, "_thief_run", THIEF_RUN).format(t=t1, v=v1)
-    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"])) + _tie(w, pd["victim"], v2), None)
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"]), names, refs) +
+             _tie(w, pd["victim"], v2), None)
 
 
 def catch_label(w, pd: dict) -> str:
@@ -234,9 +357,11 @@ COLLAPSE = {
 def open_collapse(w, pd: dict):
     from . import sim
 
-    x = label(w, pd["who"])
+    names, refs = cast(w, pd["place"], {"who": pd["who"]})
+    x = names["who"][0]
     head = speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])).format(x=x)
-    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],)) + _tie(w, pd["who"], x), None)
+    sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],), names, refs) + _tie(w, pd["who"], names["who"][1]),
+             None)
 
 
 def help_label(w, pd: dict) -> str:

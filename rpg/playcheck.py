@@ -47,6 +47,9 @@
 - R4 人走了就不再出場（第五輪試玩）：同一刻裡，一個人已經被抓走、死了、逃了，或在你面前走開、歇下了，
   後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
   只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）、回想與聽來的消息不算。不比對句子。
+- S1 當街的場面接得順（第五輪試玩）：玩家對眼前的場面（打人、逼債、吵架、扒手、有人倒下）做了決定之後，
+  敘事又用開場那種寫法把事情講一遍（比對的是程式裡的開場句型表與親眼所見句型表，不是寫死的句子）；
+  或是選完之後完全沒交代當事人後來怎麼了。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -69,12 +72,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1", "I2")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1", "I2", "S1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
                 "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R4": "人走了就不再出場",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生",
-                "I2": "追問選項只列做得到、說到了的動作"}
+                "I2": "追問選項只列做得到、說到了的動作", "S1": "當街的場面接得順"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -327,7 +330,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             owed = _owed_to_player(w)
             before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
-                      "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w)}
+                      "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w),
+                      "scene": _scene_before(w, aid)}
             try:
                 resp = game.act(aid, text)
             except P.ActionError as e:
@@ -342,6 +346,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
                 break
             v = resp["view"]
             beats = v["beats"]
+            # ---- S1
+            _check_scene_follow(run, w, beats, aid, before.get("scene"))
             prose = "\n".join(b["text"] for b in beats)
             said = prose + "\n" + (act["label"] if act else "")      # 玩家按的按鈕本身也是交代（「給他10文」）
             # ---- A3
@@ -627,6 +633,63 @@ def _check_gossip_voice(run: Run, w, beats, aid: str):
             run.flag("R3", "說親眼看見卻用問句", **sample)
         if HEARSAY_VICTIM.search(quote):
             run.flag("R3", "被害人從閒話得知自己的遭遇", **sample)
+
+
+# ---------------------------------------------------------------- S1：當街的場面接得順
+SCENE_PARTIES = ("attacker", "victim", "thief", "who")
+
+
+def _shape(tpl: str):
+    """句型（含 {欄位}）→ 比對整句的 regex：欄位換成任意幾個字。"""
+    parts = re.split(r"\{[^}]*\}", tpl)
+    return re.compile("^" + "(.+?)".join(re.escape(p) for p in parts) + "$")
+
+
+def _opening_shapes() -> list:
+    """開場那種寫法：場面開場的句型（scene.py）與「親眼看見一件事」的句型（T.WITNESS）。"""
+    from . import scene
+
+    tpls = list(scene.QUARREL_HEAD) + list(scene.THIEF_RUN) + list(scene.THREAT) + list(scene.BEAT) + list(scene.FIGHT)
+    tpls += [t for pool in scene.COLLAPSE.values() for t in pool]
+    tpls += [t for pool in T.WITNESS.values() for t in pool]
+    out = []
+    for t in tpls:
+        head = re.split(r"[。！？]", t, maxsplit=1)[0]        # 開場的頭一句就夠認出來了
+        if len(re.sub(r"\{[^}]*\}", "", head)) >= 6:
+            out.append(re.compile(_shape(head).pattern[:-1]))
+    return out
+
+
+_SHAPES: list = []
+
+
+def _scene_before(w, aid: str):
+    """這一步是不是在對眼前的場面做決定：回傳（種類, 當事人之後的叫法）。"""
+    from . import scene
+
+    pd = w.pending
+    if not pd or pd.get("kind") not in scene.SCENE_KINDS or not aid.startswith("pend:"):
+        return None
+    return pd["kind"], [scene.again(w, pd[k]) for k in SCENE_PARTIES if pd.get(k)], pd.get("place")
+
+
+def _check_scene_follow(run: Run, w, beats, aid: str, sc):
+    if not sc:
+        return
+    if not _SHAPES:
+        _SHAPES.extend(_opening_shapes())
+    kind, calls, place = sc
+    if place != w.player["location"]:
+        # 場面開出來之後，玩家同一步被帶離現場（例如昏倒被抬走）：選項還留著但人不在了。另一個問題，只列「注意」
+        run.flag("note", "場面開出來之後玩家已經不在現場", kind=kind, action=aid, day=w.day)
+        return
+    prose = [b["text"] for b in beats if b["kind"] in ("witness", "action")]
+    for t in prose:
+        if any(sh.match(t) for sh in _SHAPES):
+            run.flag("S1", "選完之後又用開場的寫法講一遍", kind=kind, action=aid, text=t[:160], day=w.day)
+            break
+    if not any(c in t for t in prose for c in calls):
+        run.flag("S1", "選完之後沒交代當事人後來怎麼了", kind=kind, action=aid, text=" / ".join(prose)[:160], day=w.day)
 
 
 # 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
