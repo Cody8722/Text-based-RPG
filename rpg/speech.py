@@ -418,6 +418,14 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     n = namer(w, speaker, listener)
     s = n(subject)
     steals = [f for f in facts if f["type"] in ("theft", "caught_stealing")]
+    # 同一段對話裡，這筆失竊自己已經說過是別人拿的：聽來的另一種說法（傳聞換了人）就當成「有人說」帶過，不改口
+    contested = []
+    if speaker in w.npcs:
+        for f in steals:
+            prev = convo_claims(w, speaker).get(claim_key(w, f))
+            if prev and prev != f["roles"].get("thief"):
+                contested.append((f, prev))
+        steals = [f for f in steals if f not in [c[0] for c in contested]]
     caught = [f for f in steals if f["type"] == "caught_stealing"]
     accs = [f for f in facts if f["type"] == "accusation"]
     arrests = [f for f in facts if f["type"] == "arrest"]
@@ -442,7 +450,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             tpl += "，有一回還被當場逮住"
         parts.append(tpl)
     # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
-    doubted = []
+    doubted = list(contested)
     if speaker in w.npcs:
         for f in steals + solved:
             note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))
@@ -502,6 +510,10 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
 
 
 DUNNING = {"debt_warning", "debt_threat", "debt_beating", "property_seized"}
+# 「又一回」的說法照說話的人在這件事裡站哪一邊：討債的、債主自己講，是自己上門催了好幾回；動手的兩邊是「我們」
+DUNNER_ROLES = ("collector", "attacker", "lender")
+AGAIN_BY_DUNNER = ["我上門催了不只一回了", "這筆錢前前後後催了好幾回"]
+AGAIN_BY_FIGHTER = ["我們這不是頭一回動手了"]
 FAMILY_AGAIN = {
     "debt": ["這已經不是頭一回被找上門了", "前前後後被催了好幾回"],
     "fight": ["兩邊這不是頭一回動手了"],
@@ -510,6 +522,16 @@ FAMILY_AGAIN = {
     "rent": [],
     "job": [],
 }
+
+
+def again_pool(facts: list[dict], fam: str, speaker: str | None) -> list[str]:
+    """「不是頭一回了」要站在說話的人那一邊說：討債的不會說自己「被找上門」，打架的一方說「我們」。"""
+    if speaker and fam == "debt" and any(f["type"] in DUNNING and any(f["roles"].get(r) == speaker for r in DUNNER_ROLES)
+                                         for f in facts):
+        return AGAIN_BY_DUNNER
+    if speaker and fam == "fight" and any(speaker in f["roles"].values() for f in facts):
+        return AGAIN_BY_FIGHTER
+    return FAMILY_AGAIN[fam]
 
 
 def story_text(w, facts: list[dict], speaker: str | None = None, listener: str = "player", timed: bool = True,
@@ -529,7 +551,7 @@ def story_text(w, facts: list[dict], speaker: str | None = None, listener: str =
         body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when(w, event_day(w, latest)) if timed else '最後'}還是走了"
     elif len(facts) > 1 and FAMILY_AGAIN.get(fam) and (fam != "debt" or sum(f["type"] in DUNNING for f in facts) >= 2):
         # 債的故事：真的被催討過兩回以上，才說「不是頭一回被找上門」（借了又還清不算）
-        body += "，" + pick(w, owner, FAMILY_AGAIN[fam])
+        body += "，" + pick(w, owner, again_pool(facts, fam, speaker))
     return body
 
 

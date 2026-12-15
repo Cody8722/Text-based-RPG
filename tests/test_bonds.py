@@ -403,7 +403,9 @@ class ArcTests(unittest.TestCase):
 
     def test_long_games_see_an_arc_break_after_the_player_was_forewarned(self):
         hits = []
-        for seed in range(1, 13):
+        # 一局 30 天碰上的機率約兩成（100 個種子：改動前 21 局、改動後 20 局）；世界擲骰換一輪就換一批局，
+        # 12 局全沒碰上的機率約 7%，所以跑 16 局
+        for seed in range(1, 17):
             w = new_world(seed, "drifter")
             w.player["money"] = 300
             social_days(w, 30, random.Random(seed))

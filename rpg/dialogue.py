@@ -547,6 +547,28 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+OWN_NOT_NEWS = ("arrival", "trader")      # 自己進了鎮：人就站在你面前，不拿來當新聞講
+
+
+def stale_own_news(w, nid, f) -> bool:
+    """nid 自己就在這件事裡，這件事對玩家卻不是新消息（只看世界狀態，不看措辭的記性）：
+    - 自己進鎮、行商自己回鎮；
+    - 玩家已經知道這件事裡同樣晚、或更晚的一段（同一件事的舊段落、另一種說法，隔了十幾天再講一次）；
+    - 傳開的走樣版本，說的卻是自己親身經歷、換了人的那件事（自己知道原本是怎麼回事）。"""
+    if nid not in f["roles"].values():
+        return False
+    if f["type"] in OWN_NOT_NEWS:
+        return True
+    if f.get("rumor_of") in w.facts and not f["data"].get("slant"):
+        root = w.facts[f["rumor_of"]]
+        if nid in root["roles"].values() and root["id"] in w.npcs[nid]["knows"]:
+            return True
+    key = speech.story_key(f)
+    day = speech.event_day(w, f)
+    known = [x for x in speech.story_facts(w, "player", key)]
+    return any(speech.event_day(w, x) >= day for x in known)
+
+
 def note_told(w, nid, skey) -> tuple[bool, bool]:
     """記下 nid 把這個故事講給玩家聽了（任何講法都要記：問消息、一口飯換一句話……）。
     回傳（之前講過、今天才講過）。哪天講的是措辭的記性，放 World.text：同一天才講過，就不說「上回跟你提的」。"""
@@ -561,10 +583,12 @@ def note_told(w, nid, skey) -> tuple[bool, bool]:
 
 
 def worth_telling(w, nid, opts: list) -> list:
-    """同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
-    不然會把同一筆失竊先說成甲拿的、再說成乙拿的（走樣版本的故事鍵各自不同）。"""
+    """從 shareable 的候選裡拿掉對玩家不算消息的：自己的事玩家早就知道（stale_own_news）；
+    同一件事（追到原本那件事）這個人已經跟玩家講過某個版本了——不然同一段對話裡會把同一場架先說成甲打的、
+    再說成乙打的（走樣版本的故事鍵各自不同）。"""
     heard = {w.root_fact(x)["id"] for x, k in w.player["knows"].items() if k.get("src") == nid and x in w.facts}
-    return [(fid, wt) for fid, wt in opts if w.root_fact(fid)["id"] not in heard]
+    return [(fid, wt) for fid, wt in opts
+            if not stale_own_news(w, nid, w.facts[fid]) and w.root_fact(fid)["id"] not in heard]
 
 
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
