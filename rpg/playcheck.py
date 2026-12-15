@@ -169,9 +169,10 @@ def names_in(text: str, names: dict[str, set[str]]) -> set[str]:
     return {nid for nid, ns in names.items() if any(x in text for x in ns)}
 
 
-def label_ticks(aid: str, action: dict | None = None):
-    """動作類型：數字＝一般動作的格數；"sleep"／"day"；0＝不花時間；None＝沒歸類。純資訊按鈕算 0。"""
-    t = P.action_ticks(aid)
+def label_ticks(aid: str, action: dict | None = None, w=None):
+    """動作類型：數字＝一般動作的格數；"sleep"／"day"；0＝不花時間；None＝沒歸類。純資訊按鈕算 0。
+    給了 w 就照按下去那一刻的世界算（走路照地圖上的路程，跟按鈕上標的一樣）。"""
+    t = P.action_ticks(aid, w)
     if t is None and action and action.get("hint") == "info":
         return 0
     return t
@@ -313,7 +314,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
                 run.flag("A1", "動作清單是空的", day=w.day, period=w.period)
                 break
             if not (w.pending or w.player.get("talking_to") or
-                    any(label_ticks(a["id"], a) not in (0, None) for a in actions)):
+                    any(label_ticks(a["id"], a, w) not in (0, None) for a in actions)):
                 run.flag("A1", "清單裡沒有能讓時間往前走的動作", day=w.day, ids=ids[:12])
             # ---- A2：選項本身過期
             _check_stale_options(run, w, actions, opts_since)
@@ -337,7 +338,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             aid, text = CHOOSERS[policy](w, actions, rng, state)
             act = next((a for a in actions if a["id"] == aid), None)
             kind = aid.split(":")[0]
-            ticks = label_ticks(aid, act) if act else None
+            ticks = label_ticks(aid, act, w) if act else None
             owed = _owed_to_player(w)
             before = {"clock": w.clock, "money": w.player["money"], "health": w.player["health"], "day": w.day,
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from . import townmap
+from .world import TICKS_PER_DAY
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 
 # 正當收入的動作（依優先順序）；腳本玩家看到就做
@@ -27,6 +28,20 @@ def path_step(w, src: str, dst: str | None) -> str | None:
         return None
     path = townmap.route(w, src, dst)
     return path[0] if path else None
+
+
+def walk_ticks(w, src: str, dst: str) -> int | None:
+    """從 src 走到 dst 一共要幾格時間（走不到回 None）。"""
+    if src == dst:
+        return 0
+    path = townmap.route(w, src, dst)
+    if not path:
+        return None
+    total, cur = 0, src
+    for nxt in path:
+        total += townmap.move_ticks(w, cur, nxt)
+        cur = nxt
+    return total
 
 
 def choose(w, policy: str, state: dict) -> str:
@@ -78,13 +93,22 @@ def choose(w, policy: str, state: dict) -> str:
         inn_ok = policy != "frugal" and p["money"] >= 40
         if "rest_inn" in ids and inn_ok:
             return "rest_inn"
-        if inn_ok:
-            # 住得起客棧就往客棧走；有了地圖，回客棧的路上可能先經過廟，不在廟裡將就
+        # 天亮前走得到才往那裡走（有了地圖，從鎮邊走回來可能要走掉大半夜）
+        left = TICKS_PER_DAY - w.clock % TICKS_PER_DAY
+        reach = lambda dst: (t := walk_ticks(w, loc, dst)) is not None and t < left  # noqa: E731
+        if inn_ok and reach("inn"):
+            # 住得起客棧就往客棧走；回客棧的路上可能先經過廟，不在廟裡將就
             nxt = path_step(w, loc, "inn")
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
         if "sleep_temple" in ids:
             return "sleep_temple"
+        if reach("temple"):
+            nxt = path_step(w, loc, "temple")
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
+        if "sleep_rough" in ids:              # 哪兒都趕不到了：就地將就一夜
+            return "sleep_rough"
         nxt = path_step(w, loc, "temple")
         return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
     if policy == "idle":
@@ -148,6 +172,15 @@ def choose(w, policy: str, state: dict) -> str:
             return f"move:{nxt}"
     for k in INCOME_KINDS[:3]:
         if k in kinds:
+            # 做完這一趟就趕不回去睡了（有了地圖，碼頭、市集可能離住處很遠）：今天收工，先往回走
+            home = "inn" if policy != "frugal" and p["money"] >= 40 else "temple"
+            far = walk_ticks(w, loc, home)
+            done = w.clock + P.action_ticks(kinds[k], w) if isinstance(P.action_ticks(kinds[k], w), int) else w.clock
+            dawn = (w.clock // TICKS_PER_DAY + 1) * TICKS_PER_DAY
+            if far and done + far >= dawn:
+                nxt = path_step(w, loc, home)
+                if nxt and f"move:{nxt}" in ids:
+                    return f"move:{nxt}"
             return kinds[k]
     if not vocation.can_work(w):
         return "wait"
