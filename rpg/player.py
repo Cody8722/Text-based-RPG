@@ -622,7 +622,10 @@ def do_look(w: World):
         return
     here = w.present_npcs(loc)
     snap = [loc, w.period, sorted(here), [T.demeanor(w, w.npcs[i]) for i in sorted(here)]]
-    if p.get("last_look") == snap:
+    # 上一回看到的樣子只決定怎麼說（「沒什麼變化」），是措辭的記性，放 World.text，不放世界狀態：
+    # 神情的寫法改了，世界雜湊不該跟著變（舊存檔留在 player 的那份順手拿掉）
+    p.pop("last_look", None)
+    if w.text.get("last_look") == snap:
         sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
         lines = [look_line(w, nid) for nid in here]
@@ -630,7 +633,7 @@ def do_look(w: World):
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_OPEN) + "；".join(lines) + "。")
         else:
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_EMPTY))
-    p["last_look"] = snap
+    w.text["last_look"] = snap
     find_clue(w, loc)
 
 
