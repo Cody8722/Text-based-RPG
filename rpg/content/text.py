@@ -219,6 +219,18 @@ def owned_thing(w, name: str, owner: str | None) -> str:
     return name
 
 
+def unmet_owner_stripped(w, name: str) -> str:
+    """產業名帶著主人的名字（「某某的雜貨攤」）：玩家還沒對上那個人的臉，旁白就只說「雜貨攤」（資訊不越權）。"""
+    met = w.player.get("met", [])
+    for nid, n in getattr(w, "npcs", {}).items():
+        if nid in met:
+            continue
+        for alias in (n.get("call"), n.get("name")):
+            if alias and name.startswith(alias + "的"):
+                return name[len(alias) + 1:]
+    return name
+
+
 def _self_ref(w, text: str, speaker: str | None) -> str:
     """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
     if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
