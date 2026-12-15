@@ -364,6 +364,13 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":
         return f"{g('briber')}塞錢給{g('guard')}，把{g('prisoner')}從拘房弄了出來。"
+    if t == "private_shop":
+        what = {"wine": "賣起私酒", "gamble": "擺了一桌小賭局", "pawn": "私下放錢給街坊應急"}.get(d.get("kind"), "偷偷做起買賣")
+        return f"{g('who')}在家裡{what}，沒跟官府報過。"
+    if t == "private_shop_fined":
+        what = {"wine": "私酒", "gamble": "小賭局", "pawn": "私下放錢"}.get(d.get("kind"), "私下的買賣")
+        tail = "，沒賣完的酒也被拎走了" if d.get("seized") else ""
+        return f"{g('who')}在家裡的{what}被巡檢所的{g('guard')}查到，罰了{d.get('amount', 0)}文，只好收了{tail}。"
     if t == "curfew_fine":
         return f"{g('who')}深夜在街上被巡夜的{g('guard')}攔下，罰了{d.get('amount', 0)}文。"
     if t == "fled":
