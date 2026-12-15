@@ -111,7 +111,7 @@ class WalkingTests(unittest.TestCase):
                     if n.get("location") is None:
                         on_road += 1
                         self.assertIn(n.get("road"), nodes, (s, nid))
-                        loc, road = before[nid]
+                        loc, road = before.get(nid, (None, None))
                         start = townmap.door(w, loc) if loc in w.map["places"] else road
                         if start in nodes:
                             self.assertLessEqual(townmap.node_ticks(w, start, n["road"]), TICKS_PER_PERIOD)

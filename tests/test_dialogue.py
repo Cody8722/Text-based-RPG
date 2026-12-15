@@ -4,7 +4,7 @@ import unittest
 
 from support import new_world
 
-from rpg import dialogue, speech, view
+from rpg import dialogue, night, sim, speech, view
 from rpg import player as player_mod
 from rpg.content.npcs import CHATTER
 from rpg.world import TICKS_PER_DAY
@@ -128,6 +128,9 @@ class SpeechTests(unittest.TestCase):
 class StealTests(unittest.TestCase):
     def test_caught_stealing_gets_you_thrown_out_and_watched(self):
         w = new_world(7, "drifter")
+        while w.period not in night.MARKET_OPEN:      # 市開著才有人（有地圖時市只在上午到傍晚開）
+            sim.advance(w, 1)
+            w.pending = None
         w.player["location"] = "market"
         w.player["money"] = 5
         w.pending = None

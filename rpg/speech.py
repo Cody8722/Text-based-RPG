@@ -232,6 +232,7 @@ SPOKEN = {
                "{guard}{when}把{suspect}抓進了拘房"],
     "release": ["{who}{when}從拘房放出來了", "{who}{when}出了巡檢所"],
     "bribe": ["{briber}塞了錢給{guard}，{prisoner}才從拘房出來的"],
+    "curfew_fine": ["{who}{when}深夜在街上撞上{guard}巡夜，被罰了錢", "{when}{guard}巡夜，把在街上亂走的{who}攔下來罰了錢"],
     "fight": ["{when}{attacker}在{place}跟{victim}動了手，把{hurt}打傷了", "{attacker}跟{victim}{when}在{place}打了一架，{victim}吃了虧",
               "{when}{place}那邊鬧哄哄的，是{attacker}揍了{victim}"],
     "debt_warning": ["{collector}{when}找上{debtor}，說欠{lender}的錢過期了", "{when}{collector}去跟{debtor}打了招呼——{lender}那筆錢，該還了"],

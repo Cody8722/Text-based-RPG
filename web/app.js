@@ -293,6 +293,7 @@
   const TITLES = { clarify: "你是想……？", pending: "此刻，你要怎麼做？", talk: "交談", ask: "打聽某人", tell: "說出你知道的事", money: "錢與東西", promise: "答應對方",
     role: "其他", accuse: "向捕頭指認", people: "這裡的人", here: "此地", move: "前往", self: "自己" };
   const COLLAPSED = new Set(["ask", "tell", "accuse", "money", "promise"]);
+  const ROLE_COLLAPSE = 3;   // 「其他」群組有這麼多個以上也收起來（rpg/dialogue.py 的 ROLE_COLLAPSE）
 
   function renderActions(v) {
     const box = $("#actions");
@@ -322,7 +323,8 @@
       const list = groups[g];
       if (!list) continue;
       let wrap, btns = el("div", "btns");
-      if (COLLAPSED.has(g)) {
+      const fold = COLLAPSED.has(g) || (g === "role" && list.length >= ROLE_COLLAPSE);
+      if (fold) {
         wrap = el("details", `group g-${g}`);
         wrap.append(el("summary", null, `${TITLES[g]}（${list.length}）`));
       } else {
@@ -345,7 +347,7 @@
           b.append(document.createTextNode(a.label));
         }
         if (a.time) b.append(el("small", "cost", a.time));   // 這件事要花多久
-        if (!b.disabled) keyed.push([b, a.id, COLLAPSED.has(g)]);
+        if (!b.disabled) keyed.push([b, a.id, fold]);
         b.onclick = () => act(a.id);
         btns.append(b);
       }

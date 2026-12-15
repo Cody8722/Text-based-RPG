@@ -102,7 +102,13 @@ class TalkFeelsLikePeopleTests(unittest.TestCase):
         """回饋：吳伯對剛進鎮的人說「還記得那件事嗎」。這種開頭只在說話的人自己跟你講過時才用。"""
         self.assertFalse(any("記得" in x or "上回" in x for x in speech.UPDATE_INTRO))
         w = opening()
-        f = next(w.facts[x] for x in w.player["knows"] if x in w.facts)
+        # 鎮外傳進來的大消息（news）是滿鎮都知道的事，講法另有一套；挑一件鎮上人的事（玩家還沒聽過就讓他聽一個人講）
+        f = next((w.facts[x] for x in w.player["knows"] if x in w.facts and w.facts[x]["type"] != "news"), None)
+        if f is None:
+            f = next(x for x in w.facts.values() if x["truth"] and x["type"] in ("theft", "fight")
+                     and next(iter(w.npcs)) not in x["roles"].values() and any(x["id"] in n["knows"] for n in w.npcs.values()))
+            src = next(nid for nid, n in w.npcs.items() if f["id"] in n["knows"])
+            w.learn("player", f["id"], src)
         facts = speech.story_facts(w, "player", speech.story_key(f))
         nid = next(iter(w.npcs))
         for i in range(30):

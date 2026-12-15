@@ -53,6 +53,9 @@ def choose(w, policy: str, state: dict) -> str:
     for a in acts:
         kinds.setdefault(a["id"].split(":")[0], a["id"])
     p = w.player
+    if w.pending and w.pending.get("kind") == "ward_gate":
+        # 深夜坊門關了：老實人敲門說情，不翻牆
+        return "pend:plead" if "pend:plead" in ids else ids[0]
     if w.pending:
         # pend:partial 原本是「欠債被找上門，先還一部分」；熟人開口時同一個 id 是「把身上的錢全給」，
         # 老實過日子的腳本不會掏空自己去幫忙（夠錢時照樣給，見下面 ids[0]），改陪對方坐一會兒

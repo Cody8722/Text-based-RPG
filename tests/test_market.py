@@ -47,8 +47,10 @@ def dawn(w):
         w.pending = None
 
 
-def heal_town(w):
+def heal_town(w, keep=None):
     for n in w.npcs.values():
+        if n["id"] == keep:
+            continue
         n["condition"] = "healthy"
         n["health"] = 100
         n["bedridden"] = False
@@ -102,7 +104,8 @@ class PovertyTests(unittest.TestCase):
             player_mod.perform(w, "sleep_temple")
         self.assertLessEqual(w.player["health"], market.TEMPLE_CAP + 3)
         self.assertGreaterEqual(w.player["health"], 60, "sleeping rough is tiring, not deadly")
-        # 睡一晚好床，就緩過來了
+        # 睡一晚好床，就緩過來了（廟裡可能被摸走錢，住店前補足，這裡只看身子）
+        w.player["money"] = 200
         at(w, "inn", 4)
         before = w.player["health"]
         player_mod.perform(w, "rest_inn")
@@ -236,6 +239,7 @@ class NamedPatientTests(unittest.TestCase):
             came = False
             for _ in range(12):
                 at(w, "market", 1)
+                heal_town(w, keep=nid)        # 這裡只看這一個病人會不會找上門（別人這期間病倒不算）
                 w.npcs[nid]["location"] = "street"
                 w.player["worked"] = {}
                 feed = player_mod.perform(w, "stall:medicine_trad")
