@@ -1,0 +1,450 @@
+"""地圖的畫面裝飾（顯示層）：坊裡的屋舍院落巷弄、鎮外的官道田地村落渡口、山形。
+
+只從 mapgen 的地圖 dict 推出「怎麼畫」的幾何，給看圖工具（mapsvg）和網頁水墨頁（mapview → map.js）共用。
+這些都不是世界裡的東西：不新增地點、不進存檔、不影響街道圖與時間；世界只認 mapgen 的地圖。
+用自己的亂數 random.Random(f"mapdecor:{seed}")，同一張地圖畫出來一樣，但跟地圖亂數、世界亂數都分開。
+
+座標一律是十分之一格（跟河道、坊的削角一樣），1 格＝10。
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+import random
+
+IN = 4          # 坊牆往內留多寬（十分之一格）
+LANE = 4        # 巷子寬
+
+
+def decorate(m: dict) -> dict:
+    rng = random.Random(f"mapdecor:{m['seed']}:{m.get('attempt', 0)}")
+    river_cells = _river_cells(m)
+    out = {"blocks": {}, "lanes": {}}
+    hs = sorted(b["height"] for b in m["blocks"])
+    for b in m["blocks"]:
+        if b["kind"] == "water":
+            continue
+        style = _style(m, b, hs)
+        items, lanes = _block(m, b, style, rng)
+        out["blocks"][b["id"]] = {"style": style, "items": items}
+        out["lanes"][b["id"]] = lanes
+    terr = _Terrain(m, river_cells)
+    out["roads"] = _roads(m, terr)
+    out["ferries"] = _ferries(m, terr, out["roads"], rng)
+    out["fields"] = _fields(m, terr, out["roads"], rng)
+    out["villages"] = _villages(m, terr, out["roads"], out["fields"], rng)
+    out["mountains"] = _mountains(m, terr, rng)
+    return out
+
+
+# ---------------------------------------------------------------- 坊裡
+
+def _style(m, b, hs):
+    """這個坊畫成什麼樣：看坊裡有什麼地點、地勢高低（高處的坊富、低處的坊擠）。"""
+    if b["kind"] == "market":
+        return "market"
+    if b["kind"] == "open":
+        return "open"
+    here = {pid for pid, p in m["places"].items() if p["block"] == b["id"]}
+    if "mansion" in here:
+        return "rich"
+    if "temple" in here:
+        return "temple"
+    if "yamen" in here:
+        return "office"
+    if here & {"den", "alley"}:
+        return "poor"
+    rank = hs.index(b["height"]) * 3 // max(1, len(hs))
+    return ("poor", "common", "rich")[rank] if not here else "common"
+
+
+def _block(m, b, style, rng):
+    x, y, w, h = (v * 10 for v in b["rect"])
+    L, T, R, B = x + IN, y + IN, x + w - IN, y + h - IN
+    items, lanes = [], []
+    special = {}
+    for pid, p in sorted(m["places"].items()):
+        if p["block"] == b["id"]:
+            special[pid] = (p["xy"][0] * 10 + 5, p["xy"][1] * 10 + 5)
+
+    def add(k, r):
+        items.append({"k": k, "r": [int(r[0]), int(r[1]), max(1, int(r[2])), max(1, int(r[3]))]})
+
+    if style == "open":
+        for _ in range(9):
+            add("tree", (rng.randint(L + 3, R - 3), rng.randint(T + 3, B - 3), rng.randint(3, 5), 0))
+        add("field", (L + 4, (T + B) // 2, R - L - 8, (B - T) // 2 - 4))
+        return items, lanes
+    if style == "market":
+        # 市：幾排攤棚，中間是走道
+        for k in range(4):
+            yy = T + 4 + k * (B - T - 8) // 4
+            lanes.append([L, yy + 9, R - L, 3])
+            xx = L + 3
+            while xx < R - 6:
+                sw = rng.randint(5, 8)
+                add("stall", (xx, yy, sw, 5))
+                xx += sw + rng.randint(1, 2)
+        return items, lanes
+    if style in ("temple", "office"):
+        # 中軸對稱：山門、正殿、後殿、兩廂；廟多樹，衙門前有空場
+        cx = (L + R) // 2
+        add("court", (L + 6, T + 4, R - L - 12, B - T - 8))
+        add("big", (cx - 8, B - 12, 16, 5))                      # 門
+        add("big", (cx - 12, T + 22, 24, 9))                     # 正殿
+        add("big", (cx - 10, T + 8, 20, 7))                      # 後殿
+        add("house", (L + 9, T + 21, 6, 14))
+        add("house", (R - 15, T + 21, 6, 14))
+        if style == "temple":
+            for _ in range(8):
+                side = rng.choice((L + 3, R - 3))
+                add("tree", (side + rng.randint(-1, 1), rng.randint(T + 4, B - 4), rng.randint(2, 4), 0))
+        lanes.append([cx - 2, B - 7, 4, 7])
+        return items, lanes
+    # 其他坊：照貧富分巷子，再一格一格填屋
+    if style == "rich":
+        cuts_x, cuts_y = [], [(T + B) // 2]
+    elif style == "poor":
+        cuts_x = [L + (R - L) // 3, L + 2 * (R - L) // 3]
+        cuts_y = [T + (B - T) // 3, T + 2 * (B - T) // 3]
+    else:
+        cuts_x, cuts_y = [(L + R) // 2], [(T + B) // 2]
+    lw = 3 if style == "poor" else LANE
+    for cxl in cuts_x:
+        jitter = rng.randint(-2, 2) if style == "poor" else 0
+        lanes.append([cxl - lw // 2 + jitter, T, lw, B - T])
+    for cyl in cuts_y:
+        lanes.append([L, cyl - lw // 2, R - L, lw])
+    xs = [L] + [c for c in cuts_x] + [R]
+    ys = [T] + [c for c in cuts_y] + [B]
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            cl, ct = xs[i] + (lw // 2 + 1 if i else 0), ys[j] + (lw // 2 + 1 if j else 0)
+            cr, cb = xs[i + 1] - (lw // 2 + 1 if i < len(xs) - 2 else 0), ys[j + 1] - (lw // 2 + 1 if j < len(ys) - 2 else 0)
+            spot = next((pid for pid, (px, py) in special.items() if cl - 3 <= px <= cr + 3 and ct - 3 <= py <= cb + 3), None)
+            if spot:
+                special.pop(spot)
+                _compound(add, rng, cl, ct, cr, cb, spot)
+            elif style == "rich":
+                _courtyard(add, rng, cl, ct, cr, cb)
+            elif style == "poor":
+                _packed(add, rng, cl, ct, cr, cb)
+            else:
+                _row_houses(add, rng, cl, ct, cr, cb, facing="S" if j == 0 else "N")
+    return items, lanes
+
+
+def _courtyard(add, rng, l, t, r, b):
+    """院落：外牆一圈，北邊正房、東西廂房、南邊倒座，中間是院子，角落一兩棵樹。"""
+    add("court", (l + 1, t + 1, r - l - 2, b - t - 2))
+    w, h = r - l, b - t
+    add("house", (l + 4, t + 3, w - 8, 6))
+    add("house", (l + 3, t + 11, 5, h - 17))
+    add("house", (r - 8, t + 11, 5, h - 17))
+    add("house", (l + 6, b - 7, w - 12, 4))
+    add("tree", (l + w // 2 + rng.randint(-4, 4), t + h // 2 + 2, 3, 0))
+
+
+def _packed(add, rng, l, t, r, b):
+    """擠的坊：小屋挨著小屋，大小不一，縫很窄。"""
+    yy = t + 1
+    while yy < b - 3:
+        rh = min(b - yy - 1, rng.randint(4, 7))
+        xx = l + 1
+        while xx < r - 3:
+            rw = min(r - xx - 1, rng.randint(3, 7))
+            if rng.random() < 0.88:
+                add("house", (xx, yy, rw, rh - 1))
+            xx += rw + 1
+        yy += rh + 1
+
+
+def _row_houses(add, rng, l, t, r, b, facing):
+    """一般的坊：臨巷一排屋，屋後是小院，院角偶爾一棵樹。"""
+    depth = rng.randint(8, 11)
+    xx = l + 1
+    while xx < r - 4:
+        rw = min(r - xx - 1, rng.randint(6, 9))
+        if facing == "S":
+            add("house", (xx, b - depth - 1, rw, depth))
+        else:
+            add("house", (xx, t + 1, rw, depth))
+        xx += rw + 1
+    # 後排小屋或院子
+    if b - t > 2 * depth + 6:
+        yy = t + 2 if facing == "S" else b - 8
+        xx = l + 2
+        while xx < r - 5:
+            rw = rng.randint(4, 7)
+            if rng.random() < 0.6:
+                add("house", (xx, yy, min(rw, r - xx - 2), 5))
+            xx += rw + rng.randint(2, 4)
+    if rng.random() < 0.5:
+        add("tree", (rng.randint(l + 3, max(l + 3, r - 3)), (t + b) // 2, 3, 0))
+
+
+def _compound(add, rng, l, t, r, b, pid):
+    """有招牌的地點：比一般屋大的一進院落（館子、客棧、藥鋪、武館……），武館院子空著練武。"""
+    add("court", (l + 1, t + 1, r - l - 2, b - t - 2))
+    w, h = r - l, b - t
+    add("big", (l + 3, t + 3, w - 6, max(6, h // 3)))
+    if pid == "dojo":
+        add("yard", (l + 4, t + h // 3 + 5, w - 8, h - h // 3 - 9))
+    else:
+        add("house", (l + 3, t + h // 3 + 5, 6, h - h // 3 - 8))
+        add("house", (r - 9, t + h // 3 + 5, 6, h - h // 3 - 8))
+    if pid == "dock":
+        add("yard", (l + 10, b - 8, w - 20, 5))
+
+
+# ---------------------------------------------------------------- 鎮外
+
+class _Terrain:
+    def __init__(self, m, river_cells):
+        self.n = m["coarse"]["n"]
+        self.h = m["coarse"]["h"]
+        self.f = m["size"] // self.n * 10           # 一個粗格幾個十分之一格
+        lo, hi = min(self.h), max(self.h)
+        self.lo, self.span = lo, max(1, hi - lo)
+        t = m["town"]
+        self.town = (t["x"] * 10, t["y"] * 10, (t["x"] + t["w"] + 1) * 10, (t["y"] + t["h"] + 1) * 10)
+        self.river = {(x * 10 // self.f, y * 10 // self.f) for x, y in river_cells}
+
+    def at(self, x, y):
+        n = self.n
+        return self.h[min(n - 1, max(0, y)) * n + min(n - 1, max(0, x))]
+
+    def norm(self, x, y):
+        return (self.at(x, y) - self.lo) / self.span
+
+    def center(self, x, y):
+        return (x * self.f + self.f // 2, y * self.f + self.f // 2)
+
+    def in_town(self, x, y, pad=0):
+        px, py = self.center(x, y)
+        L, T, R, B = self.town
+        return L - pad <= px <= R + pad and T - pad <= py <= B + pad
+
+
+def _river_cells(m):
+    """河道經過的格子（地圖格）。"""
+    out = set()
+    pts, ws = m["river"]["line"], m["river"]["w"]
+    for (x1, y1), (x2, y2), w in zip(pts, pts[1:], ws):
+        steps = max(1, int(math.hypot(x2 - x1, y2 - y1) // 4))
+        for k in range(steps + 1):
+            x, y = x1 + (x2 - x1) * k / steps, y1 + (y2 - y1) * k / steps
+            out.add((int(x // 10), int(y // 10)))
+    return out
+
+
+def _roads(m, terr):
+    """每個城門往外的路：官道、旁門一路走到地圖邊，上山門是走進山裡的小路。照地勢找最省力的走法。"""
+    nodes = m["graph"]["nodes"]
+    n = terr.n
+    out = []
+    for g in m["gates"]:
+        if not g["node"]:
+            continue
+        gx, gy = nodes[g["node"]]["xy"]
+        start = (gx * 10 // terr.f, gy * 10 // terr.f)
+        dx, dy = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}[g["side"]]
+        start = (min(n - 1, max(0, start[0] + dx)), min(n - 1, max(0, start[1] + dy)))
+        if g["to"] == "mountain":
+            hi = sorted(terr.h)[len(terr.h) * 85 // 100]
+            goal = {(x, y) for y in range(n) for x in range(n) if terr.at(x, y) >= hi}
+        else:
+            edge = {"N": [(x, 0) for x in range(n)], "S": [(x, n - 1) for x in range(n)],
+                    "W": [(0, y) for y in range(n)], "E": [(n - 1, y) for y in range(n)]}[g["side"]]
+            goal = set(edge)
+        path = _cheapest(terr, start, goal, g["to"] == "mountain")
+        if not path:
+            continue
+        pts = [list(nodes[g["node"]]["xy"])]
+        pts = [[pts[0][0] * 10 + 5, pts[0][1] * 10 + 5]] + [list(terr.center(x, y)) for x, y in path]
+        pts = _smooth(pts, 3)
+        out.append({"to": g["to"], "kind": "trail" if g["to"] == "mountain" else "road", "pts": pts,
+                    "cells": [list(c) for c in path]})
+    return out
+
+
+def _cheapest(terr, start, goal, uphill):
+    n = terr.n
+    dist = {start: 0}
+    prev = {}
+    pq = [(0, start)]
+    while pq:
+        d, cur = heapq.heappop(pq)
+        if cur in goal:
+            path = [cur]
+            while path[-1] in prev:
+                path.append(prev[path[-1]])
+            return list(reversed(path))
+        if d > dist[cur]:
+            continue
+        x, y = cur
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            nx, ny = x + dx, y + dy
+            if not (0 <= nx < n and 0 <= ny < n) or terr.in_town(nx, ny, 5):
+                continue
+            step = 14 if dx and dy else 10
+            slope = abs(terr.at(nx, ny) - terr.at(x, y)) * 100 // terr.span
+            cost = step + slope * (2 if uphill else 6)
+            if (nx, ny) in terr.river and (x, y) not in terr.river:
+                cost += 120                     # 過河很貴：一條路最多過一次
+            nd = d + cost
+            if nd < dist.get((nx, ny), 1 << 60):
+                dist[(nx, ny)] = nd
+                prev[(nx, ny)] = cur
+                heapq.heappush(pq, (nd, (nx, ny)))
+    return None
+
+
+def _smooth(pts, rounds):
+    for _ in range(rounds):
+        out = [pts[0]]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            out.append([(3 * x1 + x2) // 4, (3 * y1 + y2) // 4])
+            out.append([(x1 + 3 * x2) // 4, (y1 + 3 * y2) // 4])
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def _ferries(m, terr, roads, rng):
+    """路過河的地方是渡口；沒有路過河，就在離鎮不遠、靠路的河邊擺一個。"""
+    out = []
+    for r in roads:
+        cells = [tuple(c) for c in r["cells"]]
+        for a, b in zip(cells, cells[1:]):
+            if b in terr.river and a not in terr.river:
+                out.append({"xy": list(terr.center(*b)), "road": r["to"]})
+                break
+    if not out:
+        best = None
+        line, ws = m["river"]["line"], m["river"]["w"]
+        cut = len(line) // 8
+        cands = [k for k in range(cut, len(line) - cut, 3)          # 河的兩頭不擺（源頭太細、出口在地圖邊）
+                 if not terr.in_town(int(line[k][0] // terr.f), int(line[k][1] // terr.f), 60)]
+        wide = [k for k in cands if ws[k] >= 14 and terr.in_town(int(line[k][0] // terr.f), int(line[k][1] // terr.f), 220)]
+        for k in (wide or cands):
+            x, y = line[k]
+            cx, cy = int(x // terr.f), int(y // terr.f)
+            d = min((abs(cx - c[0]) + abs(cy - c[1]) for r in roads for c in r["cells"]), default=99)
+            if best is None or d < best[0]:
+                best = (d, [x, y])
+        if best:
+            out.append({"xy": best[1], "road": None})
+    # 渡口要知道河往哪個方向流，才畫得出橫過去的擺渡線
+    pts = m["river"]["line"]
+    for fe in out:
+        k = min(range(len(pts)), key=lambda i: abs(pts[i][0] - fe["xy"][0]) + abs(pts[i][1] - fe["xy"][1]))
+        a, b = pts[max(0, k - 2)], pts[min(len(pts) - 1, k + 2)]
+        fe["xy"] = list(pts[k])
+        fe["dir"] = [b[0] - a[0], b[1] - a[1]]
+    return out
+
+
+def _fields(m, terr, roads, rng):
+    """田：鎮外靠河、靠路、地勢低平的地方。先撒幾個田頭，再往旁邊長成一片，每塊大小、壟向不同。"""
+    n = terr.n
+    road_cells = {tuple(c) for r in roads for c in r["cells"]}
+
+    def ok(x, y):
+        if not (0 <= x < n and 0 <= y < n) or terr.in_town(x, y, 15) or (x, y) in terr.river:
+            return False
+        slope = max(abs(terr.at(x + 1, y) - terr.at(x - 1, y)), abs(terr.at(x, y + 1) - terr.at(x, y - 1))) / terr.span
+        return terr.norm(x, y) <= 0.48 and slope <= 0.08
+
+    def near_water_or_road(x, y):
+        return any((x + i, y + j) in terr.river or (x + i, y + j) in road_cells
+                   for i in range(-3, 4) for j in range(-3, 4))
+
+    seeds = [(x, y) for y in range(n) for x in range(n) if ok(x, y) and near_water_or_road(x, y)]
+    rng.shuffle(seeds)
+    taken, out = set(), []
+    for sx, sy in seeds[:7]:
+        patch = [(sx, sy)]
+        frontier = [(sx, sy)]
+        size = rng.randint(5, 12)
+        while frontier and len(patch) < size:
+            x, y = frontier.pop(rng.randrange(len(frontier)))
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                c = (x + dx, y + dy)
+                if c not in patch and c not in taken and c not in road_cells and ok(*c) and rng.random() < 0.7:
+                    patch.append(c)
+                    frontier.append(c)
+        for x, y in patch:
+            if (x, y) in taken:
+                continue
+            taken.add((x, y))
+            cx, cy = terr.center(x, y)
+            s = terr.f // 2
+            # 一個粗格切成一到兩塊，邊界錯開一點，看起來不像棋盤
+            if rng.random() < 0.5:
+                cut = rng.randint(-4, 4)
+                parts = [[cx - s, cy - s, s + cut, 2 * s], [cx + cut, cy - s, s - cut, 2 * s]]
+            else:
+                parts = [[cx - s, cy - s, 2 * s, 2 * s]]
+            for px, py, w, h in parts:
+                out.append({"r": [px + 1, py + 1, max(3, w - 2), max(3, h - 2)], "rows": rng.choice(("h", "v")),
+                            "wet": any((x + i, y + j) in terr.river for i in (-1, 0, 1) for j in (-1, 0, 1))})
+    return out
+
+
+def _villages(m, terr, roads, fields, rng):
+    """零星村落：沿著路、離鎮有段距離、地平的地方，幾間屋加幾棵樹。"""
+    out = []
+    taken = []
+    for r in roads:
+        cells = r["cells"]
+        for k in range(len(cells) // 2, len(cells)):
+            x, y = cells[k]
+            if terr.in_town(x, y, 70) or terr.norm(x, y) > 0.55 or (x, y) in terr.river:
+                continue
+            cx, cy = terr.center(x, y)
+            if any(abs(cx - a) + abs(cy - b) < 120 for a, b in taken):
+                continue
+            ox = 14 if rng.random() < 0.5 else -14
+            houses = []
+            for _ in range(rng.randint(4, 7)):
+                hx, hy = cx + ox + rng.randint(-12, 12), cy + rng.randint(-10, 10)
+                houses.append([hx, hy, rng.randint(4, 6), rng.randint(3, 5)])
+            trees = [[cx + ox + rng.randint(-16, 16), cy + rng.randint(-14, 14), rng.randint(2, 4), 0] for _ in range(4)]
+            out.append({"xy": [cx + ox, cy], "houses": houses, "trees": trees})
+            taken.append((cx, cy))
+            break
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _mountains(m, terr, rng):
+    """山形：照高度挑位置（越高越大、越密），形狀看坡往哪邊陡、有幾個峰頭；鎮裡與鎮邊不畫。"""
+    n = terr.n
+    out = []
+    for y in range(n):
+        for x in range(n):
+            if (x + 2 * y) % 3:
+                continue                                         # 交錯取樣：不要一格一座
+            v = terr.norm(x, y)
+            if v < 0.5 or terr.in_town(x, y, 40):
+                continue
+            # 跟四周比高出多少：稜線、山頭大，山腳小
+            around = sum(terr.at(x + i, y + j) for i in (-2, 0, 2) for j in (-2, 0, 2)) / 9
+            rel = (terr.at(x, y) - around) / terr.span
+            gx = terr.at(x + 1, y) - terr.at(x - 1, y)
+            if v < 0.62 and rel <= 0:
+                continue                                         # 山腳：不比四周高就不畫
+            size = (0.5 + (v - 0.5) * 2.0 + max(0.0, rel) * 6) * terr.f
+            size = max(terr.f * 0.5, min(terr.f * 2.2, size))
+            cx, cy = terr.center(x, y)
+            cx += rng.randint(-terr.f * 2 // 3, terr.f * 2 // 3)
+            cy += rng.randint(-terr.f // 2, terr.f // 2)
+            tips = 1 + (rng.random() < 0.45) + (rng.random() < 0.15 and size > terr.f * 1.4)
+            skew = max(-0.18, min(0.18, -gx / terr.span * 2 + rng.uniform(-0.08, 0.08)))
+            out.append({"x": int(cx), "y": int(cy), "w": int(size * rng.uniform(1.7, 2.4)), "h": int(size),
+                        "tips": int(tips), "skew": round(skew, 2), "v": round(v, 2)})
+    out.sort(key=lambda g: (g["y"], g["x"]))
+    return out
