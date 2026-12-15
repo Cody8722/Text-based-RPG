@@ -95,7 +95,8 @@ def gate_hook(w: World) -> list[dict]:
 
 
 class Game:
-    def __init__(self, save_dir: str | None = None, narrator: Narrator | None = None, autosave: bool = True):
+    def __init__(self, save_dir: str | None = None, narrator: Narrator | None = None, autosave: bool = True,
+                 offer_rng: random.Random | None = None):
         self.save_dir = save_dir or config.save_dir()
         self.store = SaveStore(self.save_dir)
         self.narrator = narrator if narrator is not None else Narrator()
@@ -104,6 +105,8 @@ class Game:
         self.world: World | None = None
         self.slot: int | None = None        # 目前這局寫在哪個槽位
         self.offered: list[str] = []
+        # 開局給哪三種出身：平常每次都不一樣；測試可以傳固定的亂數，讓瀏覽器測試每次玩到同一局
+        self.offer_rng = offer_rng
         self.told_env: tuple | None = None   # 上一段說書時的環境（只影響說書人措辭，不存檔）
         if autosave:
             try:
@@ -133,7 +136,7 @@ class Game:
 
     def offer(self) -> list[dict]:
         with self.lock:
-            self.offered = player_mod.offer_backgrounds(random.SystemRandom())
+            self.offered = player_mod.offer_backgrounds(self.offer_rng or random.SystemRandom())
             return [{"key": k, "name": player_mod.BACKGROUNDS[k]["name"], "desc": player_mod.BACKGROUNDS[k]["desc"]}
                     for k in self.offered]
 

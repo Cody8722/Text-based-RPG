@@ -1,10 +1,12 @@
 // 瀏覽器端到端：真的點介面玩一段。由 tests/test_ui_e2e.py 啟動伺服器後呼叫。
-// 用法：node tests/ui_e2e.js http://127.0.0.1:PORT/ expectNarration(0|1)
+// 用法：node tests/ui_e2e.js http://127.0.0.1:PORT/ expectNarration(0|1) [世界種子]
+// 給了種子（伺服器端出身的順序也固定）就每次玩到同一局：檢查的是介面，不該因為這局見聞少、選項少而時過時不過。
 const { chromium } = require("playwright");
 
 (async () => {
   const base = process.argv[2];
   const expectNarration = process.argv[3] === "1";
+  const seed = process.argv[4] || "";
   const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const errors = [];
@@ -22,6 +24,10 @@ const { chromium } = require("playwright");
   if ((await page.locator(".chip").count()) < 4) await fail("expected the skill pool");
   await page.locator(".chip").first().click();
   await page.fill("#talent", "前世是一名研究超聲波的醫生。我帶著一把老菜刀。");
+  if (seed) {
+    await page.click(".seed-box summary");
+    await page.fill("#seed", seed);
+  }
   await page.click("#char-go");
   await page.waitForSelector("#game:not([hidden])");
   // 自由行動：輸入一句沒有預設選項的話，世界要有回應（不卡住、不報錯）
@@ -125,7 +131,8 @@ const { chromium } = require("playwright");
     const first = (await page.locator("#tab-journal .jentry .jtext").first().innerText()).trim();
     const term = first.slice(0, 4);
     await page.fill("#tab-journal .jfilter", term);
-    const hits = await page.locator("#tab-journal .jentry .jtext").allInnerTexts();
+    // 搜尋不只比對正文，也比對「聽誰說」、日子、人名等畫面上看得到的欄位，所以看整條見聞
+    const hits = await page.locator("#tab-journal .jentry").allInnerTexts();
     if (!hits.length || !hits.every((t) => t.includes(term))) await fail(`search for ${term} gave ${hits.length} hits`);
     await page.fill("#tab-journal .jfilter", "絕對不會出現的字ㄅㄆㄇ");
     if (await page.locator("#tab-journal .jentry").count()) await fail("search for nonsense still shows entries");
