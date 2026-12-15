@@ -73,8 +73,8 @@ class NoDayNumberTests(unittest.TestCase):
                 self.assertIn(speech.when(w, w.facts[fid]["day"]), text)
 
 
-class PlaycheckR4Tests(unittest.TestCase):
-    """R4 抓得到：話裡的時間詞跟事情發生的日子對不上；同一天才講過卻說「上回」。"""
+class PlaycheckR5Tests(unittest.TestCase):
+    """R5 抓得到：話裡的時間詞跟事情發生的日子對不上；同一天才講過卻說「上回」。"""
 
     def setUp(self):
         self.w = w = new_world(11)
@@ -85,7 +85,7 @@ class PlaycheckR4Tests(unittest.TestCase):
         w = self.w
         beats = [{"kind": "speech", "text": f"{w.name('linshen')}：「{text}」", "speaker": w.name("linshen")}]
         PC._check_when(self.run, w, beats, "chat", knew, state)
-        return self.run.viol["R4"]
+        return self.run.viol["R5"]
 
     def test_flags_wrong_word(self):
         w = self.w
@@ -105,8 +105,8 @@ class PlaycheckR4Tests(unittest.TestCase):
         run = self.run
         PC._check_when(run, self.w, [{"kind": "action", "text": "你跟某人說：「某某第3日起就病了。」"}], "tell", set(), {},
                        [{"id": "tell:f1", "label": "某某第3日起就病了。"}])
-        self.assertEqual(run.viol["R4"]["說出口的話裡有「第幾日」"], 1)
-        self.assertEqual(run.viol["R4"]["「告訴」的選項裡有「第幾日」"], 1)
+        self.assertEqual(run.viol["R5"]["說出口的話裡有「第幾日」"], 1)
+        self.assertEqual(run.viol["R5"]["「告訴」的選項裡有「第幾日」"], 1)
 
     def test_flags_recall_same_day(self):
         w = self.w

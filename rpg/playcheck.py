@@ -37,7 +37,7 @@
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」。
-- R4 閒話的時間詞對得上（第三、四輪試玩）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
+- R5 閒話的時間詞對得上（第三、四輪試玩）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
   要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
   同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
   說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
@@ -66,10 +66,10 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R5", "L1", "I1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R4": "閒話的時間詞對得上",
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R5": "閒話的時間詞對得上",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
@@ -386,7 +386,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
-            # ---- R4
+            # ---- R5
             _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
             # ---- L1
             _check_ledger(run, w, v, aid, state)
@@ -675,7 +675,7 @@ def _check_tell(run: Run, w, v, beats, aid: str):
                     run.flag("R1", what, text=t[:160], action=aid, day=w.day)
 
 
-# ---------------------------------------------------------------- R4：閒話的時間詞對得上
+# ---------------------------------------------------------------- R5：閒話的時間詞對得上
 RECALL_WORDS = ("上回跟你提的", "跟你說過的那件事")
 DAY_NUMBER = re.compile(r"第\d+日")
 
@@ -705,21 +705,21 @@ def _learned_from(w, knew: set) -> dict:
 
 
 def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: list | None = None):
-    """R4：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
+    """R5：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
     from . import speech
 
     p = w.player
     by_name = {w.name(nid): nid for nid in w.npcs}
     learned = _learned_from(w, knew)
-    told = state.setdefault("r4_told", {})      # (講的人, 故事) → 上一回講的日子
+    told = state.setdefault("r5_told", {})      # (講的人, 故事) → 上一回講的日子
     # 人說出口的話（引號裡）、玩家要說出去的事（「告訴」的選項）不報「第幾日」：那是見聞錄、人物頁的記法
     for b in beats:
         _, inside = _quoted_split(b["text"])
         if DAY_NUMBER.search(inside):
-            run.flag("R4", "說出口的話裡有「第幾日」", text=b["text"][:160], action=aid, day=w.day)
+            run.flag("R5", "說出口的話裡有「第幾日」", text=b["text"][:160], action=aid, day=w.day)
     for a in actions or ():
         if a["id"].startswith("tell:") and DAY_NUMBER.search(a["label"]):
-            run.flag("R4", "「告訴」的選項裡有「第幾日」", label=a["label"], day=w.day)
+            run.flag("R5", "「告訴」的選項裡有「第幾日」", label=a["label"], day=w.day)
     for b in beats:
         if b["kind"] != "speech" or "「" not in b["text"]:
             continue
@@ -741,10 +741,10 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
         used = {wd for sent in re.split(r"[。！？；」]", quote) if any(x and x in sent for x in who)
                 for wd in WHEN_WORDS if wd in sent}
         if used - allowed:
-            run.flag("R4", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
+            run.flag("R5", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
                      text=b["text"][:160], action=aid, day=w.day)
         if any(x in quote for x in RECALL_WORDS) and any(told.get((nid, k)) == today for k in keys):
-            run.flag("R4", "同一天才講過，卻說「上回跟你提的」", text=b["text"][:160], action=aid, day=w.day)
+            run.flag("R5", "同一天才講過，卻說「上回跟你提的」", text=b["text"][:160], action=aid, day=w.day)
     for nid, facts in learned.items():      # 這一步講完了才記：同一步裡的幾段話是同一回
         for f in facts:
             told[(nid, speech.story_key(f))] = p["knows"][f["id"]]["day"]
