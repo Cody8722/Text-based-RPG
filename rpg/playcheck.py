@@ -864,7 +864,9 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
         both = [w.facts[f] for f in p["knows"] if f in w.npcs[nid]["knows"] and f in w.facts]
         # 說話的那天：玩家聽到的那天（動作做到過了半夜，畫面出來時已經換日）
         today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
-        allowed = {_when_word(today, _root_day(w, x)) for x in both + learned[nid]}
+        # 談話跨過半夜時，這一步聽到的幾件事可能分屬兩天（前一句在前一天說的）：每一天都算
+        days = {p["knows"][f["id"]]["day"] for f in learned[nid]}
+        allowed = {_when_word(d, _root_day(w, x)) for d in days for x in both + learned[nid]}
         # 只看講到這些事的句子（句子裡有事情裡的人）：「今天又出來轉轉？」這種招呼不算
         refs = {r for f in learned[nid] for r in f["roles"].values()}
         who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
