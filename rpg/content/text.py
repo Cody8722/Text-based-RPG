@@ -219,6 +219,18 @@ def owned_thing(w, name: str, owner: str | None) -> str:
     return name
 
 
+def unmet_owner_stripped(w, name: str) -> str:
+    """產業名帶著主人的名字（「某某的雜貨攤」）：玩家還沒對上那個人的臉，旁白就只說「雜貨攤」（資訊不越權）。"""
+    met = w.player.get("met", [])
+    for nid, n in getattr(w, "npcs", {}).items():
+        if nid in met:
+            continue
+        for alias in (n.get("call"), n.get("name")):
+            if alias and name.startswith(alias + "的"):
+                return name[len(alias) + 1:]
+    return name
+
+
 def _self_ref(w, text: str, speaker: str | None) -> str:
     """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
     if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
@@ -428,6 +440,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return views.render(w, f, info.get("view"), speaker=speaker, listener=listener) + "。"
     if t == "trade_rivalry":
         return f"{g('rival')}嫌{g('who')}在市集擺攤{d.get('trade', '')}，搶了自己的生意。"
+    if t == "took_over_trade":
+        return (f"{g('who')}接手了{g('from')}那門雜貨生意，往後藥鋤、藥簍也找{g('who')}買。" if f["roles"].get("from")
+                else f"{g('who')}做起了賣藥鋤、藥簍的生意。")
     if t == "charity":
         return f"{g('giver')}在土地廟前熬粥，分給逃難來的人。"
     if t == "player_work":

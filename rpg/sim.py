@@ -63,6 +63,8 @@ def fmt(w: World, tpl: str, f: dict) -> str:
             if field in names:
                 out.append(names[field][1] if field in seen else names[field][0])
                 seen.add(field)
+            elif field == "property":
+                out.append(format(T.unmet_owner_stripped(w, data[field]), spec or ""))
             else:
                 out.append(format(data[field], spec or ""))
         return "".join(out)
@@ -210,6 +212,8 @@ def run_scheduled(w: World):
 
 # ---------------- 每日清晨 ----------------
 def day_start(w: World):
+    if w.flows is not None:          # 量測用的流水帳：結算前一天、喊影子價（獨立亂數，只記錄）
+        w.flows.day_start(w)
     w.weather = "雨" if w.rng.random() < 0.15 else ("陰" if w.rng.random() < 0.25 else "晴")
     w.prosperity += (50 - w.prosperity) // 6
     from . import speech
@@ -238,7 +242,9 @@ def day_start(w: World):
     promises.daily(w)
     investigate(w)
     trader(w)
-    from . import market
+    from . import herbs, market
+
+    herbs.takeover(w)
 
     market.daily(w)
     mischief(w)
@@ -274,6 +280,18 @@ def owner_of(w: World, prop: str) -> str | None:
     return p["owner"] if p else None
 
 
+# 客人付的錢夠店主過日子的店（客棧、賭坊、藥鋪）：店主靠客人付的錢過日子，
+# 不再另外每天平白多一份固定收入（那一份等於把生意重算一次，見 rpg/flows.py 的流水帳）。
+# 酒館、武館、船家的客人付的錢不夠（或幾乎沒有客人），留到勞動力那一層再一起改（2026-12-14 Cody 決定）。
+CUSTOMER_SHOPS = ("inn", "den", "pharmacy")
+
+
+def runs_customer_shop(w: World, nid: str) -> bool:
+    n = w.npcs[nid]
+    return any(pid in w.properties and w.properties[pid]["owner"] == nid and w.properties[pid]["place"] == n["work"]
+               for pid in CUSTOMER_SHOPS)
+
+
 def economy(w: World):
     mult = (w.prosperity + 50) / 100
     owned = {}
@@ -288,6 +306,8 @@ def economy(w: World):
             own_prop = [pid for pid, p in w.properties.items() if p["place"] == n["work"] and p.get("orig_owner", p["owner"]) == nid]
             if own_prop and owner_of(w, own_prop[0]) != nid:
                 pass
+            elif runs_customer_shop(w, nid):
+                pass                # 店主的進帳就是客人付的錢
             else:
                 inc = int(n["income"] * mult)
                 if w.weather == "雨" and n["work"] in ("market", "dock"):
@@ -295,7 +315,7 @@ def economy(w: World):
                 garnish = n.get("garnished_by")
                 if garnish and w.free(garnish):
                     take = inc // 2
-                    w.add_money(garnish, take)
+                    w.add_money(garnish, take, why="income_garnish")
                     inc -= take
                     for ln in w.open_loans(borrower=nid, lender=garnish):
                         if ln.get("garnish"):
@@ -305,7 +325,7 @@ def economy(w: World):
                                 ln["repaid_by"] = "garnish"
                                 n.pop("garnished_by", None)
                             break
-                w.add_money(nid, inc)
+                w.add_money(nid, inc, why="income")
         if works and n.get("wage_from") and n["wage"]:
             emp = n["wage_from"]
             if emp in w.npcs and w.npcs[emp]["status"] == "normal" and w.money(emp) >= n["wage"]:
@@ -332,11 +352,11 @@ def economy(w: World):
         for pid in owned.get(nid, []):
             p = w.properties[pid]
             if p.get("orig_owner") and p["orig_owner"] != nid:
-                w.add_money(nid, int(18 * mult))
+                w.add_money(nid, int(18 * mult), why="income_seized")
         # 吃飯
         if not n.get("bedridden"):
             if n["money"] >= 2:
-                n["money"] -= 2
+                w.add_money(nid, -2, why="npc_meal")
                 n["hungry_days"] = 0
             else:
                 n["hungry_days"] = n.get("hungry_days", 0) + 1
@@ -1091,10 +1111,10 @@ def trader(w: World):
         w.medicine_stock = min(MAX_MED_STOCK, w.medicine_stock + w.rng.randint(3, 5))
         w.flags["_restock_day"] = w.day
         w.prosperity = min(90, w.prosperity + 8)
-        hu["money"] += 100
+        w.add_money("hu", 100, why="trader_return")
         from . import herbs
 
-        herbs.restock(w, "hu")     # 雜貨攤跟行商補藥鋤（錢從攤主轉給行商）
+        herbs.trader_arrives(w, "hu")     # 賣藥鋤的鎮民跟行商補貨（錢從攤主轉給行商），行商自己也帶幾副來賣
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])
         w.flags.setdefault("_town_news", []).append(fid)
         news = w.add_fact("news", {}, data={"text": w.rng.choice(T.OUTSIDE_NEWS)}, importance=1, known_by=["hu"])
@@ -1118,7 +1138,7 @@ def mischief(w: World):
         w.prosperity = max(10, w.prosperity - 10)
     elif kind == "found_purse":
         amt = w.rng.randint(3, 7) * 10
-        w.add_money(who, amt)
+        w.add_money(who, amt, why="found_purse")
         w.add_fact("found_purse", {"who": who}, data={"amount": amt}, secrecy="private", importance=2, known_by=[who])
     elif kind == "dog_bite":
         w.hurt(who, 20)
@@ -1137,7 +1157,7 @@ def mischief(w: World):
         if props:
             p = w.rng.choice(props)
             loss = w.money(p["owner"]) // 3
-            w.add_money(p["owner"], -loss)
+            w.add_money(p["owner"], -loss, why="fire")
             w.stress(p["owner"], 25)
             fid = w.add_fact("fire", {"owner": p["owner"]}, place=p["place"], data={"property": p["name"]},
                              importance=3, known_by=[p["owner"]], witnesses=witnesses_at(w, p["place"]))
@@ -1155,7 +1175,7 @@ def mischief(w: World):
         w.add_fact("letter", {"who": who}, importance=1, known_by=[who])
     elif kind == "windfall_loss":
         loss = w.money(who) // 4
-        w.add_money(who, -loss)
+        w.add_money(who, -loss, why="windfall_loss")
         w.stress(who, 10)
     w.mischief_log.append(entry)
     beat(w, "mischief", w.rng.choice(T.MISCHIEF_NOTICE))
@@ -1197,6 +1217,8 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     n["voice_key"] = "generic"
     n["location"] = "gate"
     w.npcs[nid] = n
+    if w.flows is not None:          # 量測用：新面孔身上的錢是從鎮外帶進來的
+        w.flows.arrived(w, nid, n["money"])
     domains, senses, kinds = DRIFTER_NATURE.get(role, ([], {}, []))
     mind.init_mind(n, domains, senses)
     for kind in kinds:
