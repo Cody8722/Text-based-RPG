@@ -78,12 +78,14 @@ def choose(w, policy: str, state: dict) -> str:
         inn_ok = policy != "frugal" and p["money"] >= 40
         if "rest_inn" in ids and inn_ok:
             return "rest_inn"
+        if inn_ok:
+            # 住得起客棧就往客棧走；有了地圖，回客棧的路上可能先經過廟，不在廟裡將就
+            nxt = path_step(w, loc, "inn")
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
         if "sleep_temple" in ids:
             return "sleep_temple"
-        if inn_ok and loc != "temple":
-            nxt = path_step(w, loc, "inn")
-        else:
-            nxt = path_step(w, loc, "temple")
+        nxt = path_step(w, loc, "temple")
         return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
     if policy == "idle":
         return "wait"

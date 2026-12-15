@@ -109,7 +109,7 @@ rpg/
                   地圖自己的亂數 `map:{seed}`，不碰 world.rng（`python -m rpg.cli mapgen --seed N --svg 地圖.svg --log`）
   townmap.py      地圖接進世界：新局長一張鎮存在 `world.map`（進存檔、進雜湊）；相鄰地點照地圖、走路照街上路程花時間（七格街一格）；
                   NPC 沿街走，一個時辰走不完就停在路上的節點（`location` 是 None、`road` 記節點）。
-                  舊存檔沒有地圖＝「地圖版本 0」：照舊 `LOCATIONS` 的 neighbors、一步 `COST["move"]`，世界跟以前一模一樣
+                  舊存檔沒有地圖＝「地圖版本 0」：照舊 `LOCATIONS` 的 neighbors、一步 `COST["move"]`，跟地圖有關的規則都照舊
   mapsvg.py       把地圖畫成上帝視角的除錯 SVG（看圖工具用；會看到所有地點，不給玩家）
   mapdecor.py     地圖的畫面裝飾（顯示層）：坊裡的屋舍院落巷弄、鎮外的路田村渡口、山形；自己的亂數、不進世界不進存檔
   mapview.py      地圖給網頁的平面圖投影（只有形狀、公開的地點招牌與畫面裝飾；不給街道圖節點、邊長、生成細節）；/api/map/preview?seed=N

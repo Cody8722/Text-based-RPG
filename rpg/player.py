@@ -856,7 +856,12 @@ def _night_thief(w: World, loc: str):
     from .behaviors import thief_weight
 
     p = w.player
-    here = list(w.present_npcs(loc))
+    here = set(w.present_npcs(loc))
+    if w.period != sim.DEEP_NIGHT_PERIOD:
+        # 睡得早：半夜照自己的作息回到這裡睡的人，這一夜也睡在身邊（不是挪人，是他本來就要來）
+        here |= {i for i, n in w.npcs.items()
+                 if n["status"] == "normal" and sim.npc_location(w, n, sim.DEEP_NIGHT_PERIOD) == loc}
+    here = sorted(here)
     rough = any(w.npcs[i]["traits"]["honesty"] <= 3 for i in here)
     tag = "temple_theft" if loc == "temple" else "night_theft"
     if here and p["money"] >= 10 and w.roll_logged(tag, TEMPLE_THEFT_PCT if rough else 0, rough=rough, place=loc):
