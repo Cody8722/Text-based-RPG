@@ -61,7 +61,7 @@ class TellMenuTests(unittest.TestCase):
         w.player["talking_to"] = "linshen"
         run = PC.Run(11, "scholar", "random", 30)
         PC._check_tell_menu(run, w, {"actions": [{"id": f"tell:{fid}", "label": "某某的事"}]})
-        self.assertTrue(run.viol["R5"]["把玩家自己的事列成「告訴他」"])
+        self.assertTrue(run.viol["R6"]["把玩家自己的事列成「告訴他」"])
 
     def test_playcheck_flags_told_back(self):
         w = self.w
@@ -70,7 +70,7 @@ class TellMenuTests(unittest.TestCase):
         w.player["talking_to"] = "wu"
         run = PC.Run(11, "scholar", "random", 30)
         PC._check_tell_menu(run, w, {"actions": [{"id": f"tell:{fid}", "label": "某某的事"}]})
-        self.assertTrue(run.viol["R5"])
+        self.assertTrue(run.viol["R6"])
 
 
 if __name__ == "__main__":
