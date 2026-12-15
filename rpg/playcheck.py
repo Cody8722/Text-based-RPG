@@ -716,7 +716,8 @@ def _check_gone(run: Run, w, aid: str):
             what = None
             if b.get("speaker") == x:
                 what = "人走了還在說話"
-            elif f and any(f["roles"].get(r) == x for r in ACTING_ROLES):
+            elif f and b["kind"] in PRESENT_KINDS and any(f["roles"].get(r) == x for r in ACTING_ROLES):
+                # 偷聽到、回想的是先前的事（聽來的消息不算，見檔頭 R4 說明）：只看寫「眼前正在發生」的片段
                 what = "人走了還在出手"
             elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
                 what = "人走了還寫他的臉色變化"
