@@ -35,7 +35,7 @@ class StallNeedsHerbsTests(unittest.TestCase):
             heal_town(w)
             at(w, "market", 1)
             w.weather = "晴"
-            w.player["inventory"]["herbs"] = [[w.day, 2]]
+            w.player["inventory"]["herbs"] = [[w.day, 2, 0]]
             before = w.player["money"]
             player_mod.perform(w, "stall:herbal")
             sold = 2 - herbs.count(w)
@@ -58,11 +58,13 @@ class GatherTests(unittest.TestCase):
         w.player["inventory"][herbs.TOOL] = 1
         self.assertIn("gather", ids(w))
 
-    def test_only_people_who_know_herbs_gather(self):
+    def test_anyone_can_gather_with_tools(self):
+        """2026-12 Cody 決定：不會草藥的人也能上山採（採得少、會採錯，見 test_herb_novice.py）。"""
         w = opening(bg="escort")
-        w.player["inventory"][herbs.TOOL] = 1
         at(w, "gate", 0)
-        self.assertFalse({"gather", "gather_no_tool", "gather_late"} & set(ids(w)))
+        self.assertIn("gather_no_tool", ids(w))
+        w.player["inventory"][herbs.TOOL] = 1
+        self.assertIn("gather", ids(w))
 
     def test_two_periods_morning_only_once_a_day(self):
         w = herbalist()
@@ -115,9 +117,9 @@ class WiltTests(unittest.TestCase):
         kept_fresh, kept_old = 0, 0
         for seed in range(1, 31):
             w = herbalist(seed)
-            w.player["inventory"]["herbs"] = [[w.day - 3, 10], [w.day, 10]]
+            w.player["inventory"]["herbs"] = [[w.day - 3, 10, 0], [w.day, 10, 0]]
             dawn(w)
-            b = dict((d, n) for d, n in herbs.batches(w))
+            b = dict((d, n) for d, n, _ in herbs.batches(w))
             kept_old += b.get(w.day - 4, 0)
             kept_fresh += b.get(w.day - 1, 0)
         self.assertGreater(kept_fresh, 30 * 10 * 0.75)
@@ -163,11 +165,13 @@ class BuyToolsTests(unittest.TestCase):
         self.assertFalse(herbs.has_tools(w))
         self.assertEqual(w.player["money"], 60)
 
-    def test_only_herb_people_are_offered_tools(self):
+    def test_anyone_can_buy_tools(self):
         w = opening(bg="scholar")
         w.player["money"] = 60
         self.talk_to_chen(w)
-        self.assertNotIn("buy_tools", ids(w))
+        self.assertIn("buy_tools", ids(w))
+        w.player["money"] = 5
+        self.assertNotIn("buy_tools", ids(w), "not enough money, no offer")
 
     def test_restock_is_paid_to_the_trader(self):
         w = herbalist()
@@ -188,7 +192,7 @@ class BuyToolsTests(unittest.TestCase):
 
     def test_new_world_starts_with_a_small_stock(self):
         w = new_world(3, "drifter")
-        self.assertEqual(herbs.seller_ids(w), ["chenbo"])
+        self.assertEqual(herbs.active_sellers(w), ["chenbo"])   # 行商在鎮上時也帶幾副來賣（test_herb_tools.py）
         # 玩家抵達前世界先跑了幾天：行商若回過鎮，攤主可能已經補過貨
         self.assertIn(herbs.stock(w, "chenbo"), range(1, herbs.TOOL_STOCK_MAX + 1))
 
