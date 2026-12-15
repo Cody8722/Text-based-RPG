@@ -47,8 +47,11 @@ class EverydayWordsTests(unittest.TestCase):
                     self.assertIsNone(got)
 
     def test_haggling_maps_to_buying_or_says_so(self):
-        _, said = run(fresh(), "跟陳伯殺殺價")
-        self.assertIn("價錢也就無從講起", said)
+        w = fresh()
+        _, said = run(w, "跟陳伯殺殺價")
+        # 點了名的人有買賣（陳伯賣藥鋤藥簍）就對上那筆買賣；沒有就老實說
+        self.assertTrue("價錢也就無從講起" in said or
+                        any("買" in a["label"] for a in P.available_actions(w) if a["group"] == "clarify"), said)
         w = fresh("tavern", ["wang"], ["wang"])
         run(w, "跟王掌櫃砍砍價")
         self.assertTrue(any(a["label"].startswith("要一壺酒") for a in P.available_actions(w) if a["group"] == "clarify"))
