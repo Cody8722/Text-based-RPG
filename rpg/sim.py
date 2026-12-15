@@ -63,6 +63,8 @@ def fmt(w: World, tpl: str, f: dict) -> str:
             if field in names:
                 out.append(names[field][1] if field in seen else names[field][0])
                 seen.add(field)
+            elif field == "property":
+                out.append(format(T.unmet_owner_stripped(w, data[field]), spec or ""))
             else:
                 out.append(format(data[field], spec or ""))
         return "".join(out)
@@ -278,6 +280,18 @@ def owner_of(w: World, prop: str) -> str | None:
     return p["owner"] if p else None
 
 
+# 客人付的錢夠店主過日子的店（客棧、賭坊、藥鋪）：店主靠客人付的錢過日子，
+# 不再另外每天平白多一份固定收入（那一份等於把生意重算一次，見 rpg/flows.py 的流水帳）。
+# 酒館、武館、船家的客人付的錢不夠（或幾乎沒有客人），留到勞動力那一層再一起改（2026-12-14 Cody 決定）。
+CUSTOMER_SHOPS = ("inn", "den", "pharmacy")
+
+
+def runs_customer_shop(w: World, nid: str) -> bool:
+    n = w.npcs[nid]
+    return any(pid in w.properties and w.properties[pid]["owner"] == nid and w.properties[pid]["place"] == n["work"]
+               for pid in CUSTOMER_SHOPS)
+
+
 def economy(w: World):
     mult = (w.prosperity + 50) / 100
     owned = {}
@@ -292,6 +306,8 @@ def economy(w: World):
             own_prop = [pid for pid, p in w.properties.items() if p["place"] == n["work"] and p.get("orig_owner", p["owner"]) == nid]
             if own_prop and owner_of(w, own_prop[0]) != nid:
                 pass
+            elif runs_customer_shop(w, nid):
+                pass                # 店主的進帳就是客人付的錢
             else:
                 inc = int(n["income"] * mult)
                 if w.weather == "雨" and n["work"] in ("market", "dock"):
