@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "c4217bb9bb8bfe24"      # 2026-12-14 丙組第二步疊在五個設計題合併（66499e3e80d26a71）之上：客棧、賭坊、藥鋪的店主不再每天平白多一份固定收入（只靠客人付的錢），鎮上的錢、借貸都跟著變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "cee9fa108e36ddd5"      # 2026-12-15 逐支合併：#69 誰都能上山採藥疊在 #89、#67 之後（不會草藥也能採、會採錯、會熟練；存檔 v6），世界跟著變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

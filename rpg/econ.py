@@ -63,9 +63,15 @@ def choose(w, policy: str, state: dict) -> str:
     if P.jailed(w):
         return ids[0]
     if p.get("talking_to"):
-        if policy != "idle" and "buy_tools" in kinds and state.get("tools_try") != w.day:
+        from . import vocation
+
+        wants_herbs = "herbal" in vocation.stall_trades(w) or state.get("gather_any")
+        if policy != "idle" and wants_herbs and "buy_tools" in kinds and state.get("tools_try") != w.day:
             state["tools_try"] = w.day
             return kinds["buy_tools"]
+        if policy != "idle" and "sell_herbs" in kinds and state.get("sell_try") != w.day:
+            state["sell_try"] = w.day
+            return kinds["sell_herbs"]
         if policy != "idle" and "work" in kinds:
             return kinds["work"]
         return "end_talk" if "end_talk" in ids else ids[-1]
@@ -90,8 +96,20 @@ def choose(w, policy: str, state: dict) -> str:
         return "wait"
     from . import herbs, vocation
 
-    # 賣藥草的：先買藥鋤（錢夠、賣家有貨），身上沒藥草就趁早上山採
-    herbal = "herbal" in vocation.stall_trades(w)
+    # 賣藥草的：先買藥鋤（錢夠、賣家有貨），身上沒藥草就趁早上山採。
+    # state["gather_any"]（herbstats 用）：不會草藥的出身也上山採，採到的拿去濟世堂賣
+    stall_herbal = "herbal" in vocation.stall_trades(w)
+    herbal = stall_herbal or state.get("gather_any")
+    if herbal and not stall_herbal and herbs.count(w) and state.get("sell_go") != w.day and \
+            w.period not in NIGHT_PERIODS and (herbs.count(w) >= 4 or p.get("gathered_day") == w.day):
+        bai = w.npcs.get(herbs.BUYER)
+        if bai and w.free(herbs.BUYER) and bai["location"]:
+            if bai["location"] == loc and f"talk:{herbs.BUYER}" in ids:
+                state["sell_go"] = w.day
+                return f"talk:{herbs.BUYER}"
+            nxt = path_step(loc, bai["location"])
+            if nxt and f"move:{nxt}" in ids:
+                return f"move:{nxt}"
     if herbal and not herbs.has_tools(w) and p["money"] >= herbs.TOOL_PRICE + 12 and state.get("tools_try") != w.day:
         seller = next((n for n in herbs.seller_ids(w) if herbs.stock(w, n) > 0 and w.free(n)), None)
         if seller:
