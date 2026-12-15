@@ -11,7 +11,7 @@ import unittest
 from support import new_world
 from test_cognition import stage
 
-from rpg import act, intent, mind
+from rpg import act, intent, mind, townmap
 from rpg import player as player_mod
 from rpg.content.locations import NIGHT_PERIODS
 from rpg.world import TICKS_PER_PERIOD
@@ -79,12 +79,15 @@ class NotYourselfTests(unittest.TestCase):
 class MatchesWhatYouSaidTests(unittest.TestCase):
     def test_going_somewhere_far_takes_one_step(self):
         w = new_world(71, "herbalist")
-        stage(w, "inn", [])
+        # 從一個跟河埠頭不相鄰的地方出發（有地圖時哪裡相鄰照地圖）
+        start = next(p for p in sorted(w.map["places"]) if len(townmap.route(w, p, "dock")) >= 2 and p not in ("den",))
+        path = townmap.route(w, start, "dock")
+        stage(w, start, [])
         at_period(w, 1)
         player_mod.perform(w, "do", "去河邊洗把臉")
-        self.assertEqual(w.player["location"], "street", "不相鄰：先走到路上的下一站")
-        player_mod.perform(w, "do", "去河邊")
-        player_mod.perform(w, "do", "去河邊")
+        self.assertEqual(w.player["location"], path[0], "不相鄰：先走到路上的下一站")
+        for _ in path[1:]:
+            player_mod.perform(w, "do", "去河邊")
         self.assertEqual(w.player["location"], "dock")
         beats = player_mod.perform(w, "do", "洗把臉")
         self.assertIn("河水", texts(beats))

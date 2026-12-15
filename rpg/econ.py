@@ -13,8 +13,7 @@
 
 from __future__ import annotations
 
-from collections import deque
-
+from . import townmap
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 
 # 正當收入的動作（依優先順序）；腳本玩家看到就做
@@ -22,24 +21,12 @@ INCOME_KINDS = ("cure", "stall", "work_dock", "work")   # 上山採藥（gather�
 WORK_PLACES = ("market", "dock")       # 找不到活時往這些地方走
 
 
-def path_step(src: str, dst: str) -> str | None:
-    """從 src 往 dst 走的下一步（相鄰地點的最短路）。"""
-    if src == dst:
+def path_step(w, src: str, dst: str | None) -> str | None:
+    """從 src 往 dst 走的下一步（相鄰地點的最短路；有地圖時照路程）。dst 是 None（人還在路上）就不走。"""
+    if src == dst or dst is None or src is None:
         return None
-    prev = {src: None}
-    q = deque([src])
-    while q:
-        cur = q.popleft()
-        for nb in LOCATIONS[cur]["neighbors"]:
-            if nb not in prev:
-                prev[nb] = cur
-                q.append(nb)
-    if dst not in prev:
-        return None
-    step = dst
-    while prev[step] != src:
-        step = prev[step]
-    return step
+    path = townmap.route(w, src, dst)
+    return path[0] if path else None
 
 
 def choose(w, policy: str, state: dict) -> str:
@@ -66,7 +53,10 @@ def choose(w, policy: str, state: dict) -> str:
         from . import vocation
 
         wants_herbs = "herbal" in vocation.stall_trades(w) or state.get("gather_any")
-        if policy != "idle" and wants_herbs and "buy_tools" in kinds and state.get("tools_try") != w.day:
+        from . import herbs
+
+        cash_ok = p["money"] >= herbs.price(p["talking_to"]) + 12      # 跟走過去買時一樣，留一頓飯錢的底
+        if policy != "idle" and wants_herbs and cash_ok and "buy_tools" in kinds and state.get("tools_try") != w.day:
             state["tools_try"] = w.day
             return kinds["buy_tools"]
         if policy != "idle" and "buy_iron" in kinds and state.get("iron_try") != w.day:
@@ -91,9 +81,9 @@ def choose(w, policy: str, state: dict) -> str:
         if "sleep_temple" in ids:
             return "sleep_temple"
         if inn_ok and loc != "temple":
-            nxt = path_step(loc, "inn")
+            nxt = path_step(w, loc, "inn")
         else:
-            nxt = path_step(loc, "temple")
+            nxt = path_step(w, loc, "temple")
         return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
     if policy == "idle":
         return "wait"
@@ -110,7 +100,7 @@ def choose(w, policy: str, state: dict) -> str:
             if bai["location"] == loc and f"talk:{herbs.BUYER}" in ids:
                 state["sell_go"] = w.day
                 return f"talk:{herbs.BUYER}"
-            nxt = path_step(loc, bai["location"])
+            nxt = path_step(w, loc, bai["location"])
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
     if herbal and not herbs.has_tools(w) and p["money"] >= herbs.TOOL_PRICE + 12 and state.get("tools_try") != w.day:
@@ -119,7 +109,7 @@ def choose(w, policy: str, state: dict) -> str:
         if seller:
             if w.npcs[seller]["location"] == loc and f"talk:{seller}" in ids:
                 return f"talk:{seller}"
-            nxt = path_step(loc, w.npcs[seller]["location"])
+            nxt = path_step(w, loc, w.npcs[seller]["location"])
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
     if herbal and not herbs.has_tools(w) and policy != "idle" and not herbs.active_sellers(w):
@@ -136,22 +126,22 @@ def choose(w, policy: str, state: dict) -> str:
                 if w.npcs[src]["location"] == loc and f"talk:{src}" in ids:
                     state["iron_go"] = w.day
                     return f"talk:{src}"
-                nxt = path_step(loc, w.npcs[src]["location"])
+                nxt = path_step(w, loc, w.npcs[src]["location"])
                 if nxt and f"move:{nxt}" in ids:
                     return f"move:{nxt}"
         if not got.get(herbs.WOOD) and p.get("wood_day") != w.day and w.period in herbs.GATHER_PERIODS:
-            nxt = path_step(loc, "gate")
+            nxt = path_step(w, loc, "gate")
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
     if "gather" in kinds and herbs.count(w) < 4:
         return "gather"
     if herbal and herbs.has_tools(w) and herbs.count(w) < 4 and p.get("gathered_day") != w.day and \
             w.period in herbs.GATHER_PERIODS:
-        nxt = path_step(loc, "gate")
+        nxt = path_step(w, loc, "gate")
         if nxt and f"move:{nxt}" in ids:
             return f"move:{nxt}"
     if herbal and herbs.count(w) and vocation.can_work(w) and w.period <= max(vocation.STALL_PERIODS) and loc != "market":
-        nxt = path_step(loc, "market")
+        nxt = path_step(w, loc, "market")
         if nxt and f"move:{nxt}" in ids:
             return f"move:{nxt}"
     for k in INCOME_KINDS[:3]:
@@ -170,7 +160,7 @@ def choose(w, policy: str, state: dict) -> str:
         state["turn"] = state.get("turn", 0) + 1
         state["tries"] = state.get("tries", 0) + 1
         return "wait"
-    nxt = path_step(loc, target)
+    nxt = path_step(w, loc, target)
     return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
 
 

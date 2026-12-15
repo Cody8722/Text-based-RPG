@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from string import Formatter
 
-from . import behaviors, care, mind, reactions, street
+from . import behaviors, townmap, care, mind, reactions, street
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import (DRIFTER_GENDER, DRIFTER_GIVEN_F, DRIFTER_GIVEN_M, DRIFTER_MARKS, DRIFTER_ROLES,
@@ -53,7 +53,7 @@ def emit(w: World, fid: str, place: str | None):
                 beat(w, "witness", follow, fid)
             return
         beat(w, "witness", text or T.fact_text(w, f, as_seen=True), fid)
-    elif place and w.player["location"] and f["type"] in T.DISTANT and place in LOCATIONS.get(w.player["location"], {}).get("neighbors", []):
+    elif place and w.player["location"] and f["type"] in T.DISTANT and place in townmap.neighbors(w, w.player["location"]):
         beat(w, "distant", T.DISTANT[f["type"]], None)
 
 
@@ -135,8 +135,16 @@ def _npc_location(w: World, n: dict, period: int) -> str | None:
 
 
 def place_npcs(w: World):
+    """每個時辰照行程表把人放到該去的地方。有地圖時是沿街走過去，走不完就停在路上（townmap.walk_npc）。"""
+    from . import townmap
+
     for n in w.npcs.values():
-        n["location"] = npc_location(w, n, w.period)
+        target = npc_location(w, n, w.period)
+        if n["status"] == "normal":
+            townmap.walk_npc(w, n, target)
+        else:
+            n["location"] = target
+            n.pop("road", None)
 
 
 # ---------------- 時間推進 ----------------
@@ -171,6 +179,8 @@ def period_tick(w: World):
         if w.pending:
             break
         if w.npcs[nid]["status"] != "normal" or w.npcs[nid].get("bedridden"):
+            continue
+        if w.npcs[nid]["location"] is None:   # 還走在路上（這個時辰走不到），路上的事之後的支再接
             continue
         if street.maybe_collapse(w, nid):     # 在外頭撐不住、當街倒下（有成因才擲骰），就不再做別的事
             continue
@@ -812,6 +822,8 @@ def collection_visit(w: World, loan_id: str):
             handle_vanished_borrower(w, ln)
             return
         loc = w.npcs[debtor]["location"]
+        if loc is None:              # 欠債的人還走在路上（地圖上一個時辰走不到），這一趟找不到人
+            return
     if collector == debtor:
         # 收帳的人自己欠錢：錢三爺直接扣他的工錢，不用自己打自己
         ln["garnish"] = True

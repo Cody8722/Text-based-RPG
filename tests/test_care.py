@@ -10,8 +10,10 @@ from rpg import behaviors, care, sim
 def setup(seed=5):
     """找一個有臥病家人的鎮民；把病人弄到快斷藥。"""
     w = new_world(seed, "drifter")
-    pid = next(i for i, n in w.npcs.items() if n.get("bedridden") and n["status"] == "normal")
-    kin = next(f for f in w.family_of(pid) if w.npcs[f]["status"] == "normal")
+    pid = next(i for i, n in w.npcs.items() if n.get("bedridden") and n["status"] == "normal" and w.family_of(i))
+    kin = min(w.family_of(pid), key=lambda f: (w.npcs[f]["status"] != "normal", f))
+    w.npcs[kin]["status"] = "normal"               # 家人開局前幾天可能被關了：這裡只看照護，讓他在家
+    w.npcs[kin]["location"] = w.npcs[kin]["home"]
     w.npcs[pid]["medicine_days"] = 0
     w.npcs[pid]["health"] = 60
     w.npcs[kin]["med_reserve"] = 0                 # 開局前幾天可能已經備過藥

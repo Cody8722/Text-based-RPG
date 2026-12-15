@@ -4,7 +4,7 @@ import unittest
 
 from support import check_invariants, new_world
 
-from rpg import dialogue, sim
+from rpg import dialogue, sim, townmap
 from rpg import player as player_mod
 
 
@@ -32,11 +32,12 @@ class ActionTests(unittest.TestCase):
 
     def test_closed_den_cannot_be_entered(self):
         w = new_world(2, "scholar")
-        w.player["location"] = "alley"
+        here = next(x for x in townmap.neighbors(w, "den") if townmap.passable(x))   # 賭坊旁邊的地方（有地圖時照地圖，不一定是窄巷）
+        w.player["location"] = here
         while w.period in (3, 4, 5):
             sim.advance(w, 2)
         player_mod.perform(w, "move:den")
-        self.assertEqual(w.player["location"], "alley")
+        self.assertEqual(w.player["location"], here)
 
     def test_jailed_player_has_few_choices_and_gets_out(self):
         w = new_world(8, "drifter")
@@ -49,7 +50,7 @@ class ActionTests(unittest.TestCase):
                 break
             player_mod.perform(w, "jail_wait")
         self.assertFalse(player_mod.jailed(w))
-        self.assertIn("move:street", {a["id"] for a in player_mod.available_actions(w)})
+        self.assertTrue({f"move:{x}" for x in townmap.neighbors(w, "yamen")} & {a["id"] for a in player_mod.available_actions(w)})
 
     def test_collapse_is_a_setback_not_game_over(self):
         w = new_world(8, "drifter")

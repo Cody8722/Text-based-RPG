@@ -5,7 +5,7 @@ from unittest import mock
 
 from support import new_world
 
-from rpg import dialogue, mind, player as P, scene, sim, views, vocation
+from rpg import dialogue, mind, player as P, scene, sim, townmap, views, vocation
 from rpg.content.npcs import DRIFTER_MARKS, DRIFTER_ROLES
 
 
@@ -79,7 +79,8 @@ class ArriveFirst(unittest.TestCase):
         with mock.patch.object(sim, "ambient", loud):
             # 走路要跨過一個時辰交界，路上那一刻才會有當地的景象
             w.clock = (w.clock // sim.TICKS_PER_PERIOD + 1) * sim.TICKS_PER_PERIOD - 1
-            feed = P.perform(w, "move:market") if any(a["id"] == "move:market" for a in P.available_actions(w)) else None
+            dest = next(x for x in townmap.neighbors(w, "street") if townmap.passable(x))
+            feed = P.perform(w, f"move:{dest}") if any(a["id"] == f"move:{dest}" for a in P.available_actions(w)) else None
         self.assertIsNotNone(feed)
         kinds = [b["kind"] for b in feed if b["kind"] in ("arrive", "ambient")]
         self.assertIn("arrive", kinds)

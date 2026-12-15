@@ -25,12 +25,14 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "c4eb4f7ee803309d"      # 告訴選單不再列玩家自己的事，選項清單變短、標準碼腳本選到的動作跟著變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "fe6b213ce366711b"      # 鎮有了地圖：走路照街上的路程花時間、相鄰地點照地圖、NPC 沿街走（第 3 支）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+# 沒有地圖的舊鎮（舊存檔、map_version=0）世界要跟加地圖之前一模一樣：這是加地圖前最後一個標準碼。
+GOLDEN_OLD_TOWN = "c4eb4f7ee803309d"
 
 
-def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
+def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler", map_version: int = 1):
     """固定的玩家輸入：每一步從伺服器給的清單裡，用獨立的亂數挑一個（不碰 world.rng）。"""
-    w = new_world(seed, background)
+    w = new_world(seed, background, map_version=map_version)
     pick = random.Random(f"player:{seed}")
     for _ in range(steps):
         acts = player_mod.available_actions(w)
@@ -84,6 +86,10 @@ class ReproducibilityTests(unittest.TestCase):
             "seed 42 的世界變了。刻意改了世界規則：把 GOLDEN 換成新的值，並在 PR 說明裡寫為什麼。"
             "只改了措辭／說書人／畫面：有東西跨層影響了世界，要找出來。",
         )
+
+    def test_old_town_world_unchanged(self):
+        """沒有地圖的舊鎮（舊存檔讀進來就是這樣）：世界跟加地圖之前一模一樣，連雜湊都一樣。"""
+        self.assertEqual(scripted(map_version=0).state_hash()[:16], GOLDEN_OLD_TOWN)
 
 
 if __name__ == "__main__":

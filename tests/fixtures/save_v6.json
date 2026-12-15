@@ -1,0 +1,6719 @@
+{
+  "version": 6,
+  "meta": {
+    "background": "落魄書生",
+    "day": 3,
+    "period": "上午",
+    "place": "老王酒館",
+    "seed": 6106,
+    "saved_at": 1797356075
+  },
+  "world": {
+    "seed": 6106,
+    "world_id": "cac2f1bac1430b80",
+    "clock": 332,
+    "npcs": {
+      "wang": {
+        "id": "wang",
+        "name": "王福",
+        "call": "老王",
+        "aliases": [
+          "老王",
+          "王老闆",
+          "王福",
+          "掌櫃的"
+        ],
+        "role": "酒館老闆",
+        "home": "tavern",
+        "work": "tavern",
+        "schedule": [
+          "tavern",
+          "tavern",
+          "tavern",
+          "tavern",
+          "tavern",
+          "tavern"
+        ],
+        "traits": {
+          "kind": 7,
+          "greed": 3,
+          "temper": 6,
+          "courage": 7,
+          "honesty": 8,
+          "gossip": 3,
+          "pride": 8,
+          "vice": 2
+        },
+        "money": 282,
+        "income": 22,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "tavern",
+        "opinions": {
+          "ayue": 65,
+          "qian": -33,
+          "chenbo": 30,
+          "feng": -63,
+          "xiaohu": -32,
+          "tie": -6,
+          "shitou": -6,
+          "laohe": 1,
+          "zhou": 1,
+          "liu6": -22
+        },
+        "knows": {
+          "f3": {
+            "day": 1,
+            "src": "self"
+          },
+          "f4": {
+            "day": 1,
+            "src": "self"
+          },
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f10": {
+            "day": 2,
+            "src": "self"
+          },
+          "f11": {
+            "day": 2,
+            "src": "self"
+          },
+          "f14": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f23": {
+            "day": 3,
+            "src": "self"
+          },
+          "f26": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f34": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f38": {
+            "day": 5,
+            "src": "self"
+          },
+          "f40": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f16": {
+            "day": 6,
+            "src": "ayue"
+          },
+          "f44": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f22": {
+            "day": 8,
+            "src": "laohe"
+          },
+          "f53": {
+            "day": 8,
+            "src": "zhou"
+          },
+          "f55": {
+            "day": 8,
+            "src": "laohe"
+          },
+          "f12": {
+            "day": 8,
+            "src": "zhou"
+          },
+          "f61": {
+            "day": 9,
+            "src": "self"
+          },
+          "f64": {
+            "day": 9,
+            "src": "witness"
+          },
+          "f68": {
+            "day": 10,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "五十來歲的壯實漢子，圍裙上永遠有洗不掉的酒漬，眉頭習慣性地皺著。",
+        "persona": "嘴硬心軟，說話衝，最看不慣揮霍的人；年輕時吃過欠債的苦。",
+        "voice_key": "wang",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {
+          "liu6": 27
+        },
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "patron_of": "linshen",
+        "to_report": [
+          "f64"
+        ],
+        "hungry_days": 0,
+        "needs": [],
+        "last_help_day": 2,
+        "blame_src": {
+          "liu6": "f64"
+        }
+      },
+      "ayue": {
+        "id": "ayue",
+        "name": "阿月",
+        "call": "阿月",
+        "aliases": [
+          "阿月",
+          "月姑娘",
+          "小月"
+        ],
+        "role": "酒館跑堂",
+        "home": "alley",
+        "work": "tavern",
+        "schedule": [
+          "alley",
+          "tavern",
+          "tavern",
+          "tavern",
+          "tavern",
+          "alley"
+        ],
+        "traits": {
+          "kind": 7,
+          "greed": 2,
+          "temper": 5,
+          "courage": 6,
+          "honesty": 7,
+          "gossip": 5,
+          "pride": 9,
+          "vice": 1
+        },
+        "money": 18,
+        "income": 0,
+        "wage_from": "wang",
+        "wage": 7,
+        "rent": 0,
+        "health": 84,
+        "stress": 40,
+        "status": "normal",
+        "location": "tavern",
+        "opinions": {
+          "wang": 100,
+          "linshen": 95,
+          "shitou": 34,
+          "xiaohu": -29,
+          "tie": -15,
+          "liu6": -29,
+          "aniu": 1
+        },
+        "knows": {
+          "f6": {
+            "day": 1,
+            "src": "self"
+          },
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f10": {
+            "day": 2,
+            "src": "self"
+          },
+          "f11": {
+            "day": 2,
+            "src": "self"
+          },
+          "f3": {
+            "day": 2,
+            "src": "wang"
+          },
+          "f15": {
+            "day": 2,
+            "src": "self"
+          },
+          "f16": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f23": {
+            "day": 3,
+            "src": "self"
+          },
+          "f26": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f34": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f36": {
+            "day": 5,
+            "src": "self"
+          },
+          "f37": {
+            "day": 5,
+            "src": "self"
+          },
+          "f38": {
+            "day": 5,
+            "src": "self"
+          },
+          "f14": {
+            "day": 5,
+            "src": "wang"
+          },
+          "f40": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f39": {
+            "day": 7,
+            "src": "liu6"
+          },
+          "f44": {
+            "day": 7,
+            "src": "self"
+          },
+          "f43": {
+            "day": 7,
+            "src": "xiaohu"
+          },
+          "f49": {
+            "day": 8,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f61": {
+            "day": 9,
+            "src": "self"
+          },
+          "f57": {
+            "day": 9,
+            "src": "liu6"
+          },
+          "f62": {
+            "day": 9,
+            "src": "self"
+          },
+          "f63": {
+            "day": 9,
+            "src": "self"
+          },
+          "f64": {
+            "day": 9,
+            "src": "self"
+          },
+          "f42": {
+            "day": 9,
+            "src": "aniu"
+          },
+          "f68": {
+            "day": 10,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [
+          "linshen"
+        ],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 207,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "十九歲的姑娘，端著酒盤在桌子間穿梭，笑起來很亮，眼底卻有藏不住的疲倦。",
+        "persona": "笑嘻嘻、天不怕地不怕的樣子，其實很要強，最討厭被人可憐。",
+        "voice_key": "ayue",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {
+          "liu6": 40
+        },
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "to_report": [
+          "f26",
+          "f64"
+        ],
+        "unpaid_wage_days": 0,
+        "hungry_days": 0,
+        "needs": [
+          {
+            "type": "medicine",
+            "amount": 30,
+            "for": "linshen",
+            "cause": null
+          },
+          {
+            "type": "debt",
+            "amount": 22,
+            "loan": "L2",
+            "cause": "f23"
+          },
+          {
+            "type": "debt",
+            "amount": 22,
+            "loan": "L3",
+            "cause": "f38"
+          }
+        ],
+        "need_fact": {
+          "need:medicine": "f68",
+          "need:debt": "f61"
+        },
+        "helped_day": 9,
+        "borrowed_day": 5,
+        "med_reserve": 0,
+        "outlook_log": [
+          {
+            "day": 5,
+            "fact": "f14",
+            "root": "f14",
+            "why": "helped",
+            "change": [
+              [
+                "open",
+                2
+              ],
+              [
+                "wary",
+                -1
+              ]
+            ]
+          },
+          {
+            "day": 9,
+            "fact": "f64",
+            "root": "f64",
+            "why": "beaten",
+            "change": [
+              [
+                "wary",
+                1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "open": 2,
+          "wary": 0
+        },
+        "blame_src": {
+          "liu6": "f64"
+        },
+        "doctored": false
+      },
+      "linshen": {
+        "id": "linshen",
+        "name": "林秀蓮",
+        "call": "林嬸",
+        "aliases": [
+          "林嬸",
+          "阿月娘",
+          "阿月的娘",
+          "林秀蓮"
+        ],
+        "role": "臥病的婦人",
+        "home": "alley",
+        "work": "alley",
+        "schedule": [
+          "alley",
+          "alley",
+          "alley",
+          "alley",
+          "alley",
+          "alley"
+        ],
+        "traits": {
+          "kind": 8,
+          "greed": 1,
+          "temper": 2,
+          "courage": 4,
+          "honesty": 9,
+          "gossip": 4,
+          "pride": 5,
+          "vice": 0
+        },
+        "money": 1,
+        "income": 0,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 63,
+        "stress": 0,
+        "status": "normal",
+        "location": "alley",
+        "opinions": {
+          "ayue": 100,
+          "bai": 50,
+          "xiaohu": -24
+        },
+        "knows": {
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f10": {
+            "day": 2,
+            "src": "self"
+          },
+          "f11": {
+            "day": 2,
+            "src": "self"
+          },
+          "f16": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f36": {
+            "day": 5,
+            "src": "self"
+          },
+          "f49": {
+            "day": 8,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f61": {
+            "day": 9,
+            "src": "self"
+          },
+          "f68": {
+            "day": 10,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [
+          "ayue"
+        ],
+        "bedridden": true,
+        "condition": "ill",
+        "medicine_days": 1,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "瘦得只剩一把骨頭的婦人，靠在床頭，說兩句話就要喘一下。",
+        "persona": "病得厲害但頭腦清楚，總是叮嚀女兒照顧好自己，不知道女兒在外頭吃了多少苦。",
+        "voice_key": "linshen",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "decay": 5,
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "worse_noted": false,
+        "needs": [],
+        "outlook_log": [
+          {
+            "day": 2,
+            "fact": "f16",
+            "root": "f16",
+            "why": "helped",
+            "change": [
+              [
+                "open",
+                2
+              ],
+              [
+                "wary",
+                -1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "open": 2,
+          "wary": -1
+        }
+      },
+      "chenbo": {
+        "id": "chenbo",
+        "name": "陳大有",
+        "call": "陳伯",
+        "aliases": [
+          "陳伯",
+          "陳大有",
+          "雜貨陳"
+        ],
+        "role": "雜貨攤販",
+        "home": "market",
+        "work": "market",
+        "schedule": [
+          "market",
+          "market",
+          "market",
+          "market",
+          "tavern",
+          "market"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 6,
+          "temper": 4,
+          "courage": 4,
+          "honesty": 6,
+          "gossip": 9,
+          "pride": 5,
+          "vice": 3
+        },
+        "money": 83,
+        "income": 13,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 25,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "market",
+        "opinions": {
+          "su": 35,
+          "feng": -25,
+          "wang": 30,
+          "xiaohu": -26,
+          "tie": -15,
+          "shitou": -6,
+          "hu": 1,
+          "liu6": 1
+        },
+        "knows": {
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f12": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f20": {
+            "day": 2,
+            "src": "su"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f22": {
+            "day": 3,
+            "src": "self"
+          },
+          "f4": {
+            "day": 3,
+            "src": "su"
+          },
+          "f26": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f30": {
+            "day": 4,
+            "src": "self"
+          },
+          "f31": {
+            "day": 4,
+            "src": "hu"
+          },
+          "f34": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f32": {
+            "day": 5,
+            "src": "su"
+          },
+          "f40": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f39": {
+            "day": 6,
+            "src": "liu6"
+          },
+          "f43": {
+            "day": 7,
+            "src": "xiaohu"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f57": {
+            "day": 8,
+            "src": "liu6"
+          },
+          "f54": {
+            "day": 8,
+            "src": "su"
+          },
+          "f44": {
+            "day": 9,
+            "src": "su"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f70": {
+            "day": 10,
+            "src": "self"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 183,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "嗓門大、皮膚黝黑的老頭，算盤打得飛快，眼睛總在東張西望。",
+        "persona": "愛講價，消息最靈通，市集裡誰家出了什麼事都逃不過他的耳朵。女兒嫁到外地，好幾年沒回來。",
+        "voice_key": "chenbo",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "goods": {
+          "herb_tools": 3
+        },
+        "landlord": "feng",
+        "mind": {
+          "domains": [
+            "common",
+            "trade"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 2
+        },
+        "to_report": [
+          "f18",
+          "f26"
+        ],
+        "hungry_days": 0,
+        "needs": [],
+        "outlook_log": [
+          {
+            "day": 4,
+            "fact": "f30",
+            "root": "f30",
+            "crime": "f25",
+            "why": "robbed",
+            "change": [
+              [
+                "wary",
+                2
+              ],
+              [
+                "open",
+                -1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "wary": 2,
+          "open": -1
+        }
+      },
+      "sun": {
+        "id": "sun",
+        "name": "孫守仁",
+        "call": "孫掌櫃",
+        "aliases": [
+          "孫掌櫃",
+          "孫守仁",
+          "掌櫃"
+        ],
+        "role": "客棧掌櫃",
+        "home": "inn",
+        "work": "inn",
+        "schedule": [
+          "inn",
+          "inn",
+          "inn",
+          "inn",
+          "inn",
+          "inn"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 5,
+          "temper": 2,
+          "courage": 4,
+          "honesty": 7,
+          "gossip": 2,
+          "pride": 6,
+          "vice": 1
+        },
+        "money": 177,
+        "income": 18,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "inn",
+        "opinions": {
+          "su": 36,
+          "hu": 26,
+          "xiaohu": -100,
+          "shitou": -6
+        },
+        "knows": {
+          "f1": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f13": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f20": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f26": {
+            "day": 5,
+            "src": "hu"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f4": {
+            "day": 8,
+            "src": "su"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 291,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "清瘦的中年人，說話不緊不慢，撥算盤的手指很乾淨。",
+        "persona": "見多識廣，南來北往的人都招待過；客人喝多了吐真言，他聽過不少故事，只是從不主動提起。",
+        "voice_key": "sun",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {
+          "xiaohu": 36
+        },
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "trade"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 2
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "outlook_log": [
+          {
+            "day": 2,
+            "fact": "f13",
+            "root": "f13",
+            "why": "robbed",
+            "change": [
+              [
+                "wary",
+                2
+              ],
+              [
+                "open",
+                -1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "wary": 2,
+          "open": -1
+        },
+        "blame_src": {
+          "xiaohu": "f20"
+        },
+        "to_report": [
+          "f20"
+        ]
+      },
+      "liu6": {
+        "id": "liu6",
+        "name": "劉六",
+        "call": "劉六",
+        "aliases": [
+          "劉六",
+          "討債的",
+          "收帳的"
+        ],
+        "role": "替人收帳的",
+        "home": "alley",
+        "work": "den",
+        "schedule": [
+          "alley",
+          "street",
+          "market",
+          "tavern",
+          "den",
+          "den"
+        ],
+        "traits": {
+          "kind": 4,
+          "greed": 5,
+          "temper": 6,
+          "courage": 6,
+          "honesty": 5,
+          "gossip": 4,
+          "pride": 4,
+          "vice": 5
+        },
+        "money": 108,
+        "income": 6,
+        "wage_from": "qian",
+        "wage": 6,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "street",
+        "opinions": {
+          "qian": -15,
+          "xiaohu": -26,
+          "chenbo": 1,
+          "tie": -12,
+          "zhou": 1,
+          "shitou": -6,
+          "zhao": 1,
+          "ayue": 1
+        },
+        "knows": {
+          "f6": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f12": {
+            "day": 2,
+            "src": "chenbo"
+          },
+          "f21": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f28": {
+            "day": 3,
+            "src": "self"
+          },
+          "f18": {
+            "day": 4,
+            "src": "zhou"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f37": {
+            "day": 5,
+            "src": "self"
+          },
+          "f39": {
+            "day": 5,
+            "src": "xiaohu"
+          },
+          "f26": {
+            "day": 5,
+            "src": "zhao"
+          },
+          "f41": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f44": {
+            "day": 7,
+            "src": "self"
+          },
+          "f47": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f48": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f57": {
+            "day": 8,
+            "src": "self"
+          },
+          "f34": {
+            "day": 9,
+            "src": "ayue"
+          },
+          "f63": {
+            "day": 9,
+            "src": "self"
+          },
+          "f64": {
+            "day": 9,
+            "src": "self"
+          },
+          "f65": {
+            "day": 9,
+            "src": "self"
+          },
+          "f67": {
+            "day": 9,
+            "src": "qian"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f70": {
+            "day": 10,
+            "src": "self"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "精瘦的漢子，左手缺了一截小指，說話時習慣把手藏在袖子裡。",
+        "persona": "替錢三爺收帳，手段不算太狠但很纏人；他自己也欠著一屁股債，接這差事是為了還債。",
+        "voice_key": "liu6",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 1
+        },
+        "unpaid_wage_days": 0,
+        "hungry_days": 0,
+        "needs": [],
+        "losses": [
+          "f28"
+        ],
+        "speculated": [
+          "f29"
+        ]
+      },
+      "qian": {
+        "id": "qian",
+        "name": "錢三",
+        "call": "錢三爺",
+        "aliases": [
+          "錢三爺",
+          "錢三",
+          "三爺",
+          "賭坊老闆"
+        ],
+        "role": "賭坊東家",
+        "home": "den",
+        "work": "den",
+        "schedule": [
+          "den",
+          "den",
+          "street",
+          "den",
+          "den",
+          "den"
+        ],
+        "traits": {
+          "kind": 2,
+          "greed": 9,
+          "temper": 3,
+          "courage": 6,
+          "honesty": 3,
+          "gossip": 3,
+          "pride": 7,
+          "vice": 4
+        },
+        "money": 512,
+        "income": 30,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "den",
+        "opinions": {
+          "liu6": 6,
+          "wang": -10,
+          "laohe": 25,
+          "tie": -21,
+          "zhao": -8,
+          "xiaohu": -24,
+          "zhou": 1
+        },
+        "knows": {
+          "f2": {
+            "day": 1,
+            "src": "self"
+          },
+          "f6": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f17": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f19": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f21": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f18": {
+            "day": 3,
+            "src": "zhou"
+          },
+          "f27": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f28": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f33": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f12": {
+            "day": 4,
+            "src": "liu6"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f41": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f45": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f46": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f47": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f56": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f58": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f63": {
+            "day": 9,
+            "src": "self"
+          },
+          "f66": {
+            "day": 9,
+            "src": "witness"
+          },
+          "f67": {
+            "day": 9,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "圓臉微胖，手上戴著一枚綠得發黑的玉扳指，笑起來眼睛瞇成一條縫。",
+        "persona": "放貸、開賭坊，從不親自動手，凡事笑著說；鎮上有不少人欠他錢。",
+        "voice_key": "qian",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "trade"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 3
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "outlook_log": [
+          {
+            "day": 9,
+            "fact": "f63",
+            "root": "f63",
+            "why": "repaid",
+            "change": [
+              [
+                "open",
+                1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "open": 1
+        },
+        "speculated": [
+          "f30"
+        ]
+      },
+      "zhao": {
+        "id": "zhao",
+        "name": "趙鐵山",
+        "call": "趙捕頭",
+        "aliases": [
+          "趙捕頭",
+          "趙鐵山",
+          "捕頭"
+        ],
+        "role": "巡檢所捕頭",
+        "home": "yamen",
+        "work": "yamen",
+        "schedule": [
+          "yamen",
+          "yamen",
+          "street",
+          "yamen",
+          "den",
+          "yamen"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 3,
+          "temper": 5,
+          "courage": 7,
+          "honesty": 7,
+          "gossip": 3,
+          "pride": 7,
+          "vice": 7
+        },
+        "money": 53,
+        "income": 10,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "yamen",
+        "opinions": {
+          "xiaoli": 16,
+          "wu": 30,
+          "xiaohu": -30,
+          "tie": -6,
+          "shitou": -6,
+          "liu6": 1,
+          "su": 15
+        },
+        "knows": {
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f19": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f18": {
+            "day": 3,
+            "src": "aniu"
+          },
+          "f29": {
+            "day": 4,
+            "src": "bai"
+          },
+          "f30": {
+            "day": 4,
+            "src": "chenbo"
+          },
+          "f33": {
+            "day": 4,
+            "src": "self"
+          },
+          "f34": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f26": {
+            "day": 5,
+            "src": "aniu"
+          },
+          "f45": {
+            "day": 7,
+            "src": "self"
+          },
+          "f46": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f47": {
+            "day": 7,
+            "src": "self"
+          },
+          "f44": {
+            "day": 7,
+            "src": "liu6"
+          },
+          "f50": {
+            "day": 8,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f54": {
+            "day": 8,
+            "src": "self"
+          },
+          "f55": {
+            "day": 9,
+            "src": "wang"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f53": {
+            "day": 10,
+            "src": "xiaoli"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 321,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "國字臉，腰間掛著一把用舊了的鐵尺，走路時總是挺著胸。",
+        "persona": "自認公正，但鎮上就他一個捕頭，辦案常常靠聽來的消息和直覺。",
+        "voice_key": "zhao",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "lazy": true,
+        "hungry_days": 0,
+        "needs": [],
+        "losses": [
+          "f19",
+          "f33",
+          "f45",
+          "f47"
+        ],
+        "need_fact": {
+          "need:stake": "f50"
+        },
+        "borrowed_day": 8
+      },
+      "xiaoli": {
+        "id": "xiaoli",
+        "name": "李二狗",
+        "call": "小李",
+        "aliases": [
+          "小李",
+          "李二狗",
+          "衙役"
+        ],
+        "role": "衙役",
+        "home": "yamen",
+        "work": "yamen",
+        "schedule": [
+          "yamen",
+          "street",
+          "yamen",
+          "den",
+          "den",
+          "yamen"
+        ],
+        "traits": {
+          "kind": 4,
+          "greed": 8,
+          "temper": 4,
+          "courage": 3,
+          "honesty": 3,
+          "gossip": 6,
+          "pride": 3,
+          "vice": 6
+        },
+        "money": 66,
+        "income": 5,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 1,
+        "status": "normal",
+        "location": "street",
+        "opinions": {
+          "zhao": 3,
+          "xiaohu": -27,
+          "liu6": 1,
+          "tie": -12,
+          "qian": 1,
+          "zhou": 2
+        },
+        "knows": {
+          "f2": {
+            "day": 1,
+            "src": "self"
+          },
+          "f9": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f17": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f21": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f25": {
+            "day": 3,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f12": {
+            "day": 5,
+            "src": "liu6"
+          },
+          "f18": {
+            "day": 6,
+            "src": "qian"
+          },
+          "f39": {
+            "day": 6,
+            "src": "zhou"
+          },
+          "f34": {
+            "day": 6,
+            "src": "zhao"
+          },
+          "f46": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f56": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f58": {
+            "day": 8,
+            "src": "self"
+          },
+          "f59": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f60": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f53": {
+            "day": 9,
+            "src": "zhou"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "瘦高的年輕衙役，官帽總是戴歪，眼睛滴溜溜地轉。",
+        "persona": "膽小、貪小便宜，下了差就往賭坊跑；只要有錢，很多事都好商量。",
+        "voice_key": "xiaoli",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "hungry_days": 0,
+        "needs": []
+      },
+      "bai": {
+        "id": "bai",
+        "name": "白濟生",
+        "call": "白大夫",
+        "aliases": [
+          "白大夫",
+          "白濟生",
+          "大夫"
+        ],
+        "role": "濟世堂大夫",
+        "home": "pharmacy",
+        "work": "pharmacy",
+        "schedule": [
+          "pharmacy",
+          "pharmacy",
+          "pharmacy",
+          "pharmacy",
+          "pharmacy",
+          "pharmacy"
+        ],
+        "traits": {
+          "kind": 8,
+          "greed": 3,
+          "temper": 2,
+          "courage": 4,
+          "honesty": 8,
+          "gossip": 3,
+          "pride": 5,
+          "vice": 0
+        },
+        "money": 120,
+        "income": 14,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "pharmacy",
+        "opinions": {
+          "linshen": 35,
+          "hu": 30,
+          "xiaohu": -24,
+          "ayue": 8
+        },
+        "knows": {
+          "f3": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f16": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f29": {
+            "day": 4,
+            "src": "self"
+          },
+          "f31": {
+            "day": 4,
+            "src": "self"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f36": {
+            "day": 5,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 147,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "鬍子花白的老大夫，袖口總沾著藥粉，看人時會先看氣色。",
+        "persona": "仁心仁術，只是藥材得靠外地行商運來，好藥常常斷貨。",
+        "voice_key": "bai",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "landlord": "feng",
+        "mind": {
+          "domains": [
+            "common",
+            "medicine_trad",
+            "herbal"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 3,
+          "listen": 1,
+          "smell": 2
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "outlook_log": [
+          {
+            "day": 4,
+            "fact": "f29",
+            "root": "f29",
+            "crime": "f24",
+            "why": "robbed",
+            "change": [
+              [
+                "wary",
+                2
+              ],
+              [
+                "open",
+                -1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "wary": 2,
+          "open": -1
+        }
+      },
+      "tie": {
+        "id": "tie",
+        "name": "鐵震岳",
+        "call": "鐵師傅",
+        "aliases": [
+          "鐵師傅",
+          "鐵震岳",
+          "館主",
+          "師傅"
+        ],
+        "role": "武館館主",
+        "home": "dojo",
+        "work": "dojo",
+        "schedule": [
+          "dojo",
+          "dojo",
+          "dojo",
+          "dojo",
+          "tavern",
+          "dojo"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 2,
+          "temper": 8,
+          "courage": 9,
+          "honesty": 8,
+          "gossip": 2,
+          "pride": 9,
+          "vice": 2
+        },
+        "money": 155,
+        "income": 8,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 20,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "dojo",
+        "opinions": {
+          "shitou": 39,
+          "qian": -30,
+          "xiaohu": -98,
+          "aniu": 4
+        },
+        "knows": {
+          "f7": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f17": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f26": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f34": {
+            "day": 4,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f40": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f46": {
+            "day": 7,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f56": {
+            "day": 8,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 285,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "鬢角斑白、腰板筆直的老拳師，右手的指節粗得像核桃。",
+        "persona": "脾氣火爆、極重面子，年輕時走過鏢；看不起欺負老實人的傢伙。",
+        "voice_key": "tie",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "landlord": "feng",
+        "mind": {
+          "domains": [
+            "common",
+            "neigong",
+            "martial"
+          ],
+          "things": {
+            "t2": {
+              "noticed": {
+                "form": "core",
+                "region": "lower_abdomen",
+                "size": "small",
+                "warmth": "warm",
+                "energy": 4,
+                "internal": true
+              },
+              "concept": "qi_knot",
+              "label": "內丹（練出來的氣團）",
+              "conf": 95,
+              "named": null,
+              "host": "tie",
+              "holder": null,
+              "src": "self",
+              "day": 1,
+              "history": []
+            }
+          },
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "qi": 2
+        },
+        "outlook_log": [
+          {
+            "day": 1,
+            "fact": "f7",
+            "root": "f7",
+            "why": "robbed",
+            "change": [
+              [
+                "wary",
+                2
+              ],
+              [
+                "open",
+                -1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "wary": 2,
+          "open": -1
+        },
+        "blame_src": {
+          "xiaohu": "f8"
+        },
+        "to_report": [],
+        "hungry_days": 0,
+        "needs": [],
+        "last_fight_day": 2,
+        "doctored": false,
+        "last_quarrel_day": 4,
+        "quarrel_with": {
+          "xiaohu": 4
+        },
+        "losses": [
+          "f46"
+        ]
+      },
+      "shitou": {
+        "id": "shitou",
+        "name": "石頭",
+        "call": "石頭",
+        "aliases": [
+          "石頭",
+          "武館的小子"
+        ],
+        "role": "武館弟子",
+        "home": "dojo",
+        "work": "dock",
+        "schedule": [
+          "dojo",
+          "dock",
+          "dock",
+          "dojo",
+          "tavern",
+          "dojo"
+        ],
+        "traits": {
+          "kind": 6,
+          "greed": 3,
+          "temper": 8,
+          "courage": 8,
+          "honesty": 7,
+          "gossip": 4,
+          "pride": 7,
+          "vice": 3
+        },
+        "money": 36,
+        "income": 8,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "dock",
+        "opinions": {
+          "ayue": 55,
+          "tie": 54,
+          "aniu": 35,
+          "xiaohu": -43
+        },
+        "knows": {
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f10": {
+            "day": 2,
+            "src": "self"
+          },
+          "f11": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f26": {
+            "day": 3,
+            "src": "self"
+          },
+          "f34": {
+            "day": 4,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f40": {
+            "day": 5,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f61": {
+            "day": 9,
+            "src": "self"
+          },
+          "f62": {
+            "day": 9,
+            "src": "self"
+          },
+          "f68": {
+            "day": 10,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 147,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "十八九歲的愣頭青，曬得黝黑，練功服的袖子總是捲到手肘。",
+        "persona": "直腸子、愛打抱不平，白天在碼頭扛貨賺學費；一提到阿月就臉紅。",
+        "voice_key": "shitou",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "martial"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "blame_src": {
+          "xiaohu": "f7"
+        },
+        "to_report": [],
+        "hungry_days": 0,
+        "needs": [],
+        "last_fight_day": 3,
+        "last_quarrel_day": 5,
+        "quarrel_with": {
+          "xiaohu": 5
+        },
+        "last_help_day": 9
+      },
+      "zhou": {
+        "id": "zhou",
+        "name": "周文煥",
+        "call": "周秀才",
+        "aliases": [
+          "周秀才",
+          "周文煥",
+          "秀才"
+        ],
+        "role": "落第秀才",
+        "home": "alley",
+        "work": "market",
+        "schedule": [
+          "alley",
+          "market",
+          "market",
+          "tavern",
+          "den",
+          "alley"
+        ],
+        "traits": {
+          "kind": 4,
+          "greed": 5,
+          "temper": 3,
+          "courage": 3,
+          "honesty": 4,
+          "gossip": 6,
+          "pride": 8,
+          "vice": 8
+        },
+        "money": 31,
+        "income": 5,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 2,
+        "status": "normal",
+        "location": "market",
+        "opinions": {
+          "qian": -20,
+          "su": 76,
+          "xiaohu": -24,
+          "tie": -12,
+          "chenbo": 2,
+          "liu6": -5,
+          "shitou": -6,
+          "ayue": 1,
+          "xiaoli": 1,
+          "zhao": 1
+        },
+        "knows": {
+          "f1": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f18": {
+            "day": 2,
+            "src": "chenbo"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f12": {
+            "day": 4,
+            "src": "su"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f39": {
+            "day": 5,
+            "src": "liu6"
+          },
+          "f26": {
+            "day": 5,
+            "src": "ayue"
+          },
+          "f40": {
+            "day": 7,
+            "src": "chenbo"
+          },
+          "f46": {
+            "day": 7,
+            "src": "witness"
+          },
+          "f34": {
+            "day": 7,
+            "src": "xiaoli"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f53": {
+            "day": 8,
+            "src": "self"
+          },
+          "f44": {
+            "day": 8,
+            "src": "zhao"
+          },
+          "f64": {
+            "day": 9,
+            "src": "witness"
+          },
+          "f66": {
+            "day": 9,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f70": {
+            "day": 10,
+            "src": "self"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 255,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "穿著洗得發白的長衫，袖口磨破了還不肯換，說話愛掉書袋。",
+        "persona": "三次落榜，靠在市集替人代寫書信過活；嘴上說君子固窮，晚上卻常往賭坊跑。",
+        "voice_key": "zhou",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "lore"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "admires": "su",
+        "hungry_days": 0,
+        "needs": [],
+        "speculated": [
+          "f29"
+        ],
+        "to_report": [
+          "f64"
+        ],
+        "losses": [
+          "f66"
+        ]
+      },
+      "laohe": {
+        "id": "laohe",
+        "name": "何長水",
+        "call": "老何",
+        "aliases": [
+          "老何",
+          "何長水",
+          "船家",
+          "船夫"
+        ],
+        "role": "船夫",
+        "home": "dock",
+        "work": "dock",
+        "schedule": [
+          "dock",
+          "dock",
+          "dock",
+          "dock",
+          "dock",
+          "dock"
+        ],
+        "traits": {
+          "kind": 4,
+          "greed": 6,
+          "temper": 4,
+          "courage": 5,
+          "honesty": 4,
+          "gossip": 3,
+          "pride": 4,
+          "vice": 4
+        },
+        "money": 135,
+        "income": 11,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "dock",
+        "opinions": {
+          "qian": 20,
+          "xiaohu": -27,
+          "tie": -6,
+          "aniu": 4,
+          "shitou": -5
+        },
+        "knows": {
+          "f9": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f21": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f18": {
+            "day": 3,
+            "src": "aniu"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f26": {
+            "day": 5,
+            "src": "aniu"
+          },
+          "f41": {
+            "day": 5,
+            "src": "self"
+          },
+          "f34": {
+            "day": 7,
+            "src": "shitou"
+          },
+          "f22": {
+            "day": 7,
+            "src": "aniu"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f55": {
+            "day": 8,
+            "src": "self"
+          },
+          "f59": {
+            "day": 8,
+            "src": "self"
+          },
+          "f60": {
+            "day": 8,
+            "src": "witness"
+          },
+          "f42": {
+            "day": 9,
+            "src": "aniu"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 213,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "皮膚被河風吹得像老樹皮，嘴裡永遠叼著一根沒點的旱菸。",
+        "persona": "在河上撐了三十年船，話不多；給夠船錢，什麼時辰都肯開船，也不問你去哪。",
+        "voice_key": "laohe",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "goods": {
+          "iron": 2
+        },
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "losses": [
+          "f9",
+          "f59"
+        ],
+        "hungry_days": 0,
+        "needs": [],
+        "speculated": [
+          "f30"
+        ]
+      },
+      "aniu": {
+        "id": "aniu",
+        "name": "牛大壯",
+        "call": "阿牛",
+        "aliases": [
+          "阿牛",
+          "牛大壯",
+          "大壯"
+        ],
+        "role": "碼頭苦力",
+        "home": "temple",
+        "work": "dock",
+        "schedule": [
+          "temple",
+          "dock",
+          "dock",
+          "dock",
+          "tavern",
+          "temple"
+        ],
+        "traits": {
+          "kind": 7,
+          "greed": 2,
+          "temper": 3,
+          "courage": 7,
+          "honesty": 8,
+          "gossip": 3,
+          "pride": 3,
+          "vice": 2
+        },
+        "money": 86,
+        "income": 9,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "dock",
+        "opinions": {
+          "xiaohu": 30,
+          "shitou": 22,
+          "tie": -24,
+          "zhang": 1,
+          "laohe": 1
+        },
+        "knows": {
+          "f8": {
+            "day": 1,
+            "src": "witness"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f11": {
+            "day": 2,
+            "src": "shitou"
+          },
+          "f10": {
+            "day": 2,
+            "src": "shitou"
+          },
+          "f18": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f26": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f22": {
+            "day": 4,
+            "src": "zhang"
+          },
+          "f34": {
+            "day": 4,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f40": {
+            "day": 5,
+            "src": "witness"
+          },
+          "f42": {
+            "day": 6,
+            "src": "banxian"
+          },
+          "f43": {
+            "day": 7,
+            "src": "xiaohu"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f55": {
+            "day": 9,
+            "src": "laohe"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 327,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "鐵塔一樣的大個子，肩膀上有一道被麻繩磨出來的老繭，憨憨地笑。",
+        "persona": "力氣大、腦子轉得慢，對人沒什麼戒心；把小虎當親弟弟照顧。",
+        "voice_key": "aniu",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "to_report": [],
+        "hungry_days": 0,
+        "needs": []
+      },
+      "su": {
+        "id": "su",
+        "name": "蘇婉娘",
+        "call": "蘇娘子",
+        "aliases": [
+          "蘇娘子",
+          "蘇婉娘",
+          "繡娘"
+        ],
+        "role": "繡娘",
+        "home": "market",
+        "work": "market",
+        "schedule": [
+          "market",
+          "market",
+          "market",
+          "market",
+          "inn",
+          "market"
+        ],
+        "traits": {
+          "kind": 6,
+          "greed": 4,
+          "temper": 3,
+          "courage": 5,
+          "honesty": 8,
+          "gossip": 6,
+          "pride": 6,
+          "vice": 1
+        },
+        "money": 183,
+        "income": 12,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 25,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "market",
+        "opinions": {
+          "chenbo": 30,
+          "sun": 25,
+          "feng": -20,
+          "xiaohu": -36,
+          "tie": -15,
+          "zhou": 2,
+          "hu": 1,
+          "shitou": -6
+        },
+        "knows": {
+          "f4": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f12": {
+            "day": 2,
+            "src": "self"
+          },
+          "f20": {
+            "day": 2,
+            "src": "witness"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f22": {
+            "day": 3,
+            "src": "self"
+          },
+          "f18": {
+            "day": 3,
+            "src": "zhou"
+          },
+          "f32": {
+            "day": 4,
+            "src": "hu"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f26": {
+            "day": 5,
+            "src": "chenbo"
+          },
+          "f39": {
+            "day": 7,
+            "src": "chenbo"
+          },
+          "f43": {
+            "day": 7,
+            "src": "chenbo"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f40": {
+            "day": 8,
+            "src": "chenbo"
+          },
+          "f34": {
+            "day": 8,
+            "src": "xiaohu"
+          },
+          "f54": {
+            "day": 8,
+            "src": "self"
+          },
+          "f57": {
+            "day": 9,
+            "src": "chenbo"
+          },
+          "f44": {
+            "day": 9,
+            "src": "zhou"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f70": {
+            "day": 10,
+            "src": "self"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "三十出頭的寡婦，手很巧，鬢邊總插著一根自己繡的布花。",
+        "persona": "丈夫死後靠刺繡撐起一個攤子，精明但心地不壞，偶爾借小錢給街坊周轉，利錢收得很少。",
+        "voice_key": "su",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "landlord": "feng",
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "to_report": [
+          "f57"
+        ]
+      },
+      "zhang": {
+        "id": "zhang",
+        "name": "張瞎子",
+        "call": "瞎眼張",
+        "aliases": [
+          "瞎眼張",
+          "張瞎子",
+          "老乞丐",
+          "乞丐"
+        ],
+        "role": "乞丐",
+        "home": "temple",
+        "work": "temple",
+        "schedule": [
+          "temple",
+          "street",
+          "street",
+          "temple",
+          "alley",
+          "temple"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 4,
+          "temper": 2,
+          "courage": 3,
+          "honesty": 6,
+          "gossip": 7,
+          "pride": 1,
+          "vice": 2
+        },
+        "money": 14,
+        "income": 4,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "street",
+        "opinions": {
+          "xiaohu": -2,
+          "banxian": 23,
+          "shitou": -13,
+          "tie": -9,
+          "xiaoli": 1,
+          "aniu": 1
+        },
+        "knows": {
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f12": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f22": {
+            "day": 3,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f35": {
+            "day": 5,
+            "src": "banxian"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f42": {
+            "day": 8,
+            "src": "banxian"
+          },
+          "f52": {
+            "day": 8,
+            "src": "xiaohu"
+          },
+          "f39": {
+            "day": 9,
+            "src": "xiaoli"
+          },
+          "f43": {
+            "day": 9,
+            "src": "banxian"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          },
+          "f55": {
+            "day": 10,
+            "src": "aniu"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 249,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "一隻眼睛蒙著白翳的老乞丐，耳朵卻靈得出奇，總是側著頭聽。",
+        "persona": "看不清楚，卻什麼都聽得見；夜裡窄巷和土地廟發生的事，他多半知道。給他一口吃的，他就多說兩句。",
+        "voice_key": "zhang",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 2
+        },
+        "hungry_days": 0,
+        "needs": []
+      },
+      "xiaohu": {
+        "id": "xiaohu",
+        "name": "小虎",
+        "call": "小虎",
+        "aliases": [
+          "小虎",
+          "小鬼",
+          "那孩子"
+        ],
+        "role": "孤兒",
+        "home": "temple",
+        "work": "street",
+        "schedule": [
+          "temple",
+          "street",
+          "market",
+          "street",
+          "tavern",
+          "temple"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 5,
+          "temper": 4,
+          "courage": 6,
+          "honesty": 3,
+          "gossip": 6,
+          "pride": 4,
+          "vice": 1
+        },
+        "money": 15,
+        "income": 2,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 56,
+        "status": "normal",
+        "location": "street",
+        "opinions": {
+          "aniu": 79,
+          "zhang": 30,
+          "tie": -67,
+          "shitou": -67,
+          "hu": 1,
+          "chenbo": 1
+        },
+        "knows": {
+          "f7": {
+            "day": 1,
+            "src": "self"
+          },
+          "f8": {
+            "day": 1,
+            "src": "self"
+          },
+          "f13": {
+            "day": 2,
+            "src": "self"
+          },
+          "f18": {
+            "day": 2,
+            "src": "self"
+          },
+          "f20": {
+            "day": 2,
+            "src": "self"
+          },
+          "f24": {
+            "day": 3,
+            "src": "self"
+          },
+          "f26": {
+            "day": 3,
+            "src": "self"
+          },
+          "f31": {
+            "day": 4,
+            "src": "hu"
+          },
+          "f34": {
+            "day": 4,
+            "src": "self"
+          },
+          "f35": {
+            "day": 4,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f39": {
+            "day": 5,
+            "src": "self"
+          },
+          "f40": {
+            "day": 5,
+            "src": "self"
+          },
+          "f43": {
+            "day": 7,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f52": {
+            "day": 8,
+            "src": "self"
+          },
+          "f4": {
+            "day": 8,
+            "src": "chenbo"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 291,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "八九歲的小孩，光著腳，衣服大了兩號，眼睛黑亮黑亮的。",
+        "persona": "在街上替人跑腿換口飯吃，餓急了也會順手摸點東西；跟阿牛最親。",
+        "voice_key": "xiaohu",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {
+          "tie": 17,
+          "shitou": 19
+        },
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "last_fight_day": 3,
+        "outlook_log": [
+          {
+            "day": 2,
+            "fact": "f18",
+            "root": "f18",
+            "why": "beaten",
+            "change": [
+              [
+                "wary",
+                1
+              ]
+            ]
+          }
+        ],
+        "outlook": {
+          "wary": 1
+        },
+        "blame_src": {
+          "tie": "f18",
+          "shitou": "f26"
+        },
+        "to_report": [
+          "f18",
+          "f26",
+          "f26"
+        ],
+        "doctored": false,
+        "last_quarrel_day": 5,
+        "quarrel_with": {
+          "tie": 4,
+          "shitou": 5
+        },
+        "speculated": [
+          "f29"
+        ]
+      },
+      "feng": {
+        "id": "feng",
+        "name": "馮德昌",
+        "call": "馮員外",
+        "aliases": [
+          "馮員外",
+          "馮德昌",
+          "員外",
+          "馮老爺"
+        ],
+        "role": "地主",
+        "home": "mansion",
+        "work": "mansion",
+        "schedule": [
+          "mansion",
+          "mansion",
+          "market",
+          "mansion",
+          "mansion",
+          "mansion"
+        ],
+        "traits": {
+          "kind": 3,
+          "greed": 8,
+          "temper": 4,
+          "courage": 4,
+          "honesty": 5,
+          "gossip": 3,
+          "pride": 9,
+          "vice": 3
+        },
+        "money": 1204,
+        "income": 25,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "mansion",
+        "opinions": {
+          "chenbo": -10,
+          "wang": -71,
+          "xiaohu": -24,
+          "tie": -6,
+          "liu6": 1
+        },
+        "knows": {
+          "f4": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f27": {
+            "day": 3,
+            "src": "self"
+          },
+          "f28": {
+            "day": 3,
+            "src": "witness"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f18": {
+            "day": 5,
+            "src": "liu6"
+          },
+          "f34": {
+            "day": 5,
+            "src": "wang"
+          },
+          "f48": {
+            "day": 7,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 291,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "穿著綢緞的胖老爺，走到哪都有個小廝替他撐傘。",
+        "persona": "市集的攤位和半條長街的鋪面都是他家的，每七天收一次租，一文都不肯少。",
+        "voice_key": "feng",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "trade"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 2
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "losses": [
+          "f48"
+        ]
+      },
+      "wu": {
+        "id": "wu",
+        "name": "吳老栓",
+        "call": "吳伯",
+        "aliases": [
+          "吳伯",
+          "吳老栓",
+          "守門的",
+          "老兵"
+        ],
+        "role": "鎮口守門人",
+        "home": "gate",
+        "work": "gate",
+        "schedule": [
+          "gate",
+          "gate",
+          "gate",
+          "gate",
+          "gate",
+          "gate"
+        ],
+        "traits": {
+          "kind": 6,
+          "greed": 3,
+          "temper": 3,
+          "courage": 6,
+          "honesty": 8,
+          "gossip": 6,
+          "pride": 5,
+          "vice": 2
+        },
+        "money": 288,
+        "income": 5,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "gate",
+        "opinions": {
+          "zhao": 25,
+          "xiaohu": -24
+        },
+        "knows": {
+          "f5": {
+            "day": 1,
+            "src": "self"
+          },
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f31": {
+            "day": 4,
+            "src": "self"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f60": {
+            "day": 8,
+            "src": "self"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": 105,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "瘸了一條腿的老兵，搬張竹椅坐在城門洞裡，誰進誰出都看在眼裡。",
+        "persona": "打過仗，見過死人，現在只想安安穩穩地守著這道門；誰哪天出了鎮、誰哪天回來，他都記得。",
+        "voice_key": "wu",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "hoarder": true,
+        "hungry_days": 0,
+        "needs": []
+      },
+      "hu": {
+        "id": "hu",
+        "name": "胡有財",
+        "call": "胡老闆",
+        "aliases": [
+          "胡老闆",
+          "胡有財",
+          "行商",
+          "貨郎"
+        ],
+        "role": "外地行商",
+        "home": "inn",
+        "work": "market",
+        "schedule": [
+          "inn",
+          "market",
+          "market",
+          "inn",
+          "inn",
+          "inn"
+        ],
+        "traits": {
+          "kind": 4,
+          "greed": 7,
+          "temper": 3,
+          "courage": 5,
+          "honesty": 5,
+          "gossip": 8,
+          "pride": 5,
+          "vice": 3
+        },
+        "money": 423,
+        "income": 0,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 16,
+        "status": "away",
+        "location": null,
+        "opinions": {
+          "bai": 30,
+          "sun": 26,
+          "xiaohu": -30,
+          "zhou": 2,
+          "shitou": -6,
+          "su": 1
+        },
+        "knows": {
+          "f31": {
+            "day": 4,
+            "src": "self"
+          },
+          "f32": {
+            "day": 4,
+            "src": "self"
+          },
+          "f20": {
+            "day": 4,
+            "src": "zhou"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f13": {
+            "day": 5,
+            "src": "zhou"
+          },
+          "f26": {
+            "day": 5,
+            "src": "su"
+          },
+          "f8": {
+            "day": 5,
+            "src": "sun"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": true,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "風塵僕僕的胖商人，腰上掛著好幾個鼓鼓的錢袋，一開口就是外地口音。",
+        "persona": "幾天來一趟，運藥材和南貨進鎮，順便把外頭的新鮮事帶進來，也把鎮上的事帶出去。",
+        "voice_key": "hu",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "trade",
+            "herbal"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1,
+          "appraise": 2,
+          "smell": 1
+        },
+        "needs": [],
+        "leave_day": 6,
+        "goods": {
+          "herb_tools": 2,
+          "iron": 3
+        },
+        "hungry_days": 0
+      },
+      "banxian": {
+        "id": "banxian",
+        "name": "劉半仙",
+        "call": "半仙",
+        "aliases": [
+          "半仙",
+          "劉半仙",
+          "算命的",
+          "算命仙"
+        ],
+        "role": "算命先生",
+        "home": "temple",
+        "work": "street",
+        "schedule": [
+          "temple",
+          "street",
+          "street",
+          "street",
+          "temple",
+          "temple"
+        ],
+        "traits": {
+          "kind": 5,
+          "greed": 5,
+          "temper": 2,
+          "courage": 4,
+          "honesty": 4,
+          "gossip": 7,
+          "pride": 6,
+          "vice": 2
+        },
+        "money": 46,
+        "income": 4,
+        "wage_from": null,
+        "wage": 0,
+        "rent": 0,
+        "health": 100,
+        "stress": 0,
+        "status": "normal",
+        "location": "street",
+        "opinions": {
+          "zhang": 25,
+          "xiaohu": -22,
+          "shitou": -6,
+          "tie": -9,
+          "aniu": 2
+        },
+        "knows": {
+          "f7": {
+            "day": 2,
+            "src": "town"
+          },
+          "f8": {
+            "day": 2,
+            "src": "town"
+          },
+          "f12": {
+            "day": 2,
+            "src": "self"
+          },
+          "f13": {
+            "day": 3,
+            "src": "town"
+          },
+          "f20": {
+            "day": 3,
+            "src": "town"
+          },
+          "f22": {
+            "day": 3,
+            "src": "self"
+          },
+          "f35": {
+            "day": 4,
+            "src": "xiaohu"
+          },
+          "f29": {
+            "day": 5,
+            "src": "town"
+          },
+          "f30": {
+            "day": 5,
+            "src": "town"
+          },
+          "f31": {
+            "day": 5,
+            "src": "town"
+          },
+          "f18": {
+            "day": 6,
+            "src": "xiaohu"
+          },
+          "f42": {
+            "day": 6,
+            "src": "self"
+          },
+          "f51": {
+            "day": 8,
+            "src": "town"
+          },
+          "f40": {
+            "day": 8,
+            "src": "aniu"
+          },
+          "f43": {
+            "day": 9,
+            "src": "aniu"
+          },
+          "f69": {
+            "day": 10,
+            "src": "town"
+          }
+        },
+        "family": [],
+        "bedridden": false,
+        "condition": "healthy",
+        "medicine_days": 0,
+        "jail_until": 0,
+        "drunk_until": -1,
+        "employed": true,
+        "traveler": false,
+        "met_player": false,
+        "talks_today": 0,
+        "last_talk_day": 0,
+        "appearance": "留著兩撇山羊鬍的算命先生，面前一塊寫著「鐵口直斷」的布幡，眼神精得很。",
+        "persona": "說話一半真一半假，偏偏有時候準得嚇人——其實他只是耳朵比別人尖。",
+        "voice_key": "banxian",
+        "grief_until": 0,
+        "unpaid_rent": 0,
+        "blame": {},
+        "plans": [],
+        "mind": {
+          "domains": [
+            "common",
+            "mystic",
+            "lore"
+          ],
+          "things": {},
+          "learned": [],
+          "self": []
+        },
+        "senses": {
+          "sight": 1,
+          "touch": 1,
+          "listen": 1
+        },
+        "hungry_days": 0,
+        "needs": [],
+        "speculated": [
+          "f30"
+        ]
+      }
+    },
+    "player": {
+      "background": "scholar",
+      "bg_name": "落魄書生",
+      "money": 34,
+      "health": 88,
+      "base_prowess": 3.0,
+      "prowess_n": 0,
+      "location": "tavern",
+      "knows": {
+        "f20": {
+          "day": 8,
+          "src": "wu"
+        },
+        "f69": {
+          "day": 10,
+          "src": "town"
+        }
+      },
+      "deeds": [],
+      "inventory": {
+        "medicine": 0
+      },
+      "talking_to": null,
+      "met": [],
+      "last_seen": {
+        "liu6": {
+          "day": 8,
+          "place": "street"
+        },
+        "xiaoli": {
+          "day": 9,
+          "place": "yamen"
+        },
+        "zhang": {
+          "day": 9,
+          "place": "street"
+        },
+        "xiaohu": {
+          "day": 9,
+          "place": "street"
+        },
+        "banxian": {
+          "day": 9,
+          "place": "street"
+        },
+        "wu": {
+          "day": 9,
+          "place": "gate"
+        },
+        "wang": {
+          "day": 10,
+          "place": "tavern"
+        },
+        "ayue": {
+          "day": 10,
+          "place": "tavern"
+        },
+        "tie": {
+          "day": 8,
+          "place": "tavern"
+        },
+        "shitou": {
+          "day": 8,
+          "place": "tavern"
+        },
+        "aniu": {
+          "day": 8,
+          "place": "tavern"
+        },
+        "sun": {
+          "day": 9,
+          "place": "street"
+        },
+        "feng": {
+          "day": 8,
+          "place": "tavern"
+        },
+        "zhao": {
+          "day": 9,
+          "place": "street"
+        },
+        "qian": {
+          "day": 9,
+          "place": "street"
+        }
+      },
+      "lodging_until": 0,
+      "jailed_until": 0,
+      "hungry_days": 0,
+      "chatted": {},
+      "asked_self": {},
+      "commented": [],
+      "turn": 30,
+      "mind": {
+        "domains": [
+          "common",
+          "lore"
+        ],
+        "things": {},
+        "learned": [],
+        "self": [],
+        "verdicts": {},
+        "settlers": []
+      },
+      "senses": {
+        "sight": 1,
+        "touch": 1,
+        "listen": 1
+      },
+      "skills": [],
+      "talent_text": "",
+      "talent_claims": [],
+      "arrived": true,
+      "tab": {},
+      "visits": {
+        "gate": [
+          310,
+          false
+        ],
+        "street": [
+          318,
+          true
+        ],
+        "tavern": [
+          326,
+          false
+        ],
+        "yamen": [
+          294,
+          false
+        ]
+      },
+      "standing": {
+        "stage": 1,
+        "since": 10,
+        "invites": 0,
+        "invited": {},
+        "pleas": {},
+        "history": [
+          {
+            "day": 10,
+            "stage": 1
+          }
+        ]
+      },
+      "sleepless": 2
+    },
+    "facts": {
+      "f1": {
+        "id": "f1",
+        "type": "secret_love",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "lover": "zhou",
+          "beloved": "su"
+        },
+        "place": null,
+        "data": {},
+        "secrecy": "secret",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f2": {
+        "id": "f2",
+        "type": "guard_gambles",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": "den",
+        "data": {},
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f3": {
+        "id": "f3",
+        "type": "secret_support",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "patron": "wang",
+          "beneficiary": "linshen"
+        },
+        "place": "pharmacy",
+        "data": {},
+        "secrecy": "secret",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f4": {
+        "id": "f4",
+        "type": "grudge",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "a": "wang",
+          "b": "feng"
+        },
+        "place": null,
+        "data": {
+          "reason": "馮員外三年前想低價收走老王的酒館，被老王當眾潑了一盆洗碗水"
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f5": {
+        "id": "f5",
+        "type": "hidden_savings",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "who": "wu"
+        },
+        "place": null,
+        "data": {},
+        "secrecy": "secret",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f6": {
+        "id": "f6",
+        "type": "loan",
+        "day": 1,
+        "period": 0,
+        "roles": {
+          "lender": "qian",
+          "borrower": "ayue"
+        },
+        "place": "den",
+        "data": {
+          "amount": 70,
+          "due": 4
+        },
+        "secrecy": "secret",
+        "importance": 3,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f7": {
+        "id": "f7",
+        "type": "caught_stealing",
+        "day": 1,
+        "period": 1,
+        "roles": {
+          "thief": "xiaohu",
+          "victim": "tie"
+        },
+        "place": "dojo",
+        "data": {},
+        "secrecy": "public",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f8": {
+        "id": "f8",
+        "type": "caught_stealing",
+        "day": 1,
+        "period": 4,
+        "roles": {
+          "thief": "xiaohu",
+          "victim": "tie"
+        },
+        "place": "tavern",
+        "data": {},
+        "secrecy": "public",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f9": {
+        "id": "f9",
+        "type": "gamble_loss",
+        "day": 1,
+        "period": 4,
+        "roles": {
+          "who": "laohe"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f10": {
+        "id": "f10",
+        "type": "need",
+        "day": 2,
+        "period": 0,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "text": "急需一筆錢給家裡的病人買藥",
+          "need": "medicine"
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f11": {
+        "id": "f11",
+        "type": "need",
+        "day": 2,
+        "period": 0,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "text": "欠錢三爺的債快到期了，還不出來",
+          "need": "debt"
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f12": {
+        "id": "f12",
+        "type": "tension",
+        "day": 2,
+        "period": 0,
+        "roles": {
+          "a": "tie",
+          "b": "xiaohu"
+        },
+        "place": null,
+        "data": {
+          "arc": "feud"
+        },
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [
+          "f8"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f13": {
+        "id": "f13",
+        "type": "caught_stealing",
+        "day": 2,
+        "period": 1,
+        "roles": {
+          "thief": "xiaohu",
+          "victim": "sun"
+        },
+        "place": "inn",
+        "data": {},
+        "secrecy": "public",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f14": {
+        "id": "f14",
+        "type": "help_money",
+        "day": 2,
+        "period": 2,
+        "roles": {
+          "giver": "wang",
+          "receiver": "ayue"
+        },
+        "place": null,
+        "data": {
+          "amount": 25
+        },
+        "secrecy": "secret",
+        "importance": 3,
+        "causes": [
+          "f11"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f15": {
+        "id": "f15",
+        "type": "found_purse",
+        "day": 2,
+        "period": 2,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "amount": 25
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [
+          "f14"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f16": {
+        "id": "f16",
+        "type": "medicine",
+        "day": 2,
+        "period": 2,
+        "roles": {
+          "giver": "ayue",
+          "receiver": "linshen"
+        },
+        "place": "pharmacy",
+        "data": {},
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [
+          "f10"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f17": {
+        "id": "f17",
+        "type": "gamble_win",
+        "day": 2,
+        "period": 3,
+        "roles": {
+          "who": "tie"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f18": {
+        "id": "f18",
+        "type": "fight",
+        "day": 2,
+        "period": 4,
+        "roles": {
+          "attacker": "tie",
+          "victim": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "reason": "報仇",
+          "winner": "tie"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f8"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f19": {
+        "id": "f19",
+        "type": "gamble_loss",
+        "day": 2,
+        "period": 4,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f20": {
+        "id": "f20",
+        "type": "caught_stealing",
+        "day": 2,
+        "period": 4,
+        "roles": {
+          "thief": "xiaohu",
+          "victim": "sun"
+        },
+        "place": "inn",
+        "data": {},
+        "secrecy": "public",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f21": {
+        "id": "f21",
+        "type": "gamble_win",
+        "day": 2,
+        "period": 5,
+        "roles": {
+          "who": "laohe"
+        },
+        "place": "den",
+        "data": {
+          "amount": 30
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f22": {
+        "id": "f22",
+        "type": "tension",
+        "day": 3,
+        "period": 0,
+        "roles": {
+          "a": "sun",
+          "b": "xiaohu"
+        },
+        "place": null,
+        "data": {
+          "arc": "feud"
+        },
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [
+          "f20"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f23": {
+        "id": "f23",
+        "type": "loan",
+        "day": 3,
+        "period": 0,
+        "roles": {
+          "lender": "wang",
+          "borrower": "ayue"
+        },
+        "place": "alley",
+        "data": {
+          "amount": 40,
+          "due": 12
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f11"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f24": {
+        "id": "f24",
+        "type": "theft",
+        "day": 3,
+        "period": 0,
+        "roles": {
+          "thief": "xiaohu",
+          "victim": "bai"
+        },
+        "place": "pharmacy",
+        "data": {
+          "amount": 31
+        },
+        "secrecy": "secret",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f25": {
+        "id": "f25",
+        "type": "theft",
+        "day": 3,
+        "period": 1,
+        "roles": {
+          "thief": "xiaoli",
+          "victim": "chenbo"
+        },
+        "place": "market",
+        "data": {
+          "amount": 22
+        },
+        "secrecy": "secret",
+        "importance": 4,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f26": {
+        "id": "f26",
+        "type": "fight",
+        "day": 3,
+        "period": 4,
+        "roles": {
+          "attacker": "shitou",
+          "victim": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "reason": "",
+          "winner": "shitou"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f7"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f27": {
+        "id": "f27",
+        "type": "gamble_win",
+        "day": 3,
+        "period": 5,
+        "roles": {
+          "who": "feng"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f28": {
+        "id": "f28",
+        "type": "gamble_loss",
+        "day": 3,
+        "period": 5,
+        "roles": {
+          "who": "liu6"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f29": {
+        "id": "f29",
+        "type": "theft_report",
+        "day": 4,
+        "period": 0,
+        "roles": {
+          "victim": "bai"
+        },
+        "place": "pharmacy",
+        "data": {
+          "amount": 31,
+          "crime": "f24",
+          "thief": "xiaohu"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f24"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f30": {
+        "id": "f30",
+        "type": "theft_report",
+        "day": 4,
+        "period": 0,
+        "roles": {
+          "victim": "chenbo"
+        },
+        "place": "market",
+        "data": {
+          "amount": 22,
+          "crime": "f25",
+          "thief": "xiaoli"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f25"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f31": {
+        "id": "f31",
+        "type": "trader",
+        "day": 4,
+        "period": 0,
+        "roles": {
+          "trader": "hu"
+        },
+        "place": "gate",
+        "data": {},
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f32": {
+        "id": "f32",
+        "type": "news",
+        "day": 4,
+        "period": 0,
+        "roles": {},
+        "place": null,
+        "data": {
+          "text": "外頭傳說北邊的官道上鬧了山賊，好幾支商隊都繞路走了"
+        },
+        "secrecy": "public",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f33": {
+        "id": "f33",
+        "type": "gamble_loss",
+        "day": 4,
+        "period": 3,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f34": {
+        "id": "f34",
+        "type": "quarrel",
+        "day": 4,
+        "period": 4,
+        "roles": {
+          "a": "tie",
+          "b": "xiaohu",
+          "mediator": "aniu"
+        },
+        "place": "tavern",
+        "data": {
+          "cause": "dislike",
+          "escalated": false
+        },
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f35": {
+        "id": "f35",
+        "type": "fight",
+        "day": 4,
+        "period": 5,
+        "roles": {
+          "attacker": "shitou",
+          "victim": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "reason": "報仇",
+          "winner": "tie"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [],
+        "truth": false,
+        "rumor_of": "f18"
+      },
+      "f36": {
+        "id": "f36",
+        "type": "medicine",
+        "day": 5,
+        "period": 0,
+        "roles": {
+          "giver": "ayue",
+          "receiver": "linshen"
+        },
+        "place": "pharmacy",
+        "data": {},
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [
+          "f10"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f37": {
+        "id": "f37",
+        "type": "debt_warning",
+        "day": 5,
+        "period": 1,
+        "roles": {
+          "collector": "liu6",
+          "debtor": "ayue",
+          "lender": "qian"
+        },
+        "place": "tavern",
+        "data": {},
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f38": {
+        "id": "f38",
+        "type": "loan",
+        "day": 5,
+        "period": 1,
+        "roles": {
+          "lender": "wang",
+          "borrower": "ayue"
+        },
+        "place": "tavern",
+        "data": {
+          "amount": 40,
+          "due": 12
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f11"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f39": {
+        "id": "f39",
+        "type": "fight",
+        "day": 5,
+        "period": 2,
+        "roles": {
+          "attacker": "tie",
+          "victim": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "reason": "報仇",
+          "winner": "tie"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [],
+        "truth": false,
+        "rumor_of": "f18"
+      },
+      "f40": {
+        "id": "f40",
+        "type": "quarrel",
+        "day": 5,
+        "period": 4,
+        "roles": {
+          "a": "shitou",
+          "b": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "cause": "dislike",
+          "escalated": false
+        },
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f41": {
+        "id": "f41",
+        "type": "gamble_win",
+        "day": 5,
+        "period": 5,
+        "roles": {
+          "who": "laohe"
+        },
+        "place": "den",
+        "data": {
+          "amount": 30
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f42": {
+        "id": "f42",
+        "type": "accusation",
+        "day": 6,
+        "period": 5,
+        "roles": {
+          "accuser": "banxian",
+          "accused": "xiaohu",
+          "victim": "chenbo"
+        },
+        "place": "temple",
+        "data": {
+          "crime": "f25",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f30"
+        ],
+        "truth": false,
+        "rumor_of": null
+      },
+      "f43": {
+        "id": "f43",
+        "type": "accusation",
+        "day": 7,
+        "period": 0,
+        "roles": {
+          "accuser": "xiaohu",
+          "accused": "tie",
+          "victim": "bai"
+        },
+        "place": "temple",
+        "data": {
+          "crime": "f24",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f29"
+        ],
+        "truth": false,
+        "rumor_of": null
+      },
+      "f44": {
+        "id": "f44",
+        "type": "debt_threat",
+        "day": 7,
+        "period": 1,
+        "roles": {
+          "collector": "liu6",
+          "debtor": "ayue",
+          "lender": "qian"
+        },
+        "place": "tavern",
+        "data": {},
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f45": {
+        "id": "f45",
+        "type": "gamble_loss",
+        "day": 7,
+        "period": 3,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f46": {
+        "id": "f46",
+        "type": "gamble_loss",
+        "day": 7,
+        "period": 4,
+        "roles": {
+          "who": "tie"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f47": {
+        "id": "f47",
+        "type": "gamble_loss",
+        "day": 7,
+        "period": 5,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f48": {
+        "id": "f48",
+        "type": "gamble_loss",
+        "day": 7,
+        "period": 5,
+        "roles": {
+          "who": "feng"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f49": {
+        "id": "f49",
+        "type": "medicine",
+        "day": 8,
+        "period": 0,
+        "roles": {
+          "giver": "ayue",
+          "receiver": "linshen"
+        },
+        "place": "alley",
+        "data": {
+          "from_home": true
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f50": {
+        "id": "f50",
+        "type": "need",
+        "day": 8,
+        "period": 0,
+        "roles": {
+          "who": "zhao"
+        },
+        "place": null,
+        "data": {
+          "text": "在賭坊輸光了，正想找門路翻本",
+          "need": "stake"
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [
+          "f47"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f51": {
+        "id": "f51",
+        "type": "news",
+        "day": 8,
+        "period": 0,
+        "roles": {},
+        "place": null,
+        "data": {
+          "text": "一支過路的鏢隊在孫記客棧歇腳，正招人手看車搬貨，客棧的房錢也跟著漲了",
+          "shock": "convoy",
+          "phase": "start"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f52": {
+        "id": "f52",
+        "type": "fight",
+        "day": 8,
+        "period": 1,
+        "roles": {
+          "attacker": "shitou",
+          "victim": "xiaohu"
+        },
+        "place": "tavern",
+        "data": {
+          "reason": "報仇",
+          "winner": "tie"
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [],
+        "truth": false,
+        "rumor_of": "f18"
+      },
+      "f53": {
+        "id": "f53",
+        "type": "accusation",
+        "day": 8,
+        "period": 2,
+        "roles": {
+          "accuser": "zhou",
+          "accused": "xiaohu",
+          "victim": "bai"
+        },
+        "place": "tavern",
+        "data": {
+          "crime": "f24",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f29"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f54": {
+        "id": "f54",
+        "type": "loan",
+        "day": 8,
+        "period": 2,
+        "roles": {
+          "lender": "su",
+          "borrower": "zhao"
+        },
+        "place": "street",
+        "data": {
+          "amount": 30,
+          "due": 16
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f50",
+          "f47"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f55": {
+        "id": "f55",
+        "type": "accusation",
+        "day": 8,
+        "period": 2,
+        "roles": {
+          "accuser": "laohe",
+          "accused": "xiaohu",
+          "victim": "chenbo"
+        },
+        "place": "tavern",
+        "data": {
+          "crime": "f25",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f30"
+        ],
+        "truth": false,
+        "rumor_of": null
+      },
+      "f56": {
+        "id": "f56",
+        "type": "gamble_win",
+        "day": 8,
+        "period": 3,
+        "roles": {
+          "who": "tie"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f57": {
+        "id": "f57",
+        "type": "accusation",
+        "day": 8,
+        "period": 4,
+        "roles": {
+          "accuser": "liu6",
+          "accused": "xiaohu",
+          "victim": "bai"
+        },
+        "place": "den",
+        "data": {
+          "crime": "f24",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f29"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f58": {
+        "id": "f58",
+        "type": "gamble_win",
+        "day": 8,
+        "period": 5,
+        "roles": {
+          "who": "xiaoli"
+        },
+        "place": "den",
+        "data": {
+          "amount": 30
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f59": {
+        "id": "f59",
+        "type": "gamble_loss",
+        "day": 8,
+        "period": 5,
+        "roles": {
+          "who": "laohe"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f60": {
+        "id": "f60",
+        "type": "gamble_win",
+        "day": 8,
+        "period": 5,
+        "roles": {
+          "who": "wu"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f61": {
+        "id": "f61",
+        "type": "need",
+        "day": 9,
+        "period": 0,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "text": "欠錢三爺的債快到期了，還不出來",
+          "need": "debt"
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f62": {
+        "id": "f62",
+        "type": "help_money",
+        "day": 9,
+        "period": 2,
+        "roles": {
+          "giver": "shitou",
+          "receiver": "ayue"
+        },
+        "place": "tavern",
+        "data": {
+          "amount": 25
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [
+          "f61"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f63": {
+        "id": "f63",
+        "type": "loan_repaid",
+        "day": 9,
+        "period": 3,
+        "roles": {
+          "borrower": "ayue",
+          "lender": "qian"
+        },
+        "place": null,
+        "data": {},
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f64": {
+        "id": "f64",
+        "type": "debt_beating",
+        "day": 9,
+        "period": 3,
+        "roles": {
+          "attacker": "liu6",
+          "victim": "ayue",
+          "lender": "qian"
+        },
+        "place": "tavern",
+        "data": {
+          "taken": 85
+        },
+        "secrecy": "public",
+        "importance": 4,
+        "causes": [
+          "f6"
+        ],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f65": {
+        "id": "f65",
+        "type": "gamble_win",
+        "day": 9,
+        "period": 4,
+        "roles": {
+          "who": "liu6"
+        },
+        "place": "den",
+        "data": {
+          "amount": 40
+        },
+        "secrecy": "private",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f66": {
+        "id": "f66",
+        "type": "gamble_loss",
+        "day": 9,
+        "period": 5,
+        "roles": {
+          "who": "zhou"
+        },
+        "place": "den",
+        "data": {
+          "amount": 20
+        },
+        "secrecy": "private",
+        "importance": 2,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f67": {
+        "id": "f67",
+        "type": "accusation",
+        "day": 9,
+        "period": 5,
+        "roles": {
+          "accuser": "qian",
+          "accused": "xiaohu",
+          "victim": "chenbo"
+        },
+        "place": "den",
+        "data": {
+          "crime": "f25",
+          "speculation": true
+        },
+        "secrecy": "public",
+        "importance": 3,
+        "causes": [
+          "f30"
+        ],
+        "truth": false,
+        "rumor_of": null
+      },
+      "f68": {
+        "id": "f68",
+        "type": "need",
+        "day": 10,
+        "period": 0,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "text": "急需一筆錢給家裡的病人買藥",
+          "need": "medicine"
+        },
+        "secrecy": "private",
+        "importance": 3,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f69": {
+        "id": "f69",
+        "type": "news",
+        "day": 10,
+        "period": 0,
+        "roles": {},
+        "place": null,
+        "data": {
+          "text": "鏢隊一早上了路，客棧空了下來。",
+          "shock": "convoy",
+          "phase": "end"
+        },
+        "secrecy": "public",
+        "importance": 1,
+        "causes": [],
+        "truth": true,
+        "rumor_of": null
+      },
+      "f70": {
+        "id": "f70",
+        "type": "tension",
+        "day": 10,
+        "period": 0,
+        "roles": {
+          "who": "ayue"
+        },
+        "place": null,
+        "data": {
+          "arc": "luck"
+        },
+        "secrecy": "public",
+        "importance": 2,
+        "causes": [
+          "f44",
+          "f64"
+        ],
+        "truth": true,
+        "rumor_of": null
+      }
+    },
+    "fact_seq": 70,
+    "loans": {
+      "L1": {
+        "id": "L1",
+        "lender": "qian",
+        "borrower": "ayue",
+        "principal": 70,
+        "due_amount": 0,
+        "due_day": 4,
+        "status": "repaid",
+        "stage": 3,
+        "guarantor": null,
+        "secured": null,
+        "fact": "f6",
+        "cause": null,
+        "opened_day": 1,
+        "last_stage_day": 9,
+        "repaid_by": "ayue"
+      },
+      "L2": {
+        "id": "L2",
+        "lender": "wang",
+        "borrower": "ayue",
+        "principal": 40,
+        "due_amount": 40,
+        "due_day": 12,
+        "status": "open",
+        "stage": 0,
+        "guarantor": null,
+        "secured": null,
+        "fact": "f23",
+        "cause": "f11",
+        "opened_day": 3
+      },
+      "L3": {
+        "id": "L3",
+        "lender": "wang",
+        "borrower": "ayue",
+        "principal": 40,
+        "due_amount": 40,
+        "due_day": 12,
+        "status": "open",
+        "stage": 0,
+        "guarantor": null,
+        "secured": null,
+        "fact": "f38",
+        "cause": "f11",
+        "opened_day": 5
+      },
+      "L4": {
+        "id": "L4",
+        "lender": "su",
+        "borrower": "zhao",
+        "principal": 30,
+        "due_amount": 33,
+        "due_day": 16,
+        "status": "open",
+        "stage": 0,
+        "guarantor": null,
+        "secured": null,
+        "fact": "f54",
+        "cause": "f50",
+        "opened_day": 8
+      }
+    },
+    "loan_seq": 4,
+    "cases": {
+      "C1": {
+        "id": "C1",
+        "type": "caught_stealing",
+        "crime": "f7",
+        "victim": "tie",
+        "place": "dojo",
+        "opened_day": 2,
+        "status": "open",
+        "true_culprit": "xiaohu",
+        "arrested": null
+      },
+      "C2": {
+        "id": "C2",
+        "type": "caught_stealing",
+        "crime": "f8",
+        "victim": "tie",
+        "place": "tavern",
+        "opened_day": 2,
+        "status": "open",
+        "true_culprit": "xiaohu",
+        "arrested": null
+      },
+      "C3": {
+        "id": "C3",
+        "type": "caught_stealing",
+        "crime": "f13",
+        "victim": "sun",
+        "place": "inn",
+        "opened_day": 3,
+        "status": "open",
+        "true_culprit": "xiaohu",
+        "arrested": null
+      },
+      "C4": {
+        "id": "C4",
+        "type": "caught_stealing",
+        "crime": "f20",
+        "victim": "sun",
+        "place": "inn",
+        "opened_day": 3,
+        "status": "open",
+        "true_culprit": "xiaohu",
+        "arrested": null
+      },
+      "C5": {
+        "id": "C5",
+        "type": "fight",
+        "crime": "f18",
+        "victim": "xiaohu",
+        "place": "tavern",
+        "opened_day": 3,
+        "status": "open",
+        "true_culprit": "tie",
+        "arrested": null
+      },
+      "C6": {
+        "id": "C6",
+        "type": "theft",
+        "crime": "f24",
+        "victim": "bai",
+        "place": "pharmacy",
+        "opened_day": 4,
+        "status": "open",
+        "true_culprit": "xiaohu",
+        "arrested": null
+      },
+      "C7": {
+        "id": "C7",
+        "type": "theft",
+        "crime": "f25",
+        "victim": "chenbo",
+        "place": "market",
+        "opened_day": 4,
+        "status": "open",
+        "true_culprit": "xiaoli",
+        "arrested": null
+      },
+      "C8": {
+        "id": "C8",
+        "type": "fight",
+        "crime": "f26",
+        "victim": "xiaohu",
+        "place": "tavern",
+        "opened_day": 5,
+        "status": "open",
+        "true_culprit": "shitou",
+        "arrested": null
+      }
+    },
+    "case_seq": 8,
+    "properties": {
+      "tavern": {
+        "name": "老王酒館",
+        "owner": "wang",
+        "place": "tavern"
+      },
+      "inn": {
+        "name": "孫記客棧",
+        "owner": "sun",
+        "place": "inn"
+      },
+      "den": {
+        "name": "後巷賭坊",
+        "owner": "qian",
+        "place": "den"
+      },
+      "stall_chen": {
+        "name": "陳伯的雜貨攤",
+        "owner": "chenbo",
+        "place": "market"
+      },
+      "stall_su": {
+        "name": "蘇娘子的繡攤",
+        "owner": "su",
+        "place": "market"
+      },
+      "pharmacy": {
+        "name": "濟世堂",
+        "owner": "bai",
+        "place": "pharmacy"
+      },
+      "dojo": {
+        "name": "鐵家武館",
+        "owner": "tie",
+        "place": "dojo"
+      },
+      "boat": {
+        "name": "老何的船",
+        "owner": "laohe",
+        "place": "dock"
+      }
+    },
+    "event_log": [
+      "f7",
+      "f8",
+      "f9",
+      "f13",
+      "f14",
+      "f16",
+      "f17",
+      "f18",
+      "f19",
+      "f20",
+      "f21",
+      "f23",
+      "f24",
+      "f25",
+      "f26",
+      "f27",
+      "f28",
+      "f29",
+      "f30",
+      "f31",
+      "f32",
+      "f33",
+      "f34",
+      "f36",
+      "f37",
+      "f38",
+      "f40",
+      "f41",
+      "f44",
+      "f45",
+      "f46",
+      "f47",
+      "f48",
+      "f49",
+      "f51",
+      "f54",
+      "f56",
+      "f58",
+      "f59",
+      "f60",
+      "f62",
+      "f63",
+      "f64",
+      "f65",
+      "f66",
+      "f69"
+    ],
+    "feed": [
+      {
+        "kind": "action",
+        "text": "你靠在簷下，數著過往的人。",
+        "fid": null,
+        "here": [
+          "wang"
+        ],
+        "tick": 329
+      }
+    ],
+    "pending": null,
+    "weather": "陰",
+    "prosperity": 51,
+    "medicine_stock": 4,
+    "trader_next_day": 10,
+    "genes": [
+      {
+        "gene": "secret_love",
+        "lover": "zhou",
+        "beloved": "su"
+      },
+      {
+        "gene": "lazy_guard"
+      },
+      {
+        "gene": "secret_patron",
+        "patron": "wang"
+      },
+      {
+        "gene": "old_grudge",
+        "a": "wang",
+        "b": "feng"
+      },
+      {
+        "gene": "hidden_savings",
+        "who": "wu"
+      },
+      {
+        "gene": "ayue_debt",
+        "amount": 70
+      }
+    ],
+    "mischief_log": [],
+    "stats": {
+      "event:caught_stealing": 4,
+      "outlook_shift": 9,
+      "outlook:robbed": 4,
+      "event:gamble_loss": 10,
+      "arc_signal": 3,
+      "medicine_turned_away": 1,
+      "reports": 22,
+      "gossip": 76,
+      "event:help_money": 2,
+      "help": 2,
+      "event:medicine": 3,
+      "outlook:helped": 2,
+      "event:gamble_win": 8,
+      "event:fight": 2,
+      "outlook:beaten": 2,
+      "fights": 2,
+      "event:loan": 3,
+      "event:theft": 2,
+      "thefts": 2,
+      "event:theft_report": 2,
+      "event:trader": 1,
+      "event:news": 3,
+      "event:quarrel": 2,
+      "rumor_distorted": 3,
+      "medicine_reserved": 1,
+      "event:debt_warning": 1,
+      "speculation": 6,
+      "event:debt_threat": 1,
+      "medicine_from_home": 1,
+      "shock:convoy": 1,
+      "event:loan_repaid": 1,
+      "outlook:repaid": 1,
+      "event:debt_beating": 1
+    },
+    "drifter_seq": 0,
+    "flags": {
+      "_sched": [],
+      "_town_news": [],
+      "_undiscovered": [],
+      "_inquiries": [],
+      "_rivals": {},
+      "_shock_next": 12,
+      "_arcs": {
+        "feud:tie:xiaohu": {
+          "kind": "feud",
+          "who": [
+            "tie",
+            "xiaohu"
+          ],
+          "since": 2,
+          "open": true,
+          "heat": 38,
+          "signal": "f12",
+          "bursts": [
+            {
+              "day": 2,
+              "what": "fight",
+              "place": "tavern",
+              "present": false,
+              "signal_known": false
+            }
+          ],
+          "facts": [
+            "f18",
+            "f8"
+          ]
+        },
+        "feud:sun:xiaohu": {
+          "kind": "feud",
+          "who": [
+            "sun",
+            "xiaohu"
+          ],
+          "since": 3,
+          "open": true,
+          "heat": 51,
+          "signal": "f22",
+          "bursts": [],
+          "facts": [
+            "f20"
+          ]
+        },
+        "luck:ayue": {
+          "kind": "luck",
+          "who": [
+            "ayue"
+          ],
+          "since": 10,
+          "open": true,
+          "heat": 9,
+          "signal": "f70",
+          "bursts": [],
+          "facts": [
+            "f37",
+            "f44",
+            "f64"
+          ]
+        }
+      },
+      "_arc_log": [
+        {
+          "day": 2,
+          "period": 0,
+          "kind": "signal",
+          "what": "feud",
+          "who": [
+            "tie",
+            "xiaohu"
+          ],
+          "fact": "f12",
+          "knowers": [
+            "chenbo",
+            "banxian",
+            "zhang",
+            "su"
+          ]
+        },
+        {
+          "day": 2,
+          "period": 4,
+          "kind": "burst",
+          "arc": "feud:tie:xiaohu",
+          "what": "fight",
+          "who": [
+            "tie",
+            "xiaohu"
+          ],
+          "present": false,
+          "place": "tavern",
+          "signal": "f12",
+          "signal_known": false
+        },
+        {
+          "day": 3,
+          "period": 0,
+          "kind": "signal",
+          "what": "feud",
+          "who": [
+            "sun",
+            "xiaohu"
+          ],
+          "fact": "f22",
+          "knowers": [
+            "chenbo",
+            "banxian",
+            "zhang",
+            "su"
+          ]
+        },
+        {
+          "day": 10,
+          "period": 0,
+          "kind": "signal",
+          "what": "luck",
+          "who": [
+            "ayue"
+          ],
+          "fact": "f70",
+          "knowers": [
+            "chenbo",
+            "su",
+            "zhou",
+            "liu6"
+          ]
+        }
+      ],
+      "_restock_day": 4,
+      "_shock": {
+        "kind": "convoy",
+        "start": 8,
+        "until": 9,
+        "fact": "f51"
+      },
+      "_roll_log": [
+        {
+          "day": 9,
+          "period": 0,
+          "tag": "sleepless",
+          "pct": 50,
+          "hit": true,
+          "nights": 1
+        },
+        {
+          "day": 10,
+          "period": 0,
+          "tag": "sleepless",
+          "pct": 70,
+          "hit": true,
+          "nights": 2
+        }
+      ]
+    },
+    "day_offset": 7,
+    "things": {
+      "t1": {
+        "id": "t1",
+        "kind": "consumptive",
+        "host": "linshen",
+        "holder": null,
+        "place": null,
+        "traits": {
+          "form": "lesion",
+          "region": "chest",
+          "hardness": 2,
+          "warmth": "warm"
+        },
+        "internal": true,
+        "integrity": 100,
+        "vital": null,
+        "volatile": 0,
+        "brittle": false,
+        "cause": "consumption",
+        "tool": {},
+        "origin": "start",
+        "active": true
+      },
+      "t2": {
+        "id": "t2",
+        "kind": "core_faint",
+        "host": "tie",
+        "holder": null,
+        "place": null,
+        "traits": {
+          "form": "core",
+          "region": "lower_abdomen",
+          "size": "small",
+          "hardness": 2,
+          "warmth": "warm",
+          "energy": 4,
+          "resonant": false
+        },
+        "internal": true,
+        "integrity": 100,
+        "vital": "power",
+        "volatile": 2,
+        "brittle": false,
+        "cause": null,
+        "tool": {},
+        "origin": "start",
+        "active": true
+      }
+    },
+    "thing_seq": 2,
+    "rng_state": [
+      3,
+      [
+        806905639,
+        3122030729,
+        3880407837,
+        3466830380,
+        4108785917,
+        1254682585,
+        749025177,
+        127247506,
+        3508818698,
+        1349483086,
+        644929945,
+        1948719952,
+        2898184155,
+        3082091540,
+        1404030493,
+        683596810,
+        3913271470,
+        2968592228,
+        2811121876,
+        1911718275,
+        317807451,
+        1081842252,
+        1496622835,
+        1629164492,
+        2652863687,
+        2016691114,
+        596825859,
+        2981978268,
+        1604863265,
+        3680263391,
+        109502432,
+        21803412,
+        834659513,
+        2293019214,
+        3159652214,
+        2069273984,
+        3489912130,
+        471389499,
+        2112090775,
+        798006836,
+        3153591276,
+        4055185095,
+        1763380306,
+        2233271199,
+        541966782,
+        234233806,
+        610356563,
+        1499831013,
+        1572835349,
+        1459695866,
+        952103519,
+        1802208499,
+        1199255607,
+        1888158496,
+        932498353,
+        1603278517,
+        1708606315,
+        69336644,
+        2769398578,
+        4070274063,
+        2350561998,
+        4071742440,
+        52208873,
+        3574446392,
+        3012972610,
+        1430862819,
+        503577023,
+        2557071799,
+        3407347921,
+        1896381826,
+        2384930067,
+        405798404,
+        4107098446,
+        3041211752,
+        2213813991,
+        2125331775,
+        1980943779,
+        1482254247,
+        4208455159,
+        4036666599,
+        355709254,
+        664087711,
+        3247659252,
+        3629991504,
+        3374504479,
+        1689697932,
+        472359039,
+        3539596490,
+        4152441211,
+        1373785293,
+        1666518261,
+        1380213729,
+        4244498820,
+        2652608063,
+        3161243392,
+        4010463994,
+        1431942238,
+        4148480709,
+        1753750576,
+        1555380161,
+        4095805563,
+        3280129207,
+        986853868,
+        3892468641,
+        2830086073,
+        1159488272,
+        3926415006,
+        2943144074,
+        1153230030,
+        2135194176,
+        3418457624,
+        2042477880,
+        2377856179,
+        108617846,
+        998393710,
+        320469502,
+        2216919530,
+        3227581761,
+        1652787872,
+        4221260276,
+        112860235,
+        1103995711,
+        3906654829,
+        3023952104,
+        2586333670,
+        3665824244,
+        2972003397,
+        1791907992,
+        1081468334,
+        755129344,
+        3188138260,
+        3500604040,
+        170448744,
+        659343105,
+        2564470308,
+        1753243328,
+        191322247,
+        47467614,
+        3827818887,
+        3571781737,
+        3868321885,
+        1722676559,
+        2905808307,
+        2168811381,
+        1990681232,
+        2370238072,
+        2827495818,
+        2868664838,
+        160582872,
+        2866361391,
+        1992054416,
+        1708875233,
+        3859303810,
+        375157358,
+        292998992,
+        483995390,
+        2833415839,
+        353110025,
+        1005664566,
+        2935883321,
+        4172220404,
+        1798274752,
+        2695492124,
+        3373070110,
+        3394197198,
+        2023809067,
+        1110666437,
+        1096102781,
+        3197359808,
+        4225471523,
+        704037751,
+        4123515657,
+        4070674938,
+        1118723837,
+        3719181203,
+        2574784247,
+        3780284379,
+        2250114954,
+        4071713180,
+        3336383961,
+        3643593170,
+        2660630278,
+        1854898131,
+        1165378541,
+        2258930298,
+        2228255327,
+        853700063,
+        3216764046,
+        4081831766,
+        3813499939,
+        2807011698,
+        2414824059,
+        937864914,
+        537426354,
+        1470961817,
+        2696933249,
+        2830043816,
+        4048911356,
+        3264351312,
+        1619713935,
+        268016385,
+        1229905396,
+        3534481822,
+        594951340,
+        3342825949,
+        1737382389,
+        2594054037,
+        3899469043,
+        4064454946,
+        1942428988,
+        3167747344,
+        1243423465,
+        1471154764,
+        1443639263,
+        2475315447,
+        2438621543,
+        3071724293,
+        2944878683,
+        3499109164,
+        1538317136,
+        3554700292,
+        3978803618,
+        3158246952,
+        24874719,
+        3508014101,
+        4276081555,
+        3732117569,
+        256610482,
+        3263229369,
+        1119021351,
+        996607041,
+        2206888829,
+        2150109060,
+        1457903619,
+        3110531152,
+        1711445955,
+        1328294983,
+        3325907277,
+        690607152,
+        1192552159,
+        1730724563,
+        2902084645,
+        2386313708,
+        4101467016,
+        4242927606,
+        2302139330,
+        1530137993,
+        2993497819,
+        1524968308,
+        2663042291,
+        3699308893,
+        1815291381,
+        1390074743,
+        605399037,
+        1941471829,
+        1918746950,
+        81318367,
+        81970124,
+        396358212,
+        2430704982,
+        1719927436,
+        2509432807,
+        3030046299,
+        2132930019,
+        3886195525,
+        670059091,
+        2717744328,
+        1696640625,
+        510336176,
+        3039797411,
+        2617698612,
+        3004017280,
+        1609607035,
+        3878830787,
+        2436442525,
+        277826567,
+        4138062365,
+        538605703,
+        212612606,
+        2367400913,
+        2942822992,
+        2016318431,
+        3567706118,
+        1337225813,
+        578649587,
+        3270259560,
+        2335814707,
+        3645679119,
+        3653739418,
+        3063062360,
+        2101938072,
+        1180384275,
+        1866328798,
+        181674338,
+        2766708453,
+        1910321822,
+        567080054,
+        1201493165,
+        2677823777,
+        1400454,
+        3873870379,
+        1809878613,
+        1407767764,
+        2744550054,
+        581537753,
+        1066453231,
+        3377110130,
+        3274784281,
+        2114532353,
+        3590953411,
+        3295246238,
+        953131049,
+        2069276808,
+        2438172114,
+        2660078807,
+        286719490,
+        1901861468,
+        2961094026,
+        316933127,
+        1899252830,
+        105092903,
+        2089280647,
+        129936880,
+        1214971980,
+        4041423885,
+        2071076735,
+        2323058640,
+        898168117,
+        252151001,
+        4009140279,
+        1461577204,
+        1593538561,
+        372863800,
+        523193349,
+        1337712756,
+        441178069,
+        2043541074,
+        4014663341,
+        2519315202,
+        3700982420,
+        3835634921,
+        1162101201,
+        1149402158,
+        46112641,
+        235981504,
+        1273246710,
+        533859015,
+        4115983556,
+        316342769,
+        3699335716,
+        2115356082,
+        3692351459,
+        1556026421,
+        2456379705,
+        1143869608,
+        1963541379,
+        3776076456,
+        2820765312,
+        3905418273,
+        842552786,
+        1821272059,
+        2868063398,
+        2164477512,
+        2412139200,
+        94718781,
+        2359306138,
+        158099942,
+        2250453992,
+        1617410726,
+        4234535409,
+        2416742401,
+        2803486183,
+        62921683,
+        3090050453,
+        574245129,
+        69533430,
+        1107625838,
+        1223047154,
+        3203288206,
+        1156530335,
+        2561549182,
+        1452078937,
+        2577807637,
+        667366452,
+        3080044148,
+        1182598576,
+        3611543631,
+        1470347689,
+        1806577816,
+        2327261156,
+        3971025964,
+        1162091446,
+        2453849571,
+        4012602982,
+        2494517272,
+        2343034935,
+        2714161321,
+        125261010,
+        2305536422,
+        2882308936,
+        4256548566,
+        4099639137,
+        2970498619,
+        4185279534,
+        3537182383,
+        559383576,
+        4013808521,
+        3762257410,
+        3817807527,
+        4238150203,
+        736150877,
+        1657607679,
+        2005675849,
+        4246810831,
+        1087564272,
+        3214577826,
+        2950117162,
+        3228881682,
+        307321309,
+        893585185,
+        1698912439,
+        9838780,
+        3851997213,
+        3911913631,
+        763775875,
+        348211027,
+        3115980893,
+        2005647451,
+        998139913,
+        1102726957,
+        3838498208,
+        1601666969,
+        3365079310,
+        1053568474,
+        2546709534,
+        187967085,
+        241332553,
+        2095487039,
+        3128594939,
+        794460207,
+        2002471621,
+        7005650,
+        3214929824,
+        3095165405,
+        234276854,
+        3424285611,
+        35565911,
+        995226630,
+        3124806747,
+        2070951963,
+        688374498,
+        954029496,
+        1359878949,
+        2940775519,
+        2101451621,
+        2337333934,
+        3153876768,
+        258975884,
+        1005978648,
+        2918869097,
+        3696981912,
+        1073947404,
+        2976907471,
+        2238255214,
+        1376422355,
+        1221606365,
+        3510275209,
+        1856368407,
+        4009085661,
+        2077988118,
+        661282574,
+        3982772479,
+        1254533688,
+        3893026081,
+        2426589287,
+        2619640152,
+        1781722759,
+        3925905357,
+        3942347239,
+        2353157558,
+        1343574368,
+        918207337,
+        3424328481,
+        792502775,
+        493318684,
+        246756539,
+        3042286879,
+        2549207714,
+        1540540099,
+        2002059897,
+        8221413,
+        114930001,
+        4153055051,
+        3127425766,
+        1976518728,
+        746635793,
+        1122297746,
+        3397954494,
+        2869575715,
+        2112322126,
+        2451166739,
+        3852926557,
+        2991836834,
+        2370579792,
+        902685473,
+        3516370403,
+        2876056582,
+        75814973,
+        4068624680,
+        2200144447,
+        3885071456,
+        3783204380,
+        1404927127,
+        4115566937,
+        2883449552,
+        1077217838,
+        583477004,
+        3442500894,
+        3423431919,
+        3430442115,
+        858638142,
+        2993835734,
+        4006117840,
+        2471337282,
+        974359195,
+        4275236804,
+        3604598841,
+        94821648,
+        1948606272,
+        37012253,
+        3755073871,
+        3732454553,
+        707083806,
+        3337205912,
+        2741010587,
+        2909080071,
+        3298893635,
+        1171051663,
+        484747232,
+        3974784389,
+        3018933505,
+        3822836714,
+        2269189140,
+        3775868436,
+        3163396314,
+        645442167,
+        2868705201,
+        566987116,
+        3365903972,
+        2186439801,
+        4161451580,
+        2366994197,
+        1038611121,
+        2365861529,
+        742949799,
+        1469418221,
+        2525118880,
+        3402060952,
+        2575155688,
+        960323235,
+        3656412869,
+        232417411,
+        3371474332,
+        795820643,
+        3599803612,
+        73705322,
+        943019466,
+        748284735,
+        2871853721,
+        2711157044,
+        1269603190,
+        2353861596,
+        4128165243,
+        4106930548,
+        1237142489,
+        3507428342,
+        268120804,
+        2615225488,
+        4194742706,
+        3728838627,
+        3586298860,
+        2855582175,
+        2905707193,
+        1572183031,
+        4194395341,
+        860548641,
+        1578062876,
+        2213389297,
+        2038820804,
+        641574540,
+        2796648231,
+        1942836766,
+        2018911924,
+        2322760797,
+        4220500142,
+        3506946222,
+        2623280288,
+        3676760218,
+        1868082300,
+        3876844535,
+        2894212092,
+        3304592895,
+        2343848842,
+        4209071395,
+        1685516682,
+        954538035,
+        246859697,
+        3689476787,
+        3102933047,
+        4156902243,
+        3169465040,
+        3124188814,
+        1852294012,
+        2771683823,
+        1660872605,
+        3326451195,
+        3453150642,
+        558290432,
+        1910661497,
+        1763203685,
+        527973524,
+        40159950,
+        820818027,
+        549606373,
+        122
+      ],
+      null
+    ]
+  },
+  "text": {
+    "said": {
+      "_day": [
+        "早上的風帶著點涼意，街角的狗伸了個懶腰。",
+        "天亮了。雞叫了三遍，青石鎮慢慢醒過來。",
+        "新的一天。晨霧還沒散，街上已經有人在走動。",
+        "天剛濛濛亮，遠處傳來第一聲叫賣。",
+        "又是一天。炊煙一縷一縷從屋頂升起來。",
+        "天亮了，下著小雨。青石板濕漉漉的，屋簷滴滴答答。",
+        "天亮得很快。河上的霧散了，碼頭那邊傳來號子聲。",
+        "東邊的天泛起魚肚白，誰家的門板咿呀一聲卸了下來。"
+      ],
+      "wu": [
+        "小虎這幾天到處伸手，鐵師傅、孫掌櫃都差點遭殃"
+      ],
+      "_touch": [
+        "細雨把一切都打得濕漉漉的。",
+        "外頭天剛黑，這裡頭倒是越晚越有精神。",
+        "雨還在下，滴滴答答落個不停。",
+        "日頭爬上了屋簷，到處都忙了起來。",
+        "午後的日頭曬得人發懶，連狗都趴著不動。",
+        "夕陽斜斜地照過來，把影子拉得老長。",
+        "夜已經很深了，四下靜得聽得見自己的腳步。",
+        "天才濛濛亮，四下還帶著一點涼意。"
+      ],
+      "_wait": [
+        "你什麼也沒做，只是聽著周圍的聲音。",
+        "你找了個地方站著，看著來來往往的人。",
+        "你找了塊石階坐下，讓時間慢慢過去。",
+        "你倚著牆，看了好一會兒人來人往。",
+        "你靠在簷下，數著過往的人。"
+      ],
+      "_sleepless": [
+        "熬了一整夜，身子骨像被抽乾了，腳步都是虛的。",
+        "一夜沒合眼，天亮時頭重腳輕，眼前一陣一陣發黑。"
+      ],
+      "_standing": [
+        "才來了{days}天，市集的攤販已經認得你這張臉，不再把你當成過路的生面孔了。"
+      ]
+    },
+    "said_n": 59,
+    "said_day": {
+      "_amb:tavern": {
+        "有人推開門走了，冷風跟著灌進來，又被厚門簾擋了回去。": 8
+      },
+      "_amb:yamen": {
+        "門口的告示換了一張新的，漿糊還沒乾。": 9,
+        "門口的大鼓蒙著一層灰，看起來很久沒人敲過了。": 9
+      },
+      "_amb:street": {
+        "幾個孩子追著一個滾動的竹圈跑過街心。": 9,
+        "一條瘦黃狗從你腳邊竄過去，鑽進巷口不見了。": 10
+      }
+    },
+    "small_news": [],
+    "remarked": {},
+    "claims": {
+      "nid": "wu",
+      "by_crime": {
+        "loss:tie": "xiaohu",
+        "loss:sun": "xiaohu"
+      }
+    }
+  }
+}

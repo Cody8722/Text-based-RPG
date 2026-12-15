@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, rapport, reactions, scene, sim, speech, street, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -120,9 +120,13 @@ TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["
 PEND_TICKS = {"comfort": 3, "accept": 4}
 
 
-def action_ticks(aid: str):
-    """這個動作大約要花幾格時間；睡覺、坐牢這種一次跳很久的回傳字串；不花時間的回傳 0；不是真動作的回傳 None。"""
+def action_ticks(aid: str, w: World | None = None):
+    """這個動作大約要花幾格時間；睡覺、坐牢這種一次跳很久的回傳字串；不花時間的回傳 0；不是真動作的回傳 None。
+
+    走去別的地方要看路程：給了 w 就照玩家現在的位置算（townmap.move_ticks），沒給就是沒有地圖時的一步。"""
     kind = aid.split(":")[0]
+    if kind == "move" and w is not None:
+        return townmap.move_ticks(w, w.player.get("location"), aid.partition(":")[2])
     if kind in ("rest_inn", "sleep_temple", "sleep_rough"):
         return "sleep"
     if kind == "jail_wait":
@@ -157,7 +161,7 @@ DAWN_NOTE = "做完天就亮了"
 
 def shown_time(w: World, aid: str) -> str | None:
     """按鈕上標的時間：深夜裡會做到天亮的動作，先說清楚（不然像是一下子跳到隔天）。"""
-    ticks = action_ticks(aid)
+    ticks = action_ticks(aid, w)
     label = time_label(ticks)
     if label and isinstance(ticks, int) and w.period in NIGHT_PERIODS and \
             w.clock % TICKS_PER_DAY + ticks >= TICKS_PER_DAY:
@@ -244,7 +248,7 @@ def _available_actions(w: World) -> list[dict]:
                 # 叫法照玩家認得的：見過或聽過名字才叫名字，不然只說是關著的哪種人（「認得」規則）
                 who = w.name(nid) if nid in p["met"] or nid in T.heard_names(w) else f"關著的{n['role']}"
                 out.append(act_(f"talk:{nid}", f"隔著木柵跟{who}說話", "people"))
-    for nb in LOCATIONS[loc]["neighbors"]:
+    for nb in townmap.neighbors(w, loc):
         opens = LOCATIONS[nb].get("open")
         if opens and w.period not in opens:
             out.append(act_(f"move:{nb}", f"{LOCATIONS[nb]['name']}（門還關著）", "move", hint="closed"))
@@ -592,10 +596,11 @@ def do_move(w: World, dest: str):
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
         return
     p = w.player
+    ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
     p["location"] = dest
     p["talking_to"] = None
     mark = len(w.feed)
-    sim.advance(w, COST["move"])
+    sim.advance(w, ticks)
     # 最近剛來過的地方就不再整段描寫，免得長街這種樞紐一直重複
     visits = p.setdefault("visits", {})
     night = w.period in NIGHT_PERIODS
