@@ -1,0 +1,173 @@
+"""城鎮地圖產生器（rpg/mapgen.py）：可重現、硬條件、不碰世界。
+
+這一支還沒接進世界，所以這裡只守地圖本身；世界的標準碼由 test_reproducibility.py 守（應該不變）。
+完整的 1000 個種子用 `python -m rpg.cli mapgen --check 1000` 跑（約 50 秒），這裡跑少一點。
+"""
+
+import heapq
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import unittest
+
+from support import ROOT
+
+from rpg import cli, holdout, mapgen, mapsvg
+from rpg.content.townplan import TOWN
+
+CHECK_SEEDS = range(1, 121)
+
+
+def gen(seed, **kw):
+    return mapgen.generate(seed, TOWN, **kw)
+
+
+def ticks_between(m, a, b):
+    nodes = m["graph"]["nodes"]
+    adj = {k: [] for k in nodes}
+    for x, y, ln, _ in m["graph"]["edges"]:
+        adj[x].append((y, ln))
+        adj[y].append((x, ln))
+    dist = {a: 0}
+    pq = [(0, a)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if u == b:
+            return mapgen.travel_ticks(d)
+        if d > dist.get(u, 1 << 60):
+            continue
+        for v, ln in adj[u]:
+            if d + ln < dist.get(v, 1 << 60):
+                dist[v] = d + ln
+                heapq.heappush(pq, (d + ln, v))
+    return None
+
+
+class Reproducible(unittest.TestCase):
+    def test_same_seed_same_map(self):
+        self.assertEqual(mapgen.map_hash(gen(7)), mapgen.map_hash(gen(7)))
+
+    def test_hash_seed_does_not_leak(self):
+        """換 PYTHONHASHSEED（set／dict 的順序）也長出同一個鎮。"""
+        code = ("import sys; sys.path.insert(0, %r); from rpg import mapgen; from rpg.content.townplan import TOWN; "
+                "print(','.join(mapgen.map_hash(mapgen.generate(s, TOWN)) for s in (3, 11, 42)))" % ROOT)
+        outs = set()
+        for hs in ("0", "1", "12345"):
+            env = dict(os.environ, PYTHONHASHSEED=hs)
+            outs.add(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                                    check=True).stdout.strip())
+        self.assertEqual(len(outs), 1, outs)
+
+    def test_different_seeds_differ(self):
+        hashes = {mapgen.map_hash(gen(s)) for s in range(1, 13)}
+        self.assertEqual(len(hashes), 12)
+
+    def test_does_not_touch_global_random(self):
+        before = random.getstate()
+        gen(5)
+        self.assertEqual(before, random.getstate())
+
+    def test_json_native(self):
+        m = gen(9)
+        self.assertEqual(json.loads(json.dumps(m)), m)
+
+
+class HardConditions(unittest.TestCase):
+    def test_every_seed_passes(self):
+        bad = {}
+        for s in CHECK_SEEDS:
+            problems = mapgen.check(gen(s), TOWN)
+            if problems:
+                bad[s] = problems
+        self.assertEqual(bad, {})
+
+    def test_shape(self):
+        m = gen(4)
+        self.assertEqual(len(m["blocks"]), TOWN["grid"] ** 2)
+        self.assertIn(len(m["market"]), (1, 2))
+        self.assertEqual({p["id"] for p in TOWN["places"]}, set(m["places"]))
+        self.assertEqual(m["places"]["market"]["block"], m["market"][0])
+        self.assertIn(m["places"]["tavern"]["block"], m["market"])           # 第 4 題：酒館在市裡
+        for pid in ("inn", "pharmacy", "dojo", "mansion", "dock"):
+            self.assertNotIn(m["places"][pid]["block"], m["market"])        # 其他在坊裡
+        self.assertTrue(any(mm["name"] == "長街" and mm["long"] for mm in m["mains"]))   # 第 13 題
+        self.assertEqual(m["places"]["gate"]["node"], next(g["node"] for g in m["gates"] if g["to"] == "road"))
+        self.assertEqual(len(m["coarse"]["h"]), m["coarse"]["n"] ** 2)
+
+    def test_dock_by_the_river_and_mountain_gate_faces_mountain(self):
+        for s in range(1, 31):
+            m = gen(s)
+            g = next(g for g in m["gates"] if g["to"] == "mountain")
+            self.assertEqual(g["side"], m["mountain"], s)
+            x, y = m["places"]["dock"]["xy"]
+            near = min(abs(x - rx) + abs(y - ry) for rx, ry in m["river"]["line"])
+            self.assertLessEqual(near, 6, s)
+
+    def test_crossing_town_takes_over_an_hour(self):
+        """第 2 題：橫穿整個鎮一個多時辰（一個時辰 6 格）。"""
+        G = TOWN["grid"]
+        spans = []
+        for s in range(1, 41):
+            m = gen(s)
+            t = ticks_between(m, f"x0{G // 2}", f"x{G}{G // 2}")
+            if t is not None:
+                spans.append(t)
+        spans.sort()
+        self.assertGreaterEqual(len(spans), 30)
+        self.assertGreaterEqual(spans[len(spans) // 2], 6)
+        self.assertLessEqual(spans[len(spans) // 2], 9)
+
+    def test_rolls_clamped(self):
+        r = random.Random(1)
+        self.assertTrue(any(mapgen.roll(r, 0) for _ in range(2000)))
+        self.assertFalse(all(mapgen.roll(r, 100) for _ in range(2000)))
+
+    def test_speed(self):
+        t = time.perf_counter()
+        for s in range(1, 21):
+            gen(s)
+        self.assertLess((time.perf_counter() - t) / 20, 0.2)
+
+
+class TerrainHook(unittest.TestCase):
+    def test_given_terrain_grows_a_town(self):
+        """給一塊地形就長一個鎮（之後大地圖切下來的那一塊走這條路）。"""
+        n = mapgen.SIZE
+        heights = mapgen.noise_heights(random.Random("别處"), n, "E")
+        m = mapgen.generate(3, TOWN, terrain={"size": n, "heights": heights, "mountain": "E"})
+        self.assertEqual(m["mountain"], "E")
+        self.assertEqual(mapgen.check(m, TOWN), [])
+
+    def test_bad_terrain_rejected(self):
+        with self.assertRaises(ValueError):
+            mapgen.generate(1, TOWN, terrain={"size": 64, "heights": [0] * 10})
+
+
+class LogAndTools(unittest.TestCase):
+    def test_log_says_why_it_rerolled(self):
+        for s in CHECK_SEEDS:
+            log = mapgen.Log()
+            m = gen(s, log=log)
+            if m["attempt"]:
+                self.assertTrue(any("重抽：" in ln for ln in log.lines))
+                break
+        else:
+            self.skipTest("這批種子都沒重抽")
+        self.assertTrue(log.lines[-1].endswith(f"（重抽 {m['attempt']} 次）"))
+
+    def test_svg(self):
+        svg = mapsvg.render(gen(2), {"inn": "客棧"}, "測試")
+        self.assertTrue(svg.startswith("<svg") and svg.endswith("</svg>"))
+        self.assertIn("客棧", svg)
+
+    def test_cli_refuses_holdout_seeds(self):
+        with self.assertRaises(SystemExit) as e:
+            cli.main(["mapgen", "--seed", str(holdout.HOLDOUT_MIN)])
+        self.assertEqual(e.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
