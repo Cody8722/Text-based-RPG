@@ -41,8 +41,10 @@ def ids(w):
 
 def dawn(w):
     w.player["slept_for"] = w.day + 1    # 當作夜裡睡過了（熬夜的代價另有 test_sleep_time）
-    sim.advance_to_next_dawn(w)
-    w.pending = None
+    end = w.day + 1
+    while w.day < end:                   # 半路有要玩家決定的場面（例如有人當街討債）就當沒看見，照樣過到天亮
+        sim.advance_to_next_dawn(w)
+        w.pending = None
 
 
 def heal_town(w):
@@ -159,7 +161,7 @@ class StallMarketTests(unittest.TestCase):
                 w.npcs[nid]["health"] = 60
         w.weather = "晴"
         at(w, "market", 1)
-        w.player["inventory"]["herbs"] = [[w.day, 9]]    # 賣藥草要先有藥草（rpg/herbs.py）
+        w.player["inventory"]["herbs"] = [[w.day, 9, 0]]    # 賣藥草要先有藥草（rpg/herbs.py）
         dom = vocation.stall_trades(w)[0]
         before = w.player["money"]
         player_mod.perform(w, f"stall:{dom}")

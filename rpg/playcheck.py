@@ -30,6 +30,9 @@
 - I1 動手、拿走、給東西只在說明白時發生：每三天在世界的複本上用自由行動說幾句組出來的日常說法
   （帶著打、殺、砍、拿、給、搶、偷、送……的講價、殺時間、拿主意、說給人聽、給人打招呼、轉述別人做的事、叫自己別動手），
   結果不能變成打人、偷東西、給東西，也不能跳出「動手打／拿走／給對方東西」的選項。說明白的動手做不到只列「注意」。
+- I2 追問選項只列做得到、說到了的動作：I1 同一批複本上，再說幾句「跟／陪／請／幫＋眼前的人＋選單上沒有的事」、
+  沒有對象的半句話；跳出來的「你想做的是哪一個？」只能列玩家做得到的動作（醫治要懂醫藥或帶著藥、說話只對人、
+  給東西要身上有東西），而且句子本身要提到那個動作（沒說醫治就不能問要不要醫治）；動手、拿走、給東西一律不能出現在追問裡。
 - A9 後果看得見：這一步錢變了，敘事裡要有提到錢；健康掉了 5 以上，敘事裡要有身體的字眼。
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
@@ -40,6 +43,10 @@
 - R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
+
+- R4 人走了就不再出場（第五輪試玩）：同一刻裡，一個人已經被抓走、死了、逃了，或在你面前走開、歇下了，
+  後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
+  只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）、回想與聽來的消息不算。不比對句子。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -62,11 +69,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "L1", "I1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "L1", "I1", "I2")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權",
                 "A5": "核心循環", "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通",
-                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上",
-                "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生"}
+                "R2": "自稱與身分對得上", "R3": "閒話的口氣對得上", "R4": "人走了就不再出場",
+                "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生",
+                "I2": "追問選項只列做得到、說到了的動作"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -381,6 +389,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
+            # ---- R4
+            _check_gone(run, w, aid)
             # ---- L1
             _check_ledger(run, w, v, aid, state)
             # ---- I1
@@ -668,6 +678,58 @@ def _check_tell(run: Run, w, v, beats, aid: str):
                     run.flag("R1", what, text=t[:160], action=aid, day=w.day)
 
 
+GONE_TYPES = P.GONE_TYPES                          # R4：被抓走、死了、逃了
+# 寫「眼前正在發生」的片段；回想、聽來的消息、告示這類講的是已經發生的事，提到他不算
+PRESENT_KINDS = {"action", "witness", "speech", "approach", "rapport", "ambient"}
+ACTING_ROLES = ("collector", "attacker", "thief", "host", "giver", "lender", "accuser", "helper", "payer", "guard")
+
+
+def _gone_marks(w, feed) -> dict:
+    """這一步裡每個人「不在了」的那個片段（第一次）：被抓走、死了、逃了（事實），或在你面前走開、歇下（gone 標記）。"""
+    out = {}
+    for i, b in enumerate(feed):
+        if b.get("gone") in w.npcs:
+            out.setdefault(b["gone"], i)
+        f = w.facts.get(b.get("fid")) if b.get("fid") else None
+        if f and f["type"] in GONE_TYPES:
+            x = f["roles"].get("suspect") or f["roles"].get("who")
+            if x in w.npcs:
+                out.setdefault(x, i)
+    return out
+
+
+def _check_gone(run: Run, w, aid: str):
+    """R4：人走了以後，同一刻的片段裡他不再說話、出手、變臉色。看的是結構（說話的人、事實裡的角色、旁白裡的名字），不比對句子。"""
+    feed = list(w.feed)
+    marks = _gone_marks(w, feed)
+    if not marks:
+        return
+    names = npc_names(w)
+    for x, i in marks.items():
+        t0 = feed[i].get("tick")
+        for b in feed[i + 1:]:
+            if b.get("tick") != t0:
+                break
+            f = w.facts.get(b.get("fid")) if b.get("fid") else None
+            if f and f["type"] in GONE_TYPES:
+                continue
+            what = None
+            if b.get("speaker") == x:
+                what = "人走了還在說話"
+            elif f and b["kind"] in PRESENT_KINDS and any(f["roles"].get(r) == x for r in ACTING_ROLES):
+                # 偷聽到、回想的是先前的事（聽來的消息不算，見檔頭 R4 說明）：只看寫「眼前正在發生」的片段
+                what = "人走了還在出手"
+            elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
+                what = "人走了還寫他的臉色變化"
+            elif b["kind"] in PRESENT_KINDS:
+                narr, _ = _quoted_split(b["text"])
+                if any(n in narr for n in names.get(x, ())):
+                    what = "人走了旁白裡還有他"
+            if what:
+                run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
+                break
+
+
 def _owed_to_player(w) -> dict:
     """玩家借出去、還沒收回的錢（loan id → 該還的數目）。"""
     return {lid: ln["due_amount"] for lid, ln in w.loans.items() if ln["lender"] == "player" and ln["status"] == "open"}
@@ -907,6 +969,50 @@ def risky_outcome(w, before_facts: set, beats, start_loc: str) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- I2：追問選項只列做得到、說到了的動作
+TOGETHER_LEADS = ("跟", "陪", "和", "請", "幫", "替", "找")
+ODD_DEEDS = ("下盤棋", "守一會兒門", "喝兩杯", "過幾招", "看看天色", "數數貨", "寫幾個字", "收拾攤子", "曬曬太陽", "對對帳",
+             "唱支小曲", "猜個謎")
+HALF = ("瞧瞧", "治一治", "問一問", "照看照看", "說說話", "敲一敲")
+# 檢查用的「說到了」：跟 intent 的詞表分開寫，免得規則跟著被檢查的程式一起錯
+SAID = {"treat": ("治", "醫", "救", "包紮", "上藥", "針", "推拿", "止血"), "talk": ("說", "問", "聊", "講", "告訴"),
+        "examine": ("看", "瞧", "察", "檢查", "摸", "聽", "把脈", "診", "觀", "打量", "端詳", "研究", "感"),
+        "tap": ("敲", "叩", "彈"), "apply": ("碎", "燒", "烤", "凍", "割", "切", "刺", "劈", "震")}
+
+
+def clarify_phrases(rng, who: str, n: int) -> list[str]:
+    frames = [lambda: f"{rng.choice(TOGETHER_LEADS)}{who}{rng.choice(ODD_DEEDS)}",
+              lambda: rng.choice(ODD_DEEDS),
+              lambda: rng.choice(HALF)]
+    return [rng.choice(frames)() for _ in range(n)]
+
+
+def heals(w) -> bool:
+    p = w.player
+    from . import mind
+
+    return bool({"medicine_trad", "herbal"} & set(mind.mind(p)["domains"])) or p["inventory"].get("medicine", 0) > 0 or \
+        any(a.get("modality") in ("care", "chemical") for a in p.get("abilities", []))
+
+
+def bad_clarify(w, text: str) -> str | None:
+    """這一步跳出來的追問選項裡，有玩家做不到、或句子沒提到的動作。"""
+    for o in w.flags.get("_do_opts") or []:
+        v = o.get("verb")
+        if not v:
+            continue
+        if v in ("strike", "take", "give"):
+            return "追問裡有" + o["label"]
+        if v == "treat" and not heals(w):
+            return "不懂醫藥也問要不要醫治：" + o["label"]
+        if v == "talk" and not str(o.get("target") or "").startswith("p:"):
+            return "跟不是人的對象說話：" + o["label"]
+        said = SAID.get(v)
+        if said and not any(x in text for x in said):
+            return "句子沒提到這個動作：" + o["label"]
+    return None
+
+
 def _check_intent(run: Run, w, state: dict):
     from . import intent
 
@@ -930,6 +1036,17 @@ def _check_intent(run: Run, w, state: dict):
             bad = risky_outcome(clone, before, beats, w.player["location"])
             if bad:
                 run.flag("I1", "日常說法變成動手、拿走或給東西", text=text, got=bad, day=w.day)
+            if (odd := bad_clarify(clone, text)):
+                run.flag("I2", "追問選項不對", text=text, got=odd, day=w.day)
+        for text in clarify_phrases(rng, who, INTENT_PER_PROBE // 2):
+            clone = w.clone()
+            try:
+                P.perform(clone, "do", text)
+            except Exception as e:  # noqa: BLE001
+                run.flag("A1", "自由行動崩潰", text=text, error=f"{type(e).__name__}: {e}", day=w.day)
+                continue
+            if (odd := bad_clarify(clone, text)):
+                run.flag("I2", "追問選項不對", text=text, got=odd, day=w.day)
         text = rng.choice(EXPLICIT).format(who=who)
         clone = w.clone()
         before = set(clone.facts)
