@@ -242,7 +242,9 @@ def day_start(w: World):
     promises.daily(w)
     investigate(w)
     trader(w)
-    from . import market
+    from . import herbs, market
+
+    herbs.takeover(w)
 
     market.daily(w)
     mischief(w)
@@ -1112,7 +1114,7 @@ def trader(w: World):
         w.add_money("hu", 100, why="trader_return")
         from . import herbs
 
-        herbs.restock(w, "hu")     # 雜貨攤跟行商補藥鋤（錢從攤主轉給行商）
+        herbs.trader_arrives(w, "hu")     # 賣藥鋤的鎮民跟行商補貨（錢從攤主轉給行商），行商自己也帶幾副來賣
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", importance=2, known_by=["hu", "wu", "bai"])
         w.flags.setdefault("_town_news", []).append(fid)
         news = w.add_fact("news", {}, data={"text": w.rng.choice(T.OUTSIDE_NEWS)}, importance=1, known_by=["hu"])
