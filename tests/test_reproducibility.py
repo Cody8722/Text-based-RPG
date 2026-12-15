@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "3d7ca6bcd9916e67"      # 2026-12-14 告訴選單不列對方講給你聽的事、也不列玩家自己的事：世界規則沒變，只是腳本玩家挑的選項清單變短，挑到的動作不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "c4eb4f7ee803309d"      # 告訴選單不再列玩家自己的事，選項清單變短、標準碼腳本選到的動作跟著變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
@@ -73,7 +73,7 @@ class ReproducibilityTests(unittest.TestCase):
     def test_wording_memory_is_not_world_state(self):
         w = scripted(steps=60)
         self.assertTrue(w.text["said_n"] > 0)
-        for k in ("said", "said_n", "said_day", "small_news", "remarked"):
+        for k in ("said", "said_n", "said_day", "small_news", "remarked", "last_look"):
             self.assertNotIn(k, w.player)
             self.assertNotIn(k, w.to_dict())
 
