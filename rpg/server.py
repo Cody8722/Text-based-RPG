@@ -60,6 +60,19 @@ def make_handler(game: Game, debug: bool):
             try:
                 if u.path in ("/", "/index.html"):
                     return self._static("index.html")
+                if u.path == "/map.html":
+                    return self._static("map.html")
+                if u.path == "/api/map/preview":
+                    # 地圖第 2 支：看一個種子長出來的鎮（平面圖，不碰目前的遊戲、不碰世界）
+                    from . import mapgen, mapview
+
+                    raw = (q.get("seed") or [""])[0]
+                    if not raw.isdigit() or not 1 <= int(raw) < 2 ** 31:
+                        raise ActionError("種子要是正整數")
+                    try:
+                        return self._send(200, mapview.preview(int(raw)))
+                    except mapgen.MapGenError as e:
+                        raise ActionError(str(e))
                 if u.path.startswith("/static/"):
                     return self._static(u.path[len("/static/"):])
                 if u.path == "/api/status":

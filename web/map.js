@@ -1,0 +1,420 @@
+// 青石鎮輿圖：把伺服器存好的鎮畫成水墨風格的 SVG，能拖、能縮放（地圖第 2 支）。
+// 只畫伺服器給的形狀，自己不算地形，也不寫回任何東西；點地圖不會「過去」。
+"use strict";
+
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const U = 10;                       // 一格幾個 SVG 單位
+  const svg = document.getElementById("map");
+  const info = document.getElementById("map-info");
+  const err = document.getElementById("map-error");
+  const seedInput = document.getElementById("seed");
+  let world = { w: 640, h: 640 };     // 整張地圖的範圍
+  let home = null;                    // 「回到全鎮」的視窗
+  let vb = { x: 0, y: 0, w: 640, h: 640 };
+
+  const el = (tag, attrs = {}, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const cx = (c) => c * U + U / 2;    // 格子中心
+
+  // ---------------------------------------------------------------- 畫
+
+  function defs() {
+    const d = el("defs", {}, svg);
+    // 紙紋
+    const paper = el("filter", { id: "paper", x: 0, y: 0, width: "100%", height: "100%" }, d);
+    el("feTurbulence", { type: "fractalNoise", baseFrequency: "0.9", numOctaves: 3, seed: 7, result: "n" }, paper);
+    el("feColorMatrix", { type: "matrix", values: "0 0 0 0 0.35  0 0 0 0 0.28  0 0 0 0 0.18  0 0 0 0.55 0" }, paper);
+    // 暈染：邊緣不規則、會化開
+    const wash = el("filter", { id: "wash", x: "-20%", y: "-20%", width: "140%", height: "140%" }, d);
+    el("feTurbulence", { type: "fractalNoise", baseFrequency: "0.035", numOctaves: 2, seed: 3, result: "t" }, wash);
+    el("feDisplacementMap", { in: "SourceGraphic", in2: "t", scale: 22, xChannelSelector: "R", yChannelSelector: "G", result: "d" }, wash);
+    el("feGaussianBlur", { in: "d", stdDeviation: 4 }, wash);
+    // 筆觸：線條有毛邊
+    const brush = el("filter", { id: "brush", x: "-5%", y: "-5%", width: "110%", height: "110%" }, d);
+    el("feTurbulence", { type: "fractalNoise", baseFrequency: "0.7", numOctaves: 2, seed: 11, result: "t" }, brush);
+    el("feDisplacementMap", { in: "SourceGraphic", in2: "t", scale: 2.2, xChannelSelector: "R", yChannelSelector: "G" }, brush);
+    // 乾筆：山
+    const dry = el("filter", { id: "dry", x: "-10%", y: "-10%", width: "120%", height: "120%" }, d);
+    el("feTurbulence", { type: "fractalNoise", baseFrequency: "0.08 0.6", numOctaves: 3, seed: 5, result: "t" }, dry);
+    el("feDisplacementMap", { in: "SourceGraphic", in2: "t", scale: 9, xChannelSelector: "R", yChannelSelector: "G", result: "d" }, dry);
+    el("feGaussianBlur", { in: "d", stdDeviation: 0.6 }, dry);
+    const bleed = el("filter", { id: "bleed", x: "-10%", y: "-10%", width: "120%", height: "120%" }, d);
+    el("feGaussianBlur", { stdDeviation: 3 }, bleed);
+    const g = el("linearGradient", { id: "peak", x1: 0, y1: 0, x2: 0, y2: 1 }, d);
+    el("stop", { offset: "0", "stop-color": "#2a241d", "stop-opacity": "0.55" }, g);
+    el("stop", { offset: "1", "stop-color": "#2a241d", "stop-opacity": "0" }, g);
+  }
+
+  function terrain(m) {
+    const n = m.coarse.n, h = m.coarse.h, f = (m.size / n) * U;
+    const lo = Math.min(...h), hi = Math.max(...h), span = Math.max(1, hi - lo);
+    // 粗高度格 → 一張小圖，分成幾層濃淡（墨的層次），交給瀏覽器平滑放大，再加暈染的毛邊
+    const c = document.createElement("canvas");
+    c.width = n;
+    c.height = n;
+    const ctx = c.getContext("2d");
+    const img = ctx.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const band = Math.floor(((h[i] - lo) / span) * 6) / 6;          // 六層墨色
+      img.data[i * 4] = 52; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 36;
+      img.data[i * 4 + 3] = Math.round(10 + band * 95);
+    }
+    ctx.putImageData(img, 0, 0);
+    const g = el("g", { "aria-hidden": "true", filter: "url(#wash)" }, svg);
+    el("image", { href: c.toDataURL(), x: -f / 2, y: -f / 2, width: n * f + f, height: n * f + f,
+                  preserveAspectRatio: "none", style: "image-rendering:auto" }, g);
+    // 遠山：粗格的局部高點，避開鎮的範圍
+    const t = m.town, peaks = [];
+    for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+      const v = h[y * n + x];
+      let top = true;
+      for (let dy = -1; dy <= 1 && top; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && h[(y + dy) * n + x + dx] > v) { top = false; break; }
+      }
+      const px = (x + 0.5) * f, py = (y + 0.5) * f;
+      const inTown = px > t.x * U - 20 && px < (t.x + t.w) * U + 30 && py > t.y * U - 20 && py < (t.y + t.h) * U + 30;
+      if (top && !inTown && (v - lo) / span > 0.55) peaks.push([v, px, py]);
+    }
+    peaks.sort((a, b) => b[0] - a[0]);
+    const mg = el("g", { filter: "url(#dry)", "aria-hidden": "true" }, svg);
+    for (const [v, px, py] of peaks.slice(0, 8)) {
+      const s = 26 + 46 * (v - lo) / span;
+      for (const [ox, k] of [[-s * 0.55, 0.65], [s * 0.5, 0.75], [0, 1]]) {
+        const w = s * k, x0 = px + ox, base = py + s * 0.35;
+        el("path", {
+          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${base - w * 0.95} ` +
+             `Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base} Z`,
+          fill: "url(#peak)",
+        }, mg);
+      }
+    }
+  }
+
+  function smoothPath(pts) {
+    // Catmull-Rom → 三次貝茲，讓河道是一筆而不是一格一格
+    if (pts.length < 2) return "";
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += ` C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0]} ${p2[1]}`;
+    }
+    return d;
+  }
+
+  function river(m) {
+    const line = m.river.line.map(([x, y]) => [cx(x), cy(y)]);
+    // 每 3 格取一點再畫平滑曲線，去掉格子的鋸齒
+    const pts = line.filter((_, i) => i % 3 === 0 || i === line.length - 1);
+    const acc = m.river.acc, top = Math.max(...acc);
+    const g = el("g", { "aria-hidden": "true", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" }, svg);
+    el("path", { d: smoothPath(pts), stroke: "#6d8790", "stroke-opacity": 0.22, "stroke-width": 30, filter: "url(#bleed)" }, g);
+    // 水量大的地方粗：分段畫
+    const step = 6;
+    for (let i = 0; i < pts.length - 1; i += step) {
+      const seg = pts.slice(i, i + step + 1);
+      const k = Math.min(acc.length - 1, i * 3);
+      const w = 4 + 12 * Math.sqrt(acc[k] / top);
+      el("path", { d: smoothPath(seg), stroke: "#4c636b", "stroke-opacity": 0.55, "stroke-width": w.toFixed(1), filter: "url(#brush)" }, g);
+    }
+  }
+  const cy = cx;
+
+  function wallSides(b) {
+    // 坊牆四面，坊門的地方留缺口
+    const [x, y, w, h] = b.rect;
+    const L = x * U, T = y * U, R = (x + w) * U, B = (y + h) * U, gap = 12;
+    const sides = { N: [], S: [], W: [], E: [] };
+    for (const [gx, gy] of b.gates) {
+      if (gy < y) sides.N.push(cx(gx));
+      else if (gy >= y + h) sides.S.push(cx(gx));
+      else if (gx < x) sides.W.push(cy(gy));
+      else sides.E.push(cy(gy));
+    }
+    const segs = [];
+    const run = (a0, a1, gaps, mk) => {
+      let s = a0;
+      for (const c of gaps.sort((p, q) => p - q)) { if (c - gap > s) segs.push(mk(s, c - gap)); s = c + gap; }
+      if (a1 > s) segs.push(mk(s, a1));
+    };
+    run(L, R, sides.N, (a, c) => [a, T, c, T]);
+    run(L, R, sides.S, (a, c) => [a, B, c, B]);
+    run(T, B, sides.W, (a, c) => [L, a, L, c]);
+    run(T, B, sides.E, (a, c) => [R, a, R, c]);
+    return segs;
+  }
+
+  function town(m) {
+    const t = m.town;
+    // 街：坊與坊之間的空隙；大街粗一點
+    const sg = el("g", { "stroke-linecap": "round", filter: "url(#brush)" }, svg);
+    for (const s of m.streets) {
+      el("line", { x1: cx(s.a[0]), y1: cy(s.a[1]), x2: cx(s.b[0]), y2: cy(s.b[1]), stroke: "#3b342a",
+                   "stroke-opacity": s.main ? 0.42 : 0.2, "stroke-width": s.main ? 4 : 1.6 }, sg);
+    }
+    // 坊
+    const bg = el("g", {}, svg);
+    for (const b of m.blocks) {
+      const [x, y, w, h] = b.rect;
+      if (b.kind === "water") {
+        const wv = el("g", { stroke: "#4c636b", "stroke-opacity": 0.35, fill: "none", "stroke-width": 1.2 }, bg);
+        for (let k = 0; k < 3; k++) {
+          const yy = (y + 1.5 + k * 1.5) * U, xx = (x + 1 + (k % 2)) * U;
+          el("path", { d: `M${xx} ${yy} q6 -4 12 0 t12 0 t12 0`, filter: "url(#brush)" }, wv);
+        }
+        continue;
+      }
+      if (b.kind === "open") {
+        const og = el("g", { fill: "#3f5a3a", "fill-opacity": 0.28 }, bg);
+        for (let k = 0; k < 7; k++) {
+          const px = (x + 0.8 + ((k * 37) % 9) * 0.5) * U, py = (y + 0.8 + ((k * 53) % 9) * 0.5) * U;
+          el("ellipse", { cx: px, cy: py, rx: 3.2, ry: 1.4, transform: `rotate(${-30 + k * 9} ${px} ${py})` }, og);
+        }
+        continue;
+      }
+      const market = b.kind === "market";
+      el("rect", { x: x * U, y: y * U, width: w * U, height: h * U, fill: market ? "#b0623c" : "#fbf7ee",
+                   "fill-opacity": market ? 0.13 : 0.5 }, bg);
+      const wg = el("g", { stroke: market ? "#7a3322" : "#2a241d", "stroke-opacity": market ? 0.75 : 0.62,
+                           "stroke-width": 1.7, "stroke-linecap": "round", filter: "url(#brush)" }, bg);
+      for (const [x1, y1, x2, y2] of wallSides(b)) el("line", { x1, y1, x2, y2 }, wg);
+      if (market) {
+        el("text", { x: (x + w / 2) * U, y: (y + h / 2) * U + 11, "text-anchor": "middle", class: "big-char",
+                     "font-size": 32, fill: "#7a3322", "fill-opacity": 0.22 }, bg).textContent = "市";
+      }
+      if (b.name) {
+        const tx = el("text", { x: x * U + 5, y: y * U + 14, "font-size": 10.5, fill: "#5d544a", "fill-opacity": 0.8 }, bg);
+        tx.textContent = b.name;
+      }
+    }
+    // 城牆，城門留缺口
+    const L = t.x * U, T = t.y * U, R = (t.x + t.w + 1) * U, B = (t.y + t.h + 1) * U;
+    const gaps = { N: [], S: [], W: [], E: [] };
+    for (const g of m.gates) gaps[g.side].push(g.side === "N" || g.side === "S" ? cx(g.xy[0]) : cy(g.xy[1]));
+    const wg = el("g", { stroke: "#2a241d", "stroke-opacity": 0.8, "stroke-width": 3.2, "stroke-linecap": "round", filter: "url(#brush)" }, svg);
+    const run = (a0, a1, list, mk) => {
+      let s = a0;
+      for (const c of list.sort((p, q) => p - q)) { if (c - 14 > s) el("line", mk(s, c - 14), wg); s = c + 14; }
+      if (a1 > s) el("line", mk(s, a1), wg);
+    };
+    run(L, R, gaps.N, (a, c) => ({ x1: a, y1: T, x2: c, y2: T }));
+    run(L, R, gaps.S, (a, c) => ({ x1: a, y1: B, x2: c, y2: B }));
+    run(T, B, gaps.W, (a, c) => ({ x1: L, y1: a, x2: L, y2: c }));
+    run(T, B, gaps.E, (a, c) => ({ x1: R, y1: a, x2: R, y2: c }));
+    // 橋
+    const brg = el("g", { stroke: "#2a241d", "stroke-opacity": 0.8, "stroke-width": 2, fill: "none", "stroke-linecap": "round" }, svg);
+    for (const [x, y] of m.bridges) {
+      const st = m.streets.find((s) => s.bridge && (s.a[0] === s.b[0] ? s.a[0] === x : s.a[1] === y));
+      const vertical = st ? st.a[0] === st.b[0] : false;
+      const X = cx(x), Y = cy(y);
+      if (vertical) {
+        el("path", { d: `M${X - 5} ${Y - 9} q-4 9 0 18 M${X + 5} ${Y - 9} q4 9 0 18` }, brg);
+      } else {
+        el("path", { d: `M${X - 9} ${Y - 5} q9 -4 18 0 M${X - 9} ${Y + 5} q9 4 18 0` }, brg);
+      }
+    }
+  }
+
+  const GATE_CHAR = { road: "門", mountain: "山", other: "門", water: "水" };
+  const GATE_WORD = { road: "官道", mountain: "上山", other: "", water: "水門" };
+
+  function labels(m) {
+    const boxes = [];
+    const fits = (b) => !boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    const lg = el("g", { class: "labels" }, svg);
+    for (const b of m.blocks) {
+      if (b.name && (b.kind === "ward" || b.kind === "market")) boxes.push({ x: b.rect[0] * U + 4, y: b.rect[1] * U + 3, w: b.name.length * 11, h: 13 });
+    }
+    for (const id of Object.keys(m.places)) {
+      const p = m.places[id];
+      boxes.push({ x: cx(p.xy[0]) - 4, y: cy(p.xy[1]) - 4, w: 8, h: 8 });
+    }
+    // 大街名
+    for (const s of m.mains) {
+      const horiz = s.a[1] === s.b[1];
+      const X = horiz ? cx(s.a[0]) + (s.b[0] - s.a[0]) * U * 0.08 : cx(s.a[0]) + 7;
+      const Y = horiz ? cy(s.a[1]) - 7 : cy(s.a[1]) + (s.b[1] - s.a[1]) * U * 0.62;
+      const tx = el("text", { x: X, y: Y, "font-size": s.long ? 15 : 13, "font-weight": 700, "letter-spacing": 3,
+                              fill: "#2a241d", "fill-opacity": 0.78, class: "halo",
+                              "writing-mode": horiz ? "horizontal-tb" : "vertical-rl" }, lg);
+      tx.textContent = s.name;
+      boxes.push(horiz ? { x: X, y: Y - 15, w: s.name.length * 18, h: 18 } : { x: X - 9, y: Y, w: 18, h: s.name.length * 18 });
+    }
+    // 城門：印章
+    for (const g of m.gates) {
+      const X = cx(g.xy[0]), Y = cy(g.xy[1]);
+      const sg = el("g", { transform: `translate(${X} ${Y})` }, lg);
+      el("rect", { x: -9, y: -9, width: 18, height: 18, rx: 2.5, fill: "#a33a2a", "fill-opacity": g.to === "water" ? 0.7 : 0.9 }, sg);
+      el("text", { x: 0, y: 5, "text-anchor": "middle", "font-size": 13, fill: "#fbf3e6", "font-weight": 700 }, sg).textContent = GATE_CHAR[g.to];
+      const word = GATE_WORD[g.to];
+      if (word) {
+        const dx = g.side === "W" ? -14 : 14, anchor = g.side === "W" ? "end" : "start";
+        const dy = g.side === "N" ? -6 : (g.side === "S" ? 16 : 5);
+        el("text", { x: dx, y: dy, "text-anchor": anchor, "font-size": 11, fill: "#a33a2a", class: "halo" }, sg).textContent = word;
+      }
+      boxes.push({ x: X - 10, y: Y - 10, w: 20, h: 20 });
+    }
+    // 地點：小朱點＋招牌名；名字擺不下就換個方向
+    const ids = Object.keys(m.places).sort();
+    for (const id of ids) {
+      const p = m.places[id];
+      if (id === "gate" || id === "market" || p.street) continue;  // 鎮口就是城門、市集就是市、長街就是那條街
+      const X = cx(p.xy[0]), Y = cy(p.xy[1]);
+      const g = el("g", { class: "place" }, lg);
+      el("title", {}, g).textContent = p.name;
+      el("circle", { cx: X, cy: Y, r: 3.4, fill: "#a33a2a", "fill-opacity": 0.85 }, g);
+      const w = p.name.length * 12.5 + 4, h = 15;
+      const tries = [[7, 4, "start"], [-7, 4, "end"], [0, -8, "middle"], [0, 17, "middle"],
+                     [7, -9, "start"], [7, 17, "start"], [-7, -9, "end"], [-7, 17, "end"]];
+      let pick = null;
+      for (const tr of tries) {
+        const bx = tr[2] === "start" ? X + tr[0] : tr[2] === "end" ? X + tr[0] - w : X - w / 2;
+        const box = { x: bx, y: Y + tr[1] - 12, w, h };
+        if (fits(box)) { pick = tr; boxes.push(box); break; }
+      }
+      const small = !pick;
+      pick = pick || [0, 15, "middle"];        // 真的擺不下：縮小字放在點的正下方
+      el("text", { x: X + pick[0], y: Y + pick[1], "text-anchor": pick[2], "font-size": small ? 10 : 12, fill: "#2a241d", class: "halo" }, g).textContent = p.name;
+    }
+  }
+
+  function draw(m) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    world = { w: m.size * U, h: m.size * U };
+    el("style", {}, svg).textContent =
+      ".halo{paint-order:stroke;stroke:#f3ecdc;stroke-width:3.2px;stroke-linejoin:round}" +
+      "text{font-family:'Noto Serif TC','Songti TC','PMingLiU',serif}";
+    defs();
+    el("rect", { x: -400, y: -400, width: world.w + 800, height: world.h + 800, fill: "#f3ecdc" }, svg);
+    terrain(m);
+    river(m);
+    town(m);
+    labels(m);
+    el("rect", { x: -400, y: -400, width: world.w + 800, height: world.h + 800, filter: "url(#paper)",
+                 opacity: 0.28, "pointer-events": "none", style: "mix-blend-mode:multiply" }, svg);
+    const t = m.town, pad = 9;
+    home = { x: (t.x - pad) * U, y: (t.y - pad) * U, w: (t.w + 2 * pad) * U, h: (t.h + 2 * pad) * U };
+    vb = { ...home };
+    apply();
+  }
+
+  // ---------------------------------------------------------------- 拖、縮放
+
+  const MIN_W = 90, MAX_W = 1100;
+
+  function apply() {
+    vb.w = Math.min(MAX_W, Math.max(MIN_W, vb.w));
+    vb.h = vb.w * (home ? home.h / home.w : 1);
+    const cxm = vb.x + vb.w / 2, cym = vb.y + vb.h / 2;
+    const clampX = Math.min(world.w + 120, Math.max(-120, cxm)), clampY = Math.min(world.h + 120, Math.max(-120, cym));
+    vb.x += clampX - cxm;
+    vb.y += clampY - cym;
+    svg.setAttribute("viewBox", `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
+  }
+
+  function toMap(clientX, clientY) {
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const ctm = svg.getScreenCTM();
+    return ctm ? pt.matrixTransform(ctm.inverse()) : { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 };
+  }
+
+  function zoomAt(factor, clientX, clientY) {
+    const p = clientX === undefined ? { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 } : toMap(clientX, clientY);
+    const nw = Math.min(MAX_W, Math.max(MIN_W, vb.w / factor));
+    const f = vb.w / nw;
+    vb.x = p.x - (p.x - vb.x) / f;
+    vb.y = p.y - (p.y - vb.y) / f;
+    vb.w = nw;
+    apply();
+  }
+
+  const pointers = new Map();
+  let pinch = null;
+  svg.addEventListener("pointerdown", (e) => {
+    svg.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    svg.classList.add("dragging");
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+  });
+  svg.addEventListener("pointermove", (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const ctm = svg.getScreenCTM();
+    const k = ctm ? 1 / ctm.a : 1;
+    if (pointers.size === 1) {
+      vb.x -= (e.clientX - prev.x) * k;
+      vb.y -= (e.clientY - prev.y) * k;
+      apply();
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0 && pinch.d > 0) zoomAt(d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch.d = d;
+    }
+  });
+  const up = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (!pointers.size) svg.classList.remove("dragging");
+  };
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+  }, { passive: false });
+  document.getElementById("zoom-in").onclick = () => zoomAt(1.4);
+  document.getElementById("zoom-out").onclick = () => zoomAt(1 / 1.4);
+  document.getElementById("zoom-fit").onclick = () => { if (home) { vb = { ...home }; apply(); } };
+
+  // ---------------------------------------------------------------- 載入
+
+  const MTN = { N: "北", S: "南", W: "西", E: "東" };
+
+  async function load(seed) {
+    err.hidden = true;
+    info.textContent = "畫圖中……";
+    try {
+      const r = await fetch(`/api/map/preview?seed=${encodeURIComponent(seed)}`);
+      const m = await r.json();
+      if (!r.ok) throw new Error(m.error || "讀不到地圖");
+      draw(m);
+      const wards = m.blocks.filter((b) => b.kind === "ward").length;
+      info.textContent = `種子 ${seed}　山在${MTN[m.mountain]}　坊 ${wards}　市 ${m.blocks.filter((b) => b.kind === "market").length} 格　橋 ${m.bridges.length} 座`;
+      svg.dataset.seed = String(seed);
+      history.replaceState(null, "", `?seed=${seed}`);
+    } catch (e) {
+      info.textContent = "";
+      err.textContent = String(e.message || e);
+      err.hidden = false;
+    }
+  }
+
+  document.getElementById("seed-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = parseInt(seedInput.value, 10);
+    if (v > 0) load(v);
+  });
+  document.getElementById("seed-random").onclick = () => {
+    const v = 1 + Math.floor(Math.random() * 899999);    // 不抽保留給人工試玩的那一段
+    seedInput.value = v;
+    load(v);
+  };
+  const q = new URLSearchParams(location.search).get("seed");
+  const first = q && /^\d+$/.test(q) ? parseInt(q, 10) : 1 + Math.floor(Math.random() * 899999);
+  seedInput.value = first;
+  load(first);
+})();
