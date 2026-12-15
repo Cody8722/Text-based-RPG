@@ -37,9 +37,20 @@ const { chromium } = require("playwright");
     await page.click("#seed-form button[type=submit]");
     await page.waitForFunction(() => document.getElementById("map").dataset.seed === "8", null, { timeout: 15000 });
     out.reseeded = true;
+    // 標籤不疊：字框兩兩不相交（容許 2 像素），也沒有擠不下被硬塞的
+    out.overlaps = await page.evaluate(() => {
+      const rs = [...document.querySelectorAll("#map .labels text")].map((t) => t.getBoundingClientRect());
+      let n = 0;
+      for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+        const a = rs[i], b = rs[j];
+        if (a.left < b.right - 2 && a.right > b.left + 2 && a.top < b.bottom - 2 && a.bottom > b.top + 2) n++;
+      }
+      return n;
+    });
+    out.forced = await page.locator("#map [data-forced]").count();
     out.posts = posts.length;
     out.errors = errors;
-    out.ok = errors.length === 0 && out.texts > 10 && out.dragged && out.zoomedIn && out.fitBack && posts.length === 0;
+    out.ok = errors.length === 0 && out.texts > 10 && out.dragged && out.zoomedIn && out.fitBack && posts.length === 0 && out.overlaps === 0 && out.forced === 0;
   } catch (e) {
     out.msg = String(e);
     out.errors = errors;

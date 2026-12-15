@@ -38,6 +38,7 @@ class Projection(unittest.TestCase):
         self.assertEqual(p["bridges"], [b["xy"] for b in m["bridges"]])
         self.assertEqual(sum(1 for s in p["streets"] if s["main"]) > 0, True)
         self.assertEqual(p["places"]["inn"]["name"], "孫記客棧")
+        self.assertEqual(p["town"]["wall"], m["town"]["wall"])         # 城牆照產生器的外形
         self.assertEqual(sorted(p["places"]), sorted(m["places"]))
         self.assertTrue(p["places"]["street"]["street"])
         # 河道是十分之一格的曲線＋每點河寬；被河削角的坊給形狀

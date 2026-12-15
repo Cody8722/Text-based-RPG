@@ -63,7 +63,8 @@ def project(m: dict) -> dict:
         "mountain": m["mountain"],
         "coarse": {"n": m["coarse"]["n"], "h": list(m["coarse"]["h"])},
         "river": {"line": [list(p) for p in m["river"]["line"]], "w": list(m["river"]["w"])},   # 十分之一格
-        "town": {"x": t["x"], "y": t["y"], "w": t["w"], "h": t["h"]},
+        "town": {"x": t["x"], "y": t["y"], "w": t["w"], "h": t["h"],
+                 "wall": [list(p) for p in t["wall"]]},   # 城牆外形，十分之一格
         "blocks": blocks,
         "streets": streets,
         "mains": mains,

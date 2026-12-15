@@ -73,44 +73,23 @@
                   preserveAspectRatio: "none", style: "image-rendering:auto" }, g);
   }
 
-  function mountainPath(gm) {
-    // 跟上帝視角同一套形狀：山坡是弧線，峰頭往坡緩的那邊偏，副峰比主峰矮
-    const { x, y, w, h, skew, tips } = gm;
-    const L = x - w / 2, R = x + w / 2;
-    const peaks = [[x + skew * w, y - h]];
-    if (tips >= 2) peaks.push([x + skew * w - w * 0.24, y - h * 0.68]);
-    if (tips >= 3) peaks.push([x + skew * w + w * 0.22, y - h * 0.74]);
-    peaks.sort((a, b) => a[0] - b[0]);
-    let d = `M${L} ${y}`, prev = [L, y];
-    peaks.forEach(([px, py], k) => {
-      if (k) {
-        const mx = (prev[0] + px) / 2, my = Math.max(prev[1], py) + h * 0.14;
-        d += ` Q${(prev[0] + mx) / 2} ${my - h * 0.02} ${mx} ${my}`;
-        prev = [mx, my];
-      }
-      d += ` Q${(prev[0] + px) / 2 - w * 0.04} ${(prev[1] + py) / 2 - h * 0.12} ${px} ${py}`;
-      prev = [px, py];
-    });
-    d += ` Q${(prev[0] + R) / 2 + w * 0.04} ${(prev[1] + y) / 2 - h * 0.12} ${R} ${y}`;
-    const top = peaks.reduce((a, b) => (b[1] < a[1] ? b : a));
-    const dark = `M${top[0]} ${top[1]} Q${(top[0] + R) / 2 + w * 0.04} ${(top[1] + y) / 2 - h * 0.12} ${R} ${y} ` +
-                 `L${top[0] + w * 0.08} ${y} Q${top[0] + w * 0.02} ${y - h * 0.5} ${top[0]} ${top[1]} Z`;
-    return { outline: d, dark, top };
-  }
-
   function mountains(m) {
-    // 山：位置、大小都照高度（伺服器的 decor 算好），遠的先畫、近的蓋上去；暗面濃墨，再加兩三筆皴
+    // 山：伺服器的 decor 照高度與稜線擺好、畫好外框與背光面（上帝視角同一份），遠的先畫、近的蓋上去；
+    // 這裡只上墨：外框淡底、背光面濃墨、輪廓乾筆，再沿主峰往下加兩筆皴
     const mg = el("g", { filter: "url(#dry)", "aria-hidden": "true" }, svg);
+    const pts = (list) => list.map((p) => p.join(",")).join(" ");
     for (const gm of m.decor.mountains) {
-      const p = mountainPath(gm);
-      el("path", { d: p.outline + " Z", fill: "#efe7d6", "fill-opacity": 0.9 }, mg);
-      el("path", { d: p.dark, fill: "#2a241d", "fill-opacity": (0.22 + gm.v * 0.4).toFixed(2) }, mg);
-      el("path", { d: p.outline, fill: "none", stroke: "#2a241d", "stroke-opacity": (0.45 + gm.v * 0.4).toFixed(2), "stroke-width": 1.4 }, mg);
-      const [tx, ty] = p.top;
+      el("polygon", { points: pts(gm.pts), fill: "#efe7d6", "fill-opacity": 0.9 }, mg);
+      for (const sh of gm.shades) {
+        el("polygon", { points: pts(sh), fill: "#2a241d", "fill-opacity": (0.18 + gm.v * 0.35).toFixed(2) }, mg);
+      }
+      el("polyline", { points: pts(gm.pts), fill: "none", stroke: "#2a241d", "stroke-opacity": (0.45 + gm.v * 0.4).toFixed(2),
+                       "stroke-width": 1.3, "stroke-linejoin": "round" }, mg);
+      const top = gm.pts.reduce((a, b) => (b[1] < a[1] ? b : a));
       for (let k = 1; k <= 2; k++) {
-        const yy = ty + gm.h * (0.3 + k * 0.2), xx = tx + gm.w * 0.06 * k;
-        el("path", { d: `M${xx} ${yy} q${gm.w * 0.08} ${gm.h * 0.08} ${gm.w * 0.14} ${gm.h * 0.22}`, fill: "none",
-                     stroke: "#2a241d", "stroke-opacity": 0.35, "stroke-width": 1 }, mg);
+        const yy = top[1] + gm.h * (0.3 + k * 0.2), xx = top[0] + gm.w * 0.05 * k;
+        el("path", { d: `M${xx} ${yy} q${gm.w * 0.06} ${gm.h * 0.08} ${gm.w * 0.1} ${gm.h * 0.2}`, fill: "none",
+                     stroke: "#2a241d", "stroke-opacity": 0.3, "stroke-width": 1 }, mg);
       }
     }
   }
@@ -298,20 +277,24 @@
       }
       if (b.name) wardNames.push(b);
     }
-    // 城牆，城門留缺口
-    const L = t.x * U, T = t.y * U, R = (t.x + t.w + 1) * U, B = (t.y + t.h + 1) * U;
-    const gaps = { N: [], S: [], W: [], E: [] };
-    for (const g of m.gates) gaps[g.side].push(g.side === "N" || g.side === "S" ? cx(g.xy[0]) : cy(g.xy[1]));
-    const wg = el("g", { stroke: "#2a241d", "stroke-opacity": 0.8, "stroke-width": 3.2, "stroke-linecap": "round", filter: "url(#brush)" }, svg);
-    const run = (a0, a1, list, mk) => {
-      let s = a0;
-      for (const c of list.sort((p, q) => p - q)) { if (c - 14 > s) el("line", mk(s, c - 14), wg); s = c + 14; }
-      if (a1 > s) el("line", mk(s, a1), wg);
-    };
-    run(L, R, gaps.N, (a, c) => ({ x1: a, y1: T, x2: c, y2: T }));
-    run(L, R, gaps.S, (a, c) => ({ x1: a, y1: B, x2: c, y2: B }));
-    run(T, B, gaps.W, (a, c) => ({ x1: L, y1: a, x2: L, y2: c }));
-    run(T, B, gaps.E, (a, c) => ({ x1: R, y1: a, x2: R, y2: c }));
+    // 城牆：照伺服器給的外形（依地勢外凸、切角），城門、水門留缺口
+    const holes = m.gates.map((g) => [cx(g.xy[0]), cy(g.xy[1])]);
+    const wg = el("g", { stroke: "#2a241d", "stroke-opacity": 0.8, "stroke-width": 3.2, "stroke-linecap": "round",
+                         "stroke-linejoin": "round", fill: "none", filter: "url(#brush)" }, svg);
+    let run = [];
+    const flush = () => { if (run.length > 1) el("polyline", { points: run.map((p) => p.join(",")).join(" ") }, wg); run = []; };
+    const W = t.wall.concat([t.wall[0]]);
+    for (let i = 0; i + 1 < W.length; i++) {
+      const [x1, y1] = W[i], [x2, y2] = W[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+      for (let k = 0; k <= n; k++) {
+        if (k === 0 && i > 0) continue;
+        const p = [x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n];
+        if (holes.some(([hx, hy]) => Math.hypot(p[0] - hx, p[1] - hy) < 13)) flush();
+        else run.push(p);
+      }
+    }
+    flush();
     // 橋
     const brg = el("g", { stroke: "#2a241d", "stroke-opacity": 0.8, "stroke-width": 2, fill: "none", "stroke-linecap": "round" }, svg);
     for (const [x, y] of m.bridges) {
@@ -336,17 +319,6 @@
     for (const id of Object.keys(m.places)) {
       const p = m.places[id];
       boxes.push({ x: cx(p.xy[0]) - 4, y: cy(p.xy[1]) - 4, w: 8, h: 8 });
-    }
-    // 大街名
-    for (const s of m.mains) {
-      const horiz = s.a[1] === s.b[1];
-      const X = horiz ? cx(s.a[0]) + (s.b[0] - s.a[0]) * U * 0.08 : cx(s.a[0]) + 7;
-      const Y = horiz ? cy(s.a[1]) - 7 : cy(s.a[1]) + (s.b[1] - s.a[1]) * U * 0.62;
-      const tx = el("text", { x: X, y: Y, "font-size": s.long ? 15 : 13, "font-weight": 700, "letter-spacing": 3,
-                              fill: "#2a241d", "fill-opacity": 0.78, class: "halo",
-                              "writing-mode": horiz ? "horizontal-tb" : "vertical-rl" }, lg);
-      tx.textContent = s.name;
-      boxes.push(horiz ? { x: X, y: Y - 15, w: s.name.length * 18, h: 18 } : { x: X - 9, y: Y, w: 18, h: s.name.length * 18 });
     }
     // 城門：印章
     for (const g of m.gates) {
@@ -385,7 +357,8 @@
       el("circle", { cx: X, cy: Y, r: 3.4, fill: "#a33a2a", "fill-opacity": 0.85 }, g);
       const w = p.name.length * 12.5 + 4, h = 15;
       const tries = [[7, 4, "start"], [-7, 4, "end"], [0, -8, "middle"], [0, 17, "middle"],
-                     [7, -9, "start"], [7, 17, "start"], [-7, -9, "end"], [-7, 17, "end"], [0, -20, "middle"], [0, 29, "middle"]];
+                     [7, -9, "start"], [7, 17, "start"], [-7, -9, "end"], [-7, 17, "end"], [0, -20, "middle"], [0, 29, "middle"],
+                     [16, 4, "start"], [-16, 4, "end"], [14, -16, "start"], [-14, -16, "end"], [14, 24, "start"], [-14, 24, "end"]];
       let pick = null;
       for (const tr of tries) {
         const bx = tr[2] === "start" ? X + tr[0] : tr[2] === "end" ? X + tr[0] - w : X - w / 2;
@@ -394,7 +367,37 @@
       }
       const small = !pick;
       pick = pick || [0, 15, "middle"];        // 真的擺不下：縮小字放在點的正下方
-      el("text", { x: X + pick[0], y: Y + pick[1], "text-anchor": pick[2], "font-size": small ? 10 : 12, fill: "#2a241d", class: "halo" }, g).textContent = p.name;
+      const attrs = { x: X + pick[0], y: Y + pick[1], "text-anchor": pick[2], "font-size": small ? 10 : 12, fill: "#2a241d", class: "halo" };
+      if (small) attrs["data-forced"] = "1";
+      el("text", attrs, g).textContent = p.name;
+    }
+    // 大街名：沿街找一段沒被城門、地點佔掉的地方
+    for (const s of m.mains) {
+      const horiz = s.a[1] === s.b[1];
+      const size = s.long ? 15 : 13, len = s.name.length * (size + 4);
+      const fracs = [0.3, 0.62, 0.15, 0.45, 0.78, 0.08, 0.55, 0.88, 0.22, 0.7, 0.38];
+      let pick = null;
+      for (const f of fracs) {
+        for (const side of [1, -1]) {
+          const X = horiz ? cx(s.a[0]) + (s.b[0] - s.a[0]) * U * f : cx(s.a[0]) + (side > 0 ? 7 : -7);
+          const Y = horiz ? cy(s.a[1]) + (side > 0 ? -7 : 19) : cy(s.a[1]) + (s.b[1] - s.a[1]) * U * f;
+          const box = horiz ? { x: X, y: Y - 15, w: len, h: 18 }
+                            : { x: side > 0 ? X - 9 : X - 9, y: Y, w: 18, h: len };
+          if (fits(box)) { pick = { X, Y, box }; break; }
+        }
+        if (pick) break;
+      }
+      const forced = !pick;
+      if (forced) {
+        const X = horiz ? cx(s.a[0]) + (s.b[0] - s.a[0]) * U * 0.3 : cx(s.a[0]) + 7;
+        const Y = horiz ? cy(s.a[1]) - 7 : cy(s.a[1]) + (s.b[1] - s.a[1]) * U * 0.3;
+        pick = { X, Y, box: horiz ? { x: X, y: Y - 15, w: len, h: 18 } : { x: X - 9, y: Y, w: 18, h: len } };
+      }
+      const attrs = { x: pick.X, y: pick.Y, "font-size": size, "font-weight": 700, "letter-spacing": 3,
+                      fill: "#2a241d", "fill-opacity": 0.78, class: "halo", "writing-mode": horiz ? "horizontal-tb" : "vertical-rl" };
+      if (forced) attrs["data-forced"] = "1";
+      el("text", attrs, lg).textContent = s.name;
+      boxes.push(pick.box);
     }
     // 坊名最後擺：四個角找一個在坊裡、又沒被地點名字佔掉的
     for (const b of wardNames) {
