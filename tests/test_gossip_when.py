@@ -58,6 +58,21 @@ class WhenWordTests(unittest.TestCase):
             self.assertTrue(any(x in line for x in speech.RECALL_TODAY))
 
 
+class NoDayNumberTests(unittest.TestCase):
+    """說出口的話、「告訴」的選項不報「第幾日」。"""
+
+    def test_untimed_since_uses_relative_word(self):
+        w = new_world(11)
+        w.player["met"] = list(w.npcs)
+        fid = w.add_fact("ill", {"who": "aniu"}, place="dock", log=False)
+        w.clock += 3 * TICKS_PER_DAY
+        for _ in range(8):      # 「……起就躺在床上」那一型也在裡面
+            text = speech.spoken(w, w.facts[fid], timed=False, owner="_label")
+            self.assertIsNone(PC.DAY_NUMBER.search(text), text)
+            if "起" in text:
+                self.assertIn(speech.when(w, w.facts[fid]["day"]), text)
+
+
 class PlaycheckR5Tests(unittest.TestCase):
     """R5 抓得到：話裡的時間詞跟事情發生的日子對不上；同一天才講過卻說「上回」。"""
 
@@ -85,6 +100,13 @@ class PlaycheckR5Tests(unittest.TestCase):
         self.assertFalse(self.speak(f"{who}{right}出了事", knew, {}))
         self.assertFalse(self.speak(f"{wrong}天氣好。{who}{right}出了事", knew, {}))     # 沒講到事情裡的人的句子不算
         self.assertTrue(self.speak(f"{who}{wrong}出了事", knew, {}))
+
+    def test_flags_day_number(self):
+        run = self.run
+        PC._check_when(run, self.w, [{"kind": "action", "text": "你跟某人說：「某某第3日起就病了。」"}], "tell", set(), {},
+                       [{"id": "tell:f1", "label": "某某第3日起就病了。"}])
+        self.assertEqual(run.viol["R5"]["說出口的話裡有「第幾日」"], 1)
+        self.assertEqual(run.viol["R5"]["「告訴」的選項裡有「第幾日」"], 1)
 
     def test_flags_recall_same_day(self):
         w = self.w
