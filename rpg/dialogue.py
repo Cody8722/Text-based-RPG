@@ -523,6 +523,19 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+def note_told(w, nid, skey) -> tuple[bool, bool]:
+    """記下 nid 把這個故事講給玩家聽了（任何講法都要記：問消息、一口飯換一句話……）。
+    回傳（之前講過、今天才講過）。哪天講的是措辭的記性，放 World.text：同一天才講過，就不說「上回跟你提的」。"""
+    told = w.player.setdefault("told_by", {}).setdefault(nid, [])
+    told_before = skey in told
+    if not told_before:
+        told.append(skey)
+    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
+    told_today = told_day.get(skey) == w.day
+    told_day[skey] = w.day
+    return told_before, told_today
+
+
 def worth_telling(w, nid, opts: list) -> list:
     """同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
     不然會把同一筆失竊先說成甲拿的、再說成乙拿的（走樣版本的故事鍵各自不同）。"""
@@ -557,13 +570,7 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     if skey != key:
         before = len([f for f in speech.story_facts(w, "player", skey) if f["id"] != shared])
     facts = [f for f in speech.story_facts(w, "player", skey) if f["id"] in w.npcs[nid]["knows"] or f["id"] == shared]
-    told_before = skey in told   # 這個人自己之前跟玩家講過這件事
-    if not told_before:
-        told.append(skey)
-    # 上一回講這件事是哪天（措辭的記性，放 World.text）：同一天才講過，就不說「上回跟你提的」
-    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
-    told_today = told_day.get(skey) == w.day
-    told_day[skey] = w.day
+    told_before, told_today = note_told(w, nid, skey)
     say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
                               told_today=told_today))
     if shaky:
@@ -1239,6 +1246,7 @@ def h_alms(w, nid, _):
     if fid:
         shared = behaviors.tell(w, nid, "player", fid)
         f = w.facts[shared]
+        note_told(w, nid, speech.story_key(f))     # 之後再講到這件事，知道是今天才講過
         how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
         say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
     else:
