@@ -6,6 +6,7 @@
 
 import heapq
 import json
+import math
 import os
 import random
 import subprocess
@@ -103,8 +104,43 @@ class HardConditions(unittest.TestCase):
             g = next(g for g in m["gates"] if g["to"] == "mountain")
             self.assertEqual(g["side"], m["mountain"], s)
             x, y = m["places"]["dock"]["xy"]
-            near = min(abs(x - rx) + abs(y - ry) for rx, ry in m["river"]["line"])
-            self.assertLessEqual(near, 6, s)
+            # 河道座標是十分之一格；碼頭那格離河岸（中心線減半個河寬）不超過三格
+            near = min(math.isqrt((10 * x + 5 - rx) ** 2 + (10 * y + 5 - ry) ** 2) - w // 2
+                       for (rx, ry), w in zip(m["river"]["line"], m["river"]["w"]))
+            self.assertLessEqual(near, 30, s)
+
+    def test_river_bends_and_crosses_the_town(self):
+        """河道是平滑會彎的曲線、粗細有變化；從鎮的一邊進、另一邊出，靠近鎮中心。"""
+        for s in range(1, 31):
+            m = gen(s)
+            pts, ws = m["river"]["line"], m["river"]["w"]
+            self.assertEqual(len(pts), len(ws), s)
+            self.assertGreater(max(ws) - min(ws), 4, s)
+            sharp = 0
+            for (x1, y1), (x2, y2), (x3, y3) in zip(pts, pts[1:], pts[2:]):
+                ax, ay, bx, by = x2 - x1, y2 - y1, x3 - x2, y3 - y2
+                if ax * bx + ay * by < 0:          # 轉超過 90 度
+                    sharp += 1
+            self.assertEqual(sharp, 0, s)
+            t = m["town"]
+            L, R, T, B = 10 * t["x"], 10 * (t["x"] + t["w"]), 10 * t["y"], 10 * (t["y"] + t["h"])
+            inside = [k for k, (x, y) in enumerate(pts) if L <= x < R and T <= y < B]
+            self.assertEqual(inside[-1] - inside[0] + 1, len(inside), s)      # 只進出一次
+            cx, cy = (L + R) // 2, (T + B) // 2
+            self.assertLessEqual(min(abs(pts[k][0] - cx) + abs(pts[k][1] - cy) for k in inside) // 10,
+                                 t["w"] // 4, s)
+
+    def test_places_spread_over_wards(self):
+        """地點分散：坊夠多時，一個坊只放一個地點（市不算）。"""
+        for s in range(1, 41):
+            m = gen(s)
+            cnt = {}
+            for pid, p in m["places"].items():
+                if p["block"] and p["block"] not in m["market"]:
+                    cnt[p["block"]] = cnt.get(p["block"], 0) + 1
+            wards = sum(b["kind"] == "ward" for b in m["blocks"])
+            if wards >= len(cnt) + sum(v - 1 for v in cnt.values()):
+                self.assertLessEqual(max(cnt.values()), 1, s)
 
     def test_crossing_town_takes_over_an_hour(self):
         """第 2 題：橫穿整個鎮一個多時辰（一個時辰 6 格）。"""

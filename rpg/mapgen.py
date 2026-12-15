@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import heapq
+import math
 import random
 
 MAP_VERSION = 1
@@ -35,13 +36,14 @@ MAX_ATTEMPTS = 24     # 重抽上限
 RIVER_MIN_ACC = 40    # 上游匯進多少格才算河
 RIVER_MIN_LEN = 40    # 主河至少多長（格）
 STEEP = 150           # 一個坊裡高低差超過這個就太陡、整格變空地
-WATER_FRAC = 34       # 一個坊有多少 % 的格子在河道（含兩岸一格）就整格變水面
+WATER_KEEP = 45       # 一個坊被河削掉後剩不到這麼多 %，整格變水面
 MIN_WARDS = 9         # 能住人的坊至少幾格
 BRIDGE_PCT = 55       # 每個跨河的候選橋位擲一次
 GATE_SIDE_PCT = 50    # 坊的每一面擲一次要不要開坊門（至少一個）
 EXTRA_GATE_PCT = 40   # 大街另外兩端要不要也開城門
 WATER_GATE_PCT = 50   # 河碰到鎮邊的地方要不要有水門
 MARKET_TWO_PCT = 50   # 市佔兩個坊格的機率
+SITE_MARGIN = 5       # 鎮離地圖邊至少幾格（四周看得到地勢）
 PLACE_CAP = 2         # 一個坊最多放幾個地點（市不算）
 CELLS_PER_TICK = 5    # 走幾格街花一格時間（一個時辰 6 格；邊長存的是十分之一格）
 
@@ -122,14 +124,14 @@ def _normalize(h: list) -> list:
     return [(v - lo) * HMAX // span for v in h]
 
 
-def noise_heights(rng: random.Random, n: int, mountain: str) -> list:
+def _fbm(rng: random.Random, n: int, octaves: int, base_period: int) -> list:
     perm = list(range(256))
     rng.shuffle(perm)
     perm2 = perm + perm
     raw = [0] * (n * n)
-    for o in range(OCTAVES):
-        period = max(2, BASE_PERIOD >> o)
-        amp = 1 << (OCTAVES - o)
+    for o in range(octaves):
+        period = max(2, base_period >> o)
+        amp = 1 << (octaves - o)
         ox, oy = rng.randrange(256) * FP, rng.randrange(256) * FP
         # 格子取樣：每一欄、每一列的整數部分、小數部分與 fade 只算一次（結果跟逐點呼叫 _noise 相同）
         xs = [ox + x * FP // period for x in range(n)]
@@ -154,15 +156,28 @@ def noise_heights(rng: random.Random, n: int, mountain: str) -> list:
                 a = n00 + ((n10 - n00) * u >> 12)
                 b = n01 + ((n11 - n01) * u >> 12)
                 raw[row + x] += amp * (a + ((b - a) * v >> 12))
-    base = _normalize(raw)
-    # 整體坡度：山那一側高，給「上山」一個真的方向
+    return raw
+
+
+MOUNTAIN_FROM = 400   # 坡度（0～1024，往山那側越大）超過這裡開始隆起成山
+
+
+def noise_heights(rng: random.Random, n: int, mountain: str) -> list:
+    """低地是緩的 fbm 起伏；往山那一側先是緩坡，過了 MOUNTAIN_FROM 就隆起成有稜線的山。"""
+    base = _normalize(_fbm(rng, n, OCTAVES, BASE_PERIOD))
+    ridge_raw = _normalize(_fbm(rng, n, 3, 16))
     out = []
     for y in range(n):
         for x in range(n):
-            d = {"N": n - 1 - y, "S": y, "W": n - 1 - x, "E": x}[mountain]   # 離山遠近（越大越近山）
-            ramp = d * HMAX // (n - 1)
-            out.append((base[y * n + x] * 50 + ramp * 50) // 100)
-    return out
+            i = y * n + x
+            d = {"N": n - 1 - y, "S": y, "W": n - 1 - x, "E": x}[mountain]   # 越大越靠山
+            r = d * 1024 // (n - 1)
+            m = max(0, r - MOUNTAIN_FROM) * 1024 // (1024 - MOUNTAIN_FROM)
+            m2 = m * m // 1024
+            ridge = 1023 - abs(2 * ridge_raw[i] - 1023)          # 脊線：中間值最高
+            mtn = m2 * (300 + ridge * 7 // 10) // 1024           # 山的高度隨脊線起伏
+            out.append(base[i] * 28 // 100 + r * 22 // 100 + mtn * 110 // 100)
+    return _normalize(out)
 
 
 # ---------------------------------------------------------------- 2 修地形
@@ -272,6 +287,120 @@ def main_river(down: list, acc: list, n: int) -> list:
     return line
 
 
+# ---------------------------------------------------------------- 河道曲線
+# 河的格子路徑（沿最陡的方向走）只決定河「大致往哪流」；真正的河道是一條平滑、會彎、粗細有變化的曲線，
+# 單位是十分之一格（格子 (x, y) 的中心是 (10x+5, 10y+5)）。之後的削角、橋、碼頭都照這條曲線算。
+
+MEANDER = 26          # 河道左右擺動的幅度（十分之一格）
+MEANDER_STEP = 90     # 多長擺一次（十分之一格）
+RIVER_W = (10, 26)    # 河寬（十分之一格）：上游最細、下游最寬
+BANK = 8              # 河岸再往外留多寬（十分之一格）才是坊牆
+
+
+def _chaikin(pts: list, rounds: int) -> list:
+    for _ in range(rounds):
+        out = [pts[0]]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            out.append(((3 * x1 + x2) // 4, (3 * y1 + y2) // 4))
+            out.append(((x1 + 3 * x2) // 4, (y1 + 3 * y2) // 4))
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def _smooth_noise(rng: random.Random, length: int, step: int, amp: int) -> list:
+    """沿著長度的一維平滑噪聲（控制點之間用 smoothstep 內插），回傳每個長度單位的值。"""
+    k = length // step + 2
+    ctl = [rng.randrange(-amp, amp + 1) for _ in range(k + 1)]
+    out = []
+    for s in range(length + 1):
+        i, f = s // step, (s % step) * 1024 // step
+        f = f * f * (3072 - 2 * f) // (1024 * 1024)
+        out.append(ctl[i] + (ctl[i + 1] - ctl[i]) * f // 1024)
+    return out
+
+
+def river_curve(line: list, acc: list, n: int, rng: random.Random):
+    """格子路徑 → 平滑、會彎的河道（點與每點的河寬，都是十分之一格）。"""
+    raw = [(10 * (i % n) + 5, 10 * (i // n) + 5) for i in line]
+    raw = raw[::5] + ([raw[-1]] if (len(raw) - 1) % 5 else [])
+    pts = _chaikin(raw, 3)
+    # 沿法線方向擺動：兩端（地圖邊）不動，中間擺得多
+    lens = [0]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        lens.append(lens[-1] + math.isqrt((x2 - x1) ** 2 + (y2 - y1) ** 2))
+    total = max(1, lens[-1])
+    wob = _smooth_noise(rng, total, MEANDER_STEP, MEANDER)
+    out = []
+    for k, (x, y) in enumerate(pts):
+        a, b = pts[max(0, k - 1)], pts[min(len(pts) - 1, k + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        dl = max(1, math.isqrt(dx * dx + dy * dy))
+        taper = min(lens[k], total - lens[k], 120) * 1024 // 120
+        off = wob[lens[k]] * taper // 1024
+        out.append((x - dy * off // dl, y + dx * off // dl))
+    pts = _chaikin(out, 2)
+    pts = pts[::2] + ([pts[-1]] if (len(pts) - 1) % 2 else [])     # 平滑後再疏一點，存檔不胖
+    # 河寬：照水量（開根號）由細到粗，再加一點忽寬忽窄
+    top = max(acc[i] for i in line)
+    lens = [0]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        lens.append(lens[-1] + math.isqrt((x2 - x1) ** 2 + (y2 - y1) ** 2))
+    total = max(1, lens[-1])
+    vary = _smooth_noise(rng, total, 90, 22)
+    ws = []
+    for k in range(len(pts)):
+        i = line[min(len(line) - 1, lens[k] * (len(line) - 1) // total)]
+        q = math.isqrt(acc[i] * 1024 * 1024 // top)            # 0～1024
+        w = RIVER_W[0] + (RIVER_W[1] - RIVER_W[0]) * q // 1024
+        ws.append(max(RIVER_W[0] - 2, w * (100 + vary[lens[k]]) // 100))
+    return [[int(x), int(y)] for x, y in pts], ws
+
+
+def _seg_dist2(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = (px - ax) * dx + (py - ay) * dy
+    if l2 == 0 or t <= 0:
+        return (px - ax) ** 2 + (py - ay) ** 2
+    if t >= l2:
+        return (px - bx) ** 2 + (py - by) ** 2
+    c = (px - ax) * dy - (py - ay) * dx
+    return c * c // l2
+
+
+def river_field(pts: list, ws: list, n: int, reach: int = 60) -> dict:
+    """每一格中心到河岸的距離（十分之一格；≤0 表示在河裡），只算河附近 reach 以內的格子。"""
+    best: dict = {}
+    for k in range(len(pts) - 1):
+        (ax, ay), (bx, by) = pts[k], pts[k + 1]
+        half = max(ws[k], ws[k + 1]) // 2
+        lo_x = max(0, (min(ax, bx) - half - reach) // 10)
+        hi_x = min(n - 1, (max(ax, bx) + half + reach) // 10)
+        lo_y = max(0, (min(ay, by) - half - reach) // 10)
+        hi_y = min(n - 1, (max(ay, by) + half + reach) // 10)
+        for y in range(lo_y, hi_y + 1):
+            for x in range(lo_x, hi_x + 1):
+                d = math.isqrt(_seg_dist2(10 * x + 5, 10 * y + 5, ax, ay, bx, by)) - half
+                i = y * n + x
+                if d <= reach and (i not in best or d < best[i]):
+                    best[i] = d
+    return best
+
+
+def _line_crossings(pts: list, horiz: bool, at: int, lo: int, hi: int) -> list:
+    """河道曲線穿過一條街線（橫的 y=at 或直的 x=at）、落在 (lo, hi) 之間的位置（十分之一格）。"""
+    out = []
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        a, b = (y1, y2) if horiz else (x1, x2)
+        if (a - at) * (b - at) < 0 or (a == at and b != at):
+            u1, u2 = (x1, x2) if horiz else (y1, y2)
+            pos = u1 + (u2 - u1) * (at - a) // (b - a) if b != a else u1
+            if lo < pos < hi:
+                out.append(pos)
+    return out
+
+
 # ---------------------------------------------------------------- 主程式
 
 def generate(seed: int, spec: dict, terrain: dict | None = None, log: Log | None = None) -> dict:
@@ -322,27 +451,21 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         log("噪聲高度", f"用呼叫端給的 {n}×{n} 地形，山在{ZH[mountain]}側")
     else:
         h = noise_heights(rng, n, mountain)
-        log("噪聲高度", f"{n}×{n} 格 fbm {OCTAVES} 層，山在{ZH[mountain]}側")
+        log("噪聲高度", f"{n}×{n} 格 fbm {OCTAVES} 層＋{ZH[mountain]}側隆起的山")
     # 2 修地形
     h = smooth(h, n)
     h = erode(h, n)
     h = fill_depressions(h, n)
     log("修地形", "平滑、輕度侵蝕、填窪地完成")
-    # 3 河
+    # 3 河：格子路徑決定往哪流，河道是平滑會彎的曲線
     down, acc = flow(h, n)
     line = main_river(down, acc, n)
     if len(line) < RIVER_MIN_LEN:
         raise Reject(f"主河只有 {len(line)} 格，太短（至少 {RIVER_MIN_LEN}）")
-    river = set(line)
-    bank = set()
-    for i in line:
-        x, y = i % n, i // n
-        for dx, dy in N4:
-            xx, yy = x + dx, y + dy
-            if 0 <= xx < n and 0 <= yy < n:
-                bank.add(yy * n + xx)
-    bank |= river
-    log("河", f"主河 {len(line)} 格，出口水量 {acc[line[-1]]}")
+    rpts, rws = river_curve(line, acc, n, rng)
+    field = river_field(rpts, rws, n)
+    river = {i for i, d in field.items() if d <= 0}
+    log("河", f"主河 {len(line)} 格、曲線 {len(rpts)} 點，河寬 {min(rws) / 10:.1f}～{max(rws) / 10:.1f} 格")
 
     # 4 選鎮址、排坊格
     G, B, S = int(spec["grid"]), int(spec["block"]), int(spec["street"])
@@ -350,7 +473,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
     T = G * pitch + S
     if T + 4 > n:
         raise ValueError("城鎮規劃比地形還大")
-    x0, y0 = _pick_site(h, n, T, line, rng, log)
+    x0, y0 = _pick_site(h, n, T, pitch, rpts, mountain, rng, log)
     town = {"x": x0, "y": y0, "w": T, "h": T, "grid": G, "pitch": pitch}
 
     def cell(x, y):
@@ -363,16 +486,17 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         for i in range(G):
             bx, by = x0 + S + i * pitch, y0 + S + j * pitch
             cells = [cell(bx + dx, by + dy) for dy in range(B) for dx in range(B)]
-            wet = sum(1 for c in cells if c in bank)
-            hs = [h[c] for c in cells]
+            shape, kept_cells, kept = _cut_block(bx, by, B, rpts, rws, field, n)
             kind = "ward"
-            if wet * 100 >= WATER_FRAC * len(cells):
+            if kept < WATER_KEEP * 1024 // 100 or not kept_cells:
                 kind = "water"
-            elif max(hs) - min(hs) > STEEP:
+            hs = [h[c] for c in (kept_cells or cells)]
+            if kind == "ward" and max(hs) - min(hs) > STEEP:
                 kind = "open"
             blocks.append({"id": f"b{i}{j}", "name": "", "ij": [i, j], "rect": [bx, by, B, B], "kind": kind,
-                           "cut": 0 < wet and kind != "water", "gates": [], "height": sum(hs) // len(hs),
-                           "_cells": cells, "_rough": max(hs) - min(hs)})
+                           "cut": shape is not None and kind != "water", "shape": shape if kind != "water" else None,
+                           "gates": [], "height": sum(hs) // len(hs),
+                           "_cells": kept_cells or cells, "_rough": max(hs) - min(hs)})
     wards = [b for b in blocks if b["kind"] == "ward"]
     log("坊格", f"{G}×{G} 格：能住人的 {len(wards)}、水面 {sum(b['kind'] == 'water' for b in blocks)}、"
                f"太陡變空地 {sum(b['kind'] == 'open' for b in blocks)}、被河削角 {sum(b['cut'] for b in blocks)}")
@@ -381,7 +505,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
 
     # 6 街道（先算街段；大街要看街段）
     nodes: dict = {}
-    segs = {}      # 街段 id → {"a", "b", "mid", "cells", "wet", "dir", "line", "index"}
+    segs = {}
 
     def cross_id(gx, gy):
         return f"x{gx}{gy}"
@@ -403,19 +527,26 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
             cs = [cell(x0 + gx * pitch, y) for y in ys]
             segs[sid] = {"a": cross_id(gx, gy), "b": cross_id(gx, gy + 1), "cells": cs, "dir": "v",
                          "line": gx, "pos": gy, "mid_xy": [x0 + gx * pitch, y0 + gy * pitch + pitch // 2]}
-    pts = [(i % n, i // n) for i in line]
     for sid in sorted(segs):
         sg = segs[sid]
-        sg["wet"] = sum(1 for c in sg["cells"] if c in river)
-        sg["cross"] = _crossing(pts, sg, n)
-        if sg["cross"]:
-            sg["state"] = "bridge?"          # 河從街的一側穿到另一側：要有橋才過得去
-        elif sg["wet"] > 3:
-            sg["state"] = "drowned"          # 河順著這段街流：整段淹掉
+        a, b = nodes[sg["a"]]["xy"], nodes[sg["b"]]["xy"]
+        if sg["dir"] == "h":
+            xs = _line_crossings(rpts, True, 10 * a[1] + 5, 10 * a[0] + 5, 10 * b[0] + 5)
+            cross = [[(x - 5 + 5) // 10, a[1]] for x in xs]
         else:
-            sg["state"] = "street"           # 河只擦過街邊
+            ys = _line_crossings(rpts, False, 10 * a[0] + 5, 10 * a[1] + 5, 10 * b[1] + 5)
+            cross = [[a[0], (y - 5 + 5) // 10] for y in ys]
+        sg["wet"] = sum(1 for c in sg["cells"] if c in river)
+        if len(cross) == 1:
+            sg["state"], sg["cross"] = "bridge?", cross[0]   # 河從街的一側穿到另一側：要有橋才過得去
+        elif cross or sg["wet"] > 3:
+            sg["state"], sg["cross"] = "drowned", None       # 河在這段街上來回、或順著街流：整段淹掉
+        else:
+            sg["state"], sg["cross"] = "street", None
 
-    # 5 大街：橫豎各挑一條，街段越完整、越靠中間越可能
+    edge_hits = _river_town_crossings(rpts, town)
+
+    # 5 大街：橫豎各挑一條，街段越完整、越靠中間越可能；街口碰到河出入鎮的地方就不選
     mains = []
     for d in ("h", "v"):
         lines = list(range(1, G))
@@ -423,7 +554,12 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         for ln in lines:
             ok = sum(1 for sg in segs.values() if sg["dir"] == d and sg["line"] == ln and sg["state"] != "drowned")
             center = G // 2 - abs(ln - G / 2)
-            ws.append(1 + ok * ok + int(center * 2))
+            wt = 1 + ok * ok + int(center * 2)
+            pos = (x0 if d == "v" else y0) + ln * pitch
+            if any(abs((xy[0] if d == "v" else xy[1]) - pos) <= 3 and side in (("N", "S") if d == "v" else ("W", "E"))
+                   for side, xy in edge_hits):
+                wt = 1
+            ws.append(wt)
         ln = wpick(rng, lines, ws)
         mains.append({"dir": d, "index": ln})
     long_i = 0 if roll(rng, 50) else 1
@@ -448,7 +584,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
              f"{sum(sg['state'] == 'drowned' for sg in segs.values())} 段")
 
     # 7 市：只有一個，依「貼大街、靠河、地平」加權擲
-    feats = _block_features(blocks, segs, main_seg, line, n, G)
+    feats = _block_features(blocks, main_seg, field, n)
     pool = [b for b in blocks if b["kind"] == "ward"]
     ws = [(1 + 3 * feats[b["id"]]["main_street"] + 2 * feats[b["id"]]["riverside"] + 2 * feats[b["id"]]["flat"]) ** 2
           for b in pool]
@@ -490,24 +626,29 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         gid = f"gate{side}"
         nodes[gid] = {"xy": [cx + dx * 2, cy + dy * 2], "kind": "gate"}
         gates.append({"id": gid, "node": gid, "side": side, "to": to, "_cross": cid})
-    # 水門：河碰到鎮邊
-    edge_hits = _river_town_crossings(line, n, town)
+    # 水門：河碰到鎮邊的地方；離城門太近就不另開（擠在同一角）
     for side, xy in edge_hits:
-        if roll(rng, WATER_GATE_PCT):
+        near_gate = any(g["side"] == side and abs(nodes[g["node"]]["xy"][0] - xy[0]) + abs(nodes[g["node"]]["xy"][1] - xy[1]) < 8
+                        for g in gates if g["node"])
+        if not near_gate and roll(rng, WATER_GATE_PCT):
             gates.append({"id": f"water{side}", "node": None, "side": side, "to": "water", "xy": xy})
     log("城門", "、".join(f"{ZH[g['side']]}（{ {'road': '官道', 'mountain': '上山', 'other': '旁門', 'water': '水門'}[g['to']] }）"
                          for g in gates))
 
-    # 9 坊門
+    # 9 坊門：街段沒淹掉、而且那一面的牆中間沒被河削掉才能開
     for b in blocks:
         if b["kind"] not in ("ward", "market"):
             continue
         i, j = b["ij"]
         sides = {"N": f"h{i}{j}", "S": f"h{i}{j + 1}", "W": f"v{i}{j}", "E": f"v{i + 1}{j}"}
-        avail = [s for s in ("N", "E", "S", "W") if segs[sides[s]]["state"] != "drowned"]
+        bx, by = b["rect"][0], b["rect"][1]
+        mids = {"N": (bx * 10 + B * 5, by * 10 + 3), "S": (bx * 10 + B * 5, (by + B) * 10 - 3),
+                "W": (bx * 10 + 3, by * 10 + B * 5), "E": ((bx + B) * 10 - 3, by * 10 + B * 5)}
+        avail = [s for s in ("N", "E", "S", "W") if segs[sides[s]]["state"] != "drowned"
+                 and (b["shape"] is None or _inside(b["shape"], *mids[s]))]
         if not avail:
             b["kind"] = "open"
-            log("坊門", f"{b['id']} 四面的街都淹在河裡，改成空地")
+            log("坊門", f"{b['id']} 四面不是淹在河裡就是被河削掉，改成空地")
             continue
         if b["kind"] == "market":
             opened = avail
@@ -529,7 +670,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         b["name"] = (names[k] if k < len(names) else f"第{k + 1}") + "坊"
 
     # 10 擺地點
-    places = _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, rng, log, cross_id, G)
+    places = _place_all(spec, blocks, feats, mains, gates, nodes, market, field, n, rng, log, cross_id, G)
 
     # 11 街道圖（含補橋、檢查連通）
     edges = _build_edges(segs, nodes, blocks, places, gates, n)
@@ -555,7 +696,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         "size": n,
         "mountain": mountain,
         "coarse": {"n": c, "h": [min(HMAX, v) for v in coarse]},
-        "river": {"line": [[i % n, i // n] for i in line], "acc": [acc[i] for i in line]},
+        "river": {"line": rpts, "w": rws},
         "town": town,
         "blocks": blocks,
         "market": market,
@@ -567,73 +708,158 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
     }
 
 
-def _crossing(pts, sg, n):
-    """河在這段街上從一側穿到另一側的那一格（沒有就 None）。"""
-    a, b = sg["cells"][0], sg["cells"][-1]
-    if sg["dir"] == "h":
-        Y, lo, hi = a // n, a % n, b % n
-        side = [(y > Y) - (y < Y) for x, y in pts]
-        along = [x for x, y in pts]
-    else:
-        Y, lo, hi = a % n, a // n, b // n
-        side = [(x > Y) - (x < Y) for x, y in pts]
-        along = [y for x, y in pts]
-    last, last_k = 0, -1
-    for k, sd in enumerate(side):
-        if sd == 0:
-            continue
-        if last and sd != last:
-            # 從 last_k 到 k 之間穿過街線；取穿過時落在街線上（或最接近）的那一格
-            mid = [j for j in range(last_k + 1, k) if side[j] == 0] or [k]
-            pos = along[mid[len(mid) // 2]]
-            if lo < pos < hi:
-                return [pos, Y] if sg["dir"] == "h" else [Y, pos]
-        last, last_k = sd, k
-    return None
+def _inside(poly, x, y) -> bool:
+    """點在不在多邊形裡（射線法，整數）。"""
+    c = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y):
+            if (x - x1) * (y2 - y1) * (1 if y2 > y1 else -1) < (x2 - x1) * (y - y1) * (1 if y2 > y1 else -1):
+                c = not c
+    return c
 
 
-def _pick_site(h, n, T, line, rng, log):
-    """鎮址：河要從中間穿過（進出鎮界的兩側不同）、地要平，依分數加權擲。"""
-    riv = [(i % n, i // n) for i in line]
+def _area2(poly) -> int:
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1])))
+
+
+def _clip(poly, ax, ay, dx, dy, off, sign):
+    """Sutherland–Hodgman：留下 sign×cross((dx,dy), P−A)/|d| ≥ off 的那一側。"""
+    dl = max(1, math.isqrt(dx * dx + dy * dy))
+
+    def val(p):
+        return sign * ((p[0] - ax) * dy - (p[1] - ay) * dx) - off * dl
+
+    out = []
+    for p, q in zip(poly, poly[1:] + poly[:1]):
+        vp, vq = val(p), val(q)
+        if vp >= 0:
+            out.append(p)
+        if (vp >= 0) != (vq >= 0):
+            t = vp * 1024 // (vp - vq)
+            out.append([p[0] + (q[0] - p[0]) * t // 1024, p[1] + (q[1] - p[1]) * t // 1024])
+    return out
+
+
+def _cut_block(bx, by, B, rpts, rws, field, n):
+    """被河碰到的坊照河道削掉一角（河那一側連河岸一起拿掉）。
+
+    回傳 (形狀, 留下的格子, 留下的面積比例×1024)：沒碰到河時形狀是 None、留下全部。
+    河在坊附近那一段近似成一條直線（坊只有 6 格寬，河在這麼短的距離裡幾乎是直的）。
+    """
+    cells = [(bx + dx, by + dy) for dy in range(B) for dx in range(B)]
+    rect = [[bx * 10, by * 10], [(bx + B) * 10, by * 10], [(bx + B) * 10, (by + B) * 10], [bx * 10, (by + B) * 10]]
+    touched = [c for c in cells if field.get(c[1] * n + c[0], 99) <= BANK]
+    if not touched:
+        return None, [c[1] * n + c[0] for c in cells], 1024
+    pad = 30
+    lo_x, hi_x, lo_y, hi_y = bx * 10 - pad, (bx + B) * 10 + pad, by * 10 - pad, (by + B) * 10 + pad
+    run, best = [], []
+    for k, (x, y) in enumerate(rpts):
+        if lo_x <= x <= hi_x and lo_y <= y <= hi_y:
+            run.append(k)
+        else:
+            if len(run) > len(best):
+                best = run
+            run = []
+    if len(run) > len(best):
+        best = run
+    if len(best) < 2:
+        return None, [c[1] * n + c[0] for c in cells], 1024
+    (ax, ay), (qx, qy) = rpts[best[0]], rpts[best[-1]]
+    dx, dy = qx - ax, qy - ay
+    half = max(rws[k] for k in best) // 2
+    sides = []
+    for sign in (1, -1):                      # 留下河的哪一側：面積大的那一側
+        poly = _clip(rect, ax, ay, dx, dy, half + BANK, sign)
+        sides.append((_area2(poly) if len(poly) >= 3 else 0, sign, poly))
+    area, _, poly = max(sides, key=lambda t: (t[0], t[1]))
+    if area == 0:
+        return None, [], 0
+    kept = area * 1024 // _area2(rect)
+    if kept >= 1000:
+        return None, [c[1] * n + c[0] for c in cells], 1024
+    keep = [c[1] * n + c[0] for c in cells if _inside(poly, c[0] * 10 + 5, c[1] * 10 + 5)]
+    return poly, keep, kept
+
+
+def _pick_site(h, n, T, pitch, rpts, mountain, rng, log):
+    """鎮址：河要橫穿過鎮（從一邊進、另一邊出）、跟街交叉而不是順著街流；地平、靠河彎、背著山。"""
     cands = []
-    for y0 in range(2, n - T - 1, 2):
-        for x0 in range(2, n - T - 1, 2):
-            inside = [(x, y) for x, y in riv if x0 <= x < x0 + T and y0 <= y < y0 + T]
-            if len(inside) < T // 2:
-                continue
-            cx, cy = x0 + T // 2, y0 + T // 2
-            near = min(abs(x - cx) + abs(y - cy) for x, y in inside)
-            if near > T // 4:
-                continue
+    G0 = T // pitch
+
+    def tol(g):                    # 貼著城牆走也不行：牆邊放寬到三格
+        return 30 if g in (0, G0) else 20
+    for y0 in range(SITE_MARGIN, n - T - SITE_MARGIN + 1, 2):
+        for x0 in range(SITE_MARGIN, n - T - SITE_MARGIN + 1, 2):
+            L, R, Tp, Bt = 10 * x0, 10 * (x0 + T), 10 * y0, 10 * (y0 + T)
+            idx = [k for k, (x, y) in enumerate(rpts) if L <= x < R and Tp <= y < Bt]
+            if len(idx) < 6 or idx[-1] - idx[0] + 1 != len(idx):
+                continue                                   # 河沒進來，或進出鎮好幾次
+            first, last = rpts[idx[0]], rpts[idx[-1]]
             sides = set()
-            for x, y in (inside[0], inside[-1]):
-                d = {"W": x - x0, "E": x0 + T - 1 - x, "N": y - y0, "S": y0 + T - 1 - y}
+            for x, y in (first, last):
+                d = {"W": x - L, "E": R - x, "N": y - Tp, "S": Bt - y}
                 sides.add(min(sorted(d), key=lambda s: d[s]))
             if len(sides) < 2:
                 continue
+            cxm, cym = (L + R) // 2, (Tp + Bt) // 2
+            near = min(abs(x - cxm) + abs(y - cym) for x, y in (rpts[k] for k in idx)) // 10
+            if near > T // 4:
+                continue
+            # 順著街流：河段方向跟街平行、又離街線不到一格
+            along = 0
+            for k in idx[:-1]:
+                (x1, y1), (x2, y2) = rpts[k], rpts[k + 1]
+                ddx, ddy = abs(x2 - x1), abs(y2 - y1)
+                if ddx > 2 * ddy:
+                    if any(abs((y1 + y2) // 2 - (10 * (y0 + g * pitch) + 5)) <= tol(g) for g in range(G0 + 1)):
+                        along += ddx
+                elif ddy > 2 * ddx:
+                    if any(abs((x1 + x2) // 2 - (10 * (x0 + g * pitch) + 5)) <= tol(g) for g in range(G0 + 1)):
+                        along += ddy
+            if along > 25:
+                continue
+            # 一條街線上最多被河穿兩次（不然一條街疊一串橋）
+            many = 0
+            for g in range(T // pitch + 1):
+                many = max(many, len(_line_crossings(rpts, True, 10 * (y0 + g * pitch) + 5, L, R)),
+                           len(_line_crossings(rpts, False, 10 * (x0 + g * pitch) + 5, Tp, Bt)))
+            if many > 2:
+                continue
+            # 河在鎮裡彎多少（方向改變的總量）
+            bend = 0
+            for k in idx[1:-1]:
+                (x1, y1), (x2, y2), (x3, y3) = rpts[k - 1], rpts[k], rpts[k + 1]
+                ax_, ay_, bx_, by_ = x2 - x1, y2 - y1, x3 - x2, y3 - y2
+                la, lb = math.isqrt(ax_ * ax_ + ay_ * ay_), math.isqrt(bx_ * bx_ + by_ * by_)
+                if la and lb:
+                    bend += abs(ax_ * by_ - ay_ * bx_) * 100 // (la * lb)
             hs = [h[y * n + x] for y in range(y0, y0 + T, 3) for x in range(x0, x0 + T, 3)]
             rough = max(hs) - min(hs)
-            cands.append((rough + near * 8, x0, y0))
+            # 背山：鎮的中心落在離山不遠的低地（往山的坡度約四成）
+            ccx, ccy = x0 + T // 2, y0 + T // 2
+            dm = {"N": n - 1 - ccy, "S": ccy, "W": n - 1 - ccx, "E": ccx}[mountain] * 100 // (n - 1)
+            score = rough + along * 4 + near * 10 + abs(dm - 38) * 4 - min(bend, 300) // 2
+            cands.append((score, x0, y0, bend, dm))
     if not cands:
-        raise Reject("找不到河從中間穿過、又夠平的鎮址")
+        raise Reject("找不到河橫穿過、又夠平的鎮址")
     cands.sort()
-    top = cands[:8]
+    top = cands[:6]
     pick = wpick(rng, top, [(len(top) - k) ** 2 for k in range(len(top))])
-    log("鎮址", f"候選 {len(cands)} 處，取最平的前 {len(top)} 處加權擲，落在 ({pick[1]}, {pick[2]})")
+    log("鎮址", f"候選 {len(cands)} 處，取分數最好的 {len(top)} 處加權擲，落在 ({pick[1]}, {pick[2]})，"
+               f"河在鎮裡轉彎 {pick[3]}、離山 {pick[4]}%")
     return pick[1], pick[2]
 
 
-def _block_features(blocks, segs, main_seg, line, n, G):
-    """每個坊的特徵，0～4 的整數：高、低、靠河、貼大街、平。"""
-    riv = [(i % n, i // n) for i in line]
+def _block_features(blocks, main_seg, field, n):
+    """每個坊的特徵，0～4 的整數：高、低、靠河、貼河岸、貼大街、平。"""
     hs = sorted(b["height"] for b in blocks)
     span = max(1, hs[-1] - hs[0])
     out = {}
     for b in blocks:
         i, j = b["ij"]
-        x, y, w, hh = b["rect"]
         sides = [f"h{i}{j}", f"h{i}{j + 1}", f"v{i}{j}", f"v{i + 1}{j}"]
-        d = min(max(0, abs(rx - (x + w // 2)) - w // 2) + max(0, abs(ry - (y + hh // 2)) - hh // 2) for rx, ry in riv)
+        d = min([field.get(c, 99) for c in b["_cells"]] or [99]) // 10      # 離河岸幾格
         high = (b["height"] - hs[0]) * 4 // span
         out[b["id"]] = {
             "high": high,
@@ -646,7 +872,8 @@ def _block_features(blocks, segs, main_seg, line, n, G):
     return out
 
 
-def _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, rng, log, cross_id, G):
+def _place_all(spec, blocks, feats, mains, gates, nodes, market, field, n, rng, log, cross_id, G):
+    """依規劃的偏好擺地點；同一個坊、相鄰的坊已經有地點就少放（地點分散，不擠在中間）。"""
     places = {}
     byid = {b["id"]: b for b in blocks}
     road = next(g for g in gates if g["to"] == "road")
@@ -654,11 +881,16 @@ def _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, 
     mk_xy = [sum(byid[m]["rect"][0] + 3 for m in market) // len(market), sum(byid[m]["rect"][1] + 3 for m in market) // len(market)]
     used_cells: set = set()
     count: dict = {}
-    riv = [(i % n, i // n) for i in line]
 
     def dist_blocks(b, xy):
         x, y, w, hh = b["rect"]
         return (abs(x + w // 2 - xy[0]) + abs(y + hh // 2 - xy[1])) // 7
+
+    def crowd(b):
+        i, j = b["ij"]
+        own = count.get(b["id"], 0)
+        nb = sum(count.get(o["id"], 0) for o in blocks if max(abs(o["ij"][0] - i), abs(o["ij"][1] - j)) == 1)
+        return own, nb
 
     for p in spec["places"]:
         pid = p["id"]
@@ -675,8 +907,9 @@ def _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, 
             cid = cross_id(mid, mm["index"]) if mm["dir"] == "h" else cross_id(mm["index"], mid)
             places[pid] = {"block": None, "node": cid, "xy": list(nodes[cid]["xy"])}
         else:
-            pool = [b for b in blocks if b["kind"] == "ward" and count.get(b["id"], 0) < PLACE_CAP
-                    and all(feats[b["id"]].get(k, 0) > 0 for k in p.get("need", ()))]
+            ok = [b for b in blocks if b["kind"] == "ward"
+                  and all(feats[b["id"]].get(k, 0) > 0 for k in p.get("need", ()))]
+            pool = [b for b in ok if not count.get(b["id"])] or [b for b in ok if count.get(b["id"], 0) < PLACE_CAP]
             if not pool:
                 raise Reject(f"{pid} 找不到合適又有空位的坊")
             ws = []
@@ -684,10 +917,11 @@ def _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, 
                 f = dict(feats[b["id"]])
                 f["near_market"] = max(0, 4 - dist_blocks(b, mk_xy))
                 f["near_road_gate"] = max(0, 4 - dist_blocks(b, road_xy))
-                s = 1 + sum(int(wt) * f.get(k, 0) for k, wt in sorted((p.get("prefer") or {}).items()))
-                ws.append(s * s)
+                sc = 1 + sum(int(wt) * f.get(k, 0) for k, wt in sorted((p.get("prefer") or {}).items()))
+                own, nb = crowd(b)
+                ws.append(max(1, sc * sc * 8 // ((1 + 12 * own) * (2 + 3 * nb))))
             b = wpick(rng, pool, ws)
-            xy = _free_cell(b, used_cells, rng, riv if p.get("cell") == "river" else None, n)
+            xy = _free_cell(b, used_cells, rng, field if p.get("cell") == "river" else None, n)
             count[b["id"]] = count.get(b["id"], 0) + 1
             places[pid] = {"block": b["id"], "node": f"door_{pid}", "xy": xy}
         if places[pid]["node"].startswith("door_"):
@@ -696,13 +930,17 @@ def _place_all(spec, blocks, feats, segs, mains, gates, nodes, market, line, n, 
     return places
 
 
-def _free_cell(b, used, rng, riv, n):
+def _free_cell(b, used, rng, field, n):
+    """坊裡（削角後留下的部分）一格空地；碼頭（給了 field）挑最靠河的那格，可以貼著牆。"""
     x, y, w, hh = b["rect"]
-    inner = 0 if riv else 1      # 碼頭可以貼著坊牆（靠河那一邊）
+    kept = set(b["_cells"])
+    inner = 0 if field is not None else 1
     cells = [(x + dx, y + dy) for dy in range(inner, hh - inner) for dx in range(inner, w - inner)
-             if (x + dx, y + dy) not in used]
-    if riv:
-        cells.sort(key=lambda c: (min(abs(c[0] - rx) + abs(c[1] - ry) for rx, ry in riv), c))
+             if (x + dx, y + dy) not in used and (y + dy) * n + x + dx in kept]
+    if not cells:
+        cells = [(c % n, c // n) for c in sorted(kept) if (c % n, c // n) not in used]
+    if field is not None:
+        cells.sort(key=lambda c: (field.get(c[1] * n + c[0], 99), c))
         c = cells[0]
     else:
         c = rng.choice(cells)
@@ -812,19 +1050,20 @@ def _connect(edges, segs, cands, nodes, blocks, places, gates, n, rng, log, buil
     return edges, bridges
 
 
-def _river_town_crossings(line, n, town):
-    x0, y0, T = town["x"], town["y"], town["w"]
+def _river_town_crossings(rpts, town):
+    """河道曲線進出鎮界的地方：[(哪一側, [x, y] 格)]。"""
+    L, R = 10 * town["x"], 10 * (town["x"] + town["w"])
+    Tp, Bt = 10 * town["y"], 10 * (town["y"] + town["h"])
     out = []
-    prev_in = None
-    for i in line:
-        x, y = i % n, i // n
-        cur = x0 <= x < x0 + T and y0 <= y < y0 + T
-        if prev_in is not None and cur != prev_in:
-            d = {"W": abs(x - x0), "E": abs(x0 + T - 1 - x), "N": abs(y - y0), "S": abs(y0 + T - 1 - y)}
+    prev = None
+    for x, y in rpts:
+        cur = L <= x < R and Tp <= y < Bt
+        if prev is not None and cur != prev:
+            d = {"W": abs(x - L), "E": abs(R - x), "N": abs(y - Tp), "S": abs(Bt - y)}
             side = min(sorted(d), key=lambda s: d[s])
             if side not in [s for s, _ in out]:
-                out.append((side, [x, y]))
-        prev_in = cur
+                out.append((side, [x // 10, y // 10]))
+        prev = cur
     return out
 
 
