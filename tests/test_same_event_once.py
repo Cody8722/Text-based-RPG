@@ -18,6 +18,16 @@ class SameEventOnceTests(unittest.TestCase):
         self.assertEqual(dialogue.worth_telling(w, "qian", opts), [], "錢三爺已經講過這件事的一個版本")
         self.assertEqual(len(dialogue.worth_telling(w, "su", opts)), 2, "別人還是可以講他的版本")
 
+    def test_alms_remembers_what_was_told(self):
+        w = new_world(11)
+        w.player["money"] = 50
+        w.player["talking_to"] = "zhang"
+        fid = w.add_fact("fight", {"attacker": "wang", "victim": "xiaohu"}, place="tavern", log=False)
+        w.learn("zhang", fid, "town")
+        dialogue.h_alms(w, "zhang", None)
+        told = w.text.get("told_day", {}).get("zhang", {})
+        self.assertTrue(told, "一口飯換一句話，也記下講過哪件事（同一天再講就不說「上回」）")
+
 
 if __name__ == "__main__":
     unittest.main()
