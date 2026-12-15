@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "f583e8f9b3052b09"      # 2026-12-14 指認選項收斂（一樁案子一次、最近兩樁、每樁四人）：只因選項清單變短、腳本挑到別的動作；把 dialogue.py 換回舊版其他改動照樣得到舊值；state_hash() 的前 16 碼
+GOLDEN = "3b1e747ef6a6abef"      # 2026-12-15 逐支合併 #77 時查出：「四處看看」上一回看到的樣子（含神情的寫法）存在 player 的 last_look，改神情措辭就會改世界雜湊。搬到 World.text（措辭的記性），世界狀態少了這個欄位；世界規則沒變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):
@@ -73,7 +73,7 @@ class ReproducibilityTests(unittest.TestCase):
     def test_wording_memory_is_not_world_state(self):
         w = scripted(steps=60)
         self.assertTrue(w.text["said_n"] > 0)
-        for k in ("said", "said_n", "said_day", "small_news", "remarked"):
+        for k in ("said", "said_n", "said_day", "small_news", "remarked", "last_look"):
             self.assertNotIn(k, w.player)
             self.assertNotIn(k, w.to_dict())
 

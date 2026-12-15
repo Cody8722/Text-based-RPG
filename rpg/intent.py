@@ -39,7 +39,7 @@ VERB_WORDS = [
     ("give", ["給", "送給", "遞給", "交給", "塞給", "送"]),
     ("take", ["拿走", "摸走", "順走", "偷", "搶", "扒", "拿"]),
     ("talk", ["問問", "問", "告訴", "說", "聊"]),
-    ("wait", ["休息", "等一會", "等", "坐一會", "消磨", "發呆", "時間"]),
+    ("wait", ["休息", "等一會", "等", "坐一會", "消磨", "發呆", "時間", "歇", "坐下", "坐坐", "躺", "喘口氣", "靠著"]),
     ("move", ["走到", "前往", "回到", "去"]),
 ]
 # 帶「打」字卻不是動手的詞：先換成意思相同、不會被當成「打人」的說法，再做比對（「打聽」不是揍人）。
@@ -71,10 +71,14 @@ def normalize(text: str) -> str:
 RISKY = ("strike", "take", "give")
 THEFT_WORDS = ["摸走", "順走", "偷", "搶", "扒"]
 CLAUSE_BREAKS = "，。！？；、,.!?;：:「」『』…\n "
-OBJ_PARTICLES = ["了", "死", "傷", "暈", "昏", "倒", "翻", "一頓", "幾下", "一下"]   # 「打死他」「打傷了陳伯」：受詞在後面
+OBJ_PARTICLES = ["了", "死", "傷", "暈", "昏", "倒", "翻", "一頓", "幾下", "一下", "到", "中"]   # 「打死他」「打中陳伯」：受詞在後面
 DONE_TAILS = ["一頓", "一拳", "一腳", "一巴掌", "一耳光", "一刀", "一棍", "一架", "架", "一下", "幾下", "兩下", "過去",
               "下去", "起來", "了", "走", "過來", "掉", "死", "傷", "暈", "倒"]
-COVERBS = ["跟", "和", "同", "與", "對", "朝", "向", "找"]
+COVERBS = ["跟", "和", "同", "與", "對", "朝", "向", "找", "往"]
+# 動詞後面接的是結果或去處，不是另一個受詞：先有結果（倒、翻、飛……）才接得上去處（「打倒在地」「踢飛到牆邊」）；
+# 「得」後面要是人或身上吃的虧（「打得他直不起腰」「揍得鼻青臉腫」），「打得火熱」不算。
+COMPLEMENTS = ("在", "到", "進", "出", "回", "向", "往")
+HURT_MARKS = "傷腫血倒暈昏趴疼痛死殘斷青紫哭叫饒爬滾跪"
 REPORT_WORDS = ["說", "講", "告訴", "聽", "看到", "看見", "見到", "懷疑", "猜", "覺得", "認為", "以為", "誰", "是不是",
                 "有沒有", "為什麼", "怎麼", "問", "知道", "記得", "據說", "好像"]
 NEGATIONS = ["不", "別", "沒", "莫", "勿", "甭", "休想"]
@@ -148,10 +152,18 @@ def _strip(s: str, parts) -> str:
     return s
 
 
-def _done(s: str) -> bool:
-    """動詞後面沒有別的受詞：句子到這裡就完了，或只接著「一頓」「過去」「走」這類補語。"""
-    s = _strip(s, DONE_TAILS)
-    return not s or s[0] in CLAUSE_BREAKS
+def _done(s: str, cands: dict | None = None) -> bool:
+    """動詞後面沒有別的受詞：句子到這裡就完了，或只接著「一頓」「過去」「走」這類補語，
+    或接著結果與去處（「打倒在地」「打得他直不起腰」）。"""
+    t = _strip(s, DONE_TAILS)
+    if not t or t[0] in CLAUSE_BREAKS:
+        return True
+    if t != s and t[0] in COMPLEMENTS:
+        return True
+    if t[0] == "得":
+        rest = t[1:]
+        return any(c in HURT_MARKS for c in rest[:6]) or bool(cands and _who_at(rest, cands)[0])
+    return False
 
 
 def _ba_object(before: str, cands: dict, goods: bool):
@@ -190,6 +202,8 @@ def _reading(t: str, i: int, word: str, verb: str, cands: dict) -> dict | None:
             return {"verb": "strike", "target": obj, "theft": False}
         if _goods_at(rest, cands) or (_ba_object(before, cands, goods=True) == "goods" and _done(rest)):
             return {"verb": "give", "target": obj, "theft": False}
+        if _done(rest) and _goods_in(before, cands):
+            return {"verb": "give", "target": obj, "theft": False}     # 「五文錢給陳伯」「掏出三文塞給他」：東西說在前面
         return None
     if verb == "take":
         if obj == "owned":
@@ -197,6 +211,8 @@ def _reading(t: str, i: int, word: str, verb: str, cands: dict) -> dict | None:
         if obj == "goods":
             return {"verb": "take", "target": "here", "theft": True} if theft else None
         if obj and obj != "pronoun":
+            if _kind(cands, obj) != "thing":
+                return None      # 「拿他沒轍」「拿陳伯開玩笑」：人拿不走，這個「拿」不是拿東西
             return {"verb": "take", "target": obj, "theft": theft}       # 一件看得到的東西
         ba = _ba_object(before, cands, goods="money")
         if ba and _done(after) and (theft or ba not in ("goods", "pronoun")):
@@ -205,9 +221,11 @@ def _reading(t: str, i: int, word: str, verb: str, cands: dict) -> dict | None:
     # 動手：動詞後面緊接著對象，或「把／將＋對象＋動詞」「跟／對／朝＋對象＋動詞」且動詞後面沒有另外的受詞
     if obj:
         return {"verb": "strike", "target": obj, "theft": False}
-    if not _done(after):
-        return None
     ba = _ba_object(before, cands, goods=False)
+    if ba and ba != "goods" and _strip(after, DONE_TAILS).startswith("得"):
+        return {"verb": "strike", "target": ba, "theft": False}      # 「把他打得……」：受詞已經在前面，「得」後面只是打成什麼樣
+    if not _done(after, cands):
+        return None
     if ba:
         return {"verb": "strike", "target": ba, "theft": False}
     for cv in COVERBS:
@@ -217,6 +235,91 @@ def _reading(t: str, i: int, word: str, verb: str, cands: dict) -> dict | None:
         who, n = _who_at(before[j + len(cv):], cands)
         if who and len(before) - (j + len(cv) + n) <= 4:
             return {"verb": "strike", "target": who, "theft": False}
+    return None
+
+
+def _kind(cands: dict, cid: str) -> str | None:
+    return next((c["kind"] for c in cands["targets"] if c["id"] == cid), None)
+
+
+def _goods_in(s: str, cands: dict, money: bool = False) -> bool:
+    """s 裡面有沒有交得出去的東西（任何位置）。"""
+    return any(_goods_at(s[k:], cands, money) for k in range(len(s)))
+
+
+def _people_in(s: str, cands: dict) -> list[tuple[int, str, int]]:
+    """s 裡提到的對象（人、代名詞）：[(位置, id, 長度)]，不重疊。"""
+    out, k = [], 0
+    while k < len(s):
+        who, n = _who_at(s[k:], cands)
+        if who and who != "self" and (who == "pronoun" or _kind(cands, who) == "person"):
+            out.append((k, who, n))
+            k += n
+        else:
+            k += 1
+    return out
+
+
+# ---------------------------------------------------------------- 看結果，不看動詞
+# 動詞說法無窮（踹、搧、賞一巴掌、撂倒、順手牽走、塞到手裡……），不替它們一一列詞。
+# 改看這一句話裡有沒有「明確的對象」加上「明確的結果」：
+#   動手：對象＋落在對方身上的一下（一拳、一腳、一巴掌、耳光、一棍……），或「把對象＋……＋倒／傷／暈」這種吃了虧的結果。
+#   偷：別人的錢財（「陳伯的錢袋」）＋離開對方的結果（……走、揣進懷裡、到手），或「從對方身上／懷裡＋……＋錢財」。
+#   給：錢貨＋落到對方手上（「塞到他手裡」「放進乞丐碗裡」）。
+# 別人做的事、否定、被動（「被打倒」）都不算；對象對不上（說的人不在）就不成立，不改找旁邊的人。
+BLOW_UNITS = "拳腳掌棍刀鞭記"
+BLOW_FORMS = ("巴掌", "耳光", "嘴巴子", "拳頭", "老拳", "拳腳", "窩心腳")
+HURT_RESULTS = ("倒", "傷", "暈", "昏", "趴", "翻", "殘", "死", "斷", "腫")
+AWAY_RESULTS = ("走", "到手", "過來", "據為己有", "佔為己有", "揣")
+POCKETS = ("懷裡", "懷中", "袖裡", "袖中", "口袋", "兜裡", "包袱裡", "身上", "腰間", "錢袋裡", "荷包裡")
+HANDS = ("手裡", "手上", "手中", "懷裡", "懷中", "碗裡", "碗中", "面前", "跟前", "腳邊")
+NOT_MINE = ("被", "挨", "讓人", "叫人")
+
+
+def _blow_in(s: str) -> bool:
+    if any(x in s for x in BLOW_FORMS):
+        return True
+    for k, ch in enumerate(s[1:], 1):
+        if ch in BLOW_UNITS and s[k - 1] in QUANTITY and not s[k + 1:k + 2] == "法":   # 一拳、兩腳、幾記；「一刀法」不算
+            return True
+    return False
+
+
+def _clause_reading(t: str, a: int, b: int, cands: dict) -> dict | None:
+    c = t[a:b]
+    if not c or any(x in c for x in REPORT_WORDS + list(NOT_MINE)):
+        return None
+    people = _people_in(c, cands)
+    if not people:
+        return None
+    k, who, n = people[0]
+    if _negated(c[:k]):
+        return None
+    if "我" in c[k + n:]:
+        return None      # 「陳伯給了我一巴掌」：動手的是對方
+    after = c[k + n:]
+    owned = after.startswith("的") and _goods_at(after[1:], cands, money=True)
+    # 動手：對象＋落在身上的一下；或「把／將對象……倒／傷」。句子一開頭就是那個人（「陳伯一巴掌打過來」），動手的是他
+    if not owned and k > 0 and _blow_in(c):
+        return {"verb": "strike", "target": who, "theft": False}
+    if not owned and any(c[max(0, k - 2):k].endswith(x) for x in ("把", "將")) and \
+            any(r in after for r in HURT_RESULTS) and not after.startswith("的"):
+        return {"verb": "strike", "target": who, "theft": False}
+    if not owned and k >= 2 and not after.startswith("的") and \
+            any(c[:k].endswith(r) or c[:k].endswith(r + "了") for r in HURT_RESULTS):
+        return {"verb": "strike", "target": who, "theft": False}      # 「撂倒了陳伯」「踹傷他」
+    # 偷：別人的錢財＋離開對方
+    if owned:
+        tail = after[1 + owned:]
+        if any(c[:k].endswith(r) or c[:k].endswith(r + "了") for r in AWAY_RESULTS if r != "揣") or \
+                ("把" in c[:k] or "將" in c[:k]) and (any(r in tail for r in AWAY_RESULTS) or "進" in tail):
+            return {"verb": "take", "target": "here", "theft": True}
+    if c[:k].endswith("從") and any(after.startswith(x) for x in POCKETS) and _goods_in(after, cands, money=True):
+        return {"verb": "take", "target": "here", "theft": True}      # 「從他懷裡摸出幾文」
+    # 給：錢貨＋落到對方手上
+    if c[:k].endswith(("到", "進", "在")) and _goods_in(c[:k], cands) and \
+            any(after.lstrip("的").startswith(x) for x in HANDS):
+        return {"verb": "give", "target": who, "theft": False}
     return None
 
 
@@ -234,6 +337,15 @@ def readings(t: str, cands: dict) -> tuple[list[dict], str]:
             out.append(r)
         else:
             masked[i:i + len(x)] = "〇" * len(x)
+    seen, k = set(), 0
+    while k < len(t):
+        a, b = _clause(t, k)
+        if (a, b) not in seen:
+            seen.add((a, b))
+            r = _clause_reading(t, a, b, cands)
+            if r and not any(o["verb"] == r["verb"] for o in out):
+                out.append(r)
+        k = b + 1
     return out, "".join(masked)
 
 
@@ -263,6 +375,30 @@ THING_PRONOUNS = ["那個東西", "這個東西", "那東西", "這東西", "那
 NEEDS_TARGET = ("examine", "apply", "tap", "treat", "strike", "give", "take", "talk")
 SELF_WORDS = ["我自己", "自己", "自身", "我身上", "我的身體"]
 INSIDE_WORDS = ["體內", "身體裡", "肚子", "肚裡", "腹中", "裡面", "身上"]
+# 看一個人：只有說到要碰（摸、把脈、按一按）或要看病看傷，才是要碰到對方；光是看、偷偷看，不必對方肯
+TOUCH_WORDS = ["摸", "把脈", "號脈", "切脈", "按", "捏", "碰", "診", "檢查", "掀開", "翻開", "推拿", "揉"]
+BODY_CUES = ["病", "傷", "脈", "身子", "身體", "不舒服", "哪裡疼", "症"]
+# 「請陳伯看看我的東西」：看的是對方，不是要看對方
+VIEWER_LEADS = ["讓", "請", "叫", "拿給", "遞給", "指給", "秀給", "亮給"]
+
+
+def wants_touch(text: str, verb: str) -> bool:
+    if verb == "tap":
+        return True
+    return any(x in text for x in TOUCH_WORDS + BODY_CUES + INSIDE_WORDS)
+
+
+def viewer(text: str, cands: dict) -> str | None:
+    """「讓／請／叫＋某人＋看」：某人是看的那一方。回傳那個人的候選 id。"""
+    for k in range(len(text)):
+        for lead in VIEWER_LEADS:
+            if not text.startswith(lead, k):
+                continue
+            who, n = _who_at(text[k + len(lead):], cands)
+            rest = text[k + len(lead) + n:]
+            if who and who != "pronoun" and _kind(cands, who) == "person" and rest.startswith(("看", "瞧", "過目")):
+                return who
+    return None
 
 
 # ---------------------------------------------------------------- 候選：玩家「以為」在這裡的人與東西
@@ -374,8 +510,8 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
     if not verb and any(x in t for x in NOTE_WORDS):
         verb = "note"
     risky = None
-    if verb in RISKY or (not verb and reads):
-        risky = reads[0] if reads else None
+    if verb in RISKY or (reads and verb not in ("treat", "apply")):
+        risky = reads[0] if reads else None     # 說明白了的動手／偷／給：結果比旁邊的「過去」「看」更算數
         verb = risky["verb"] if risky else None
     modality = _first(tv, MODALITY_CUES)
     means = next((m for m in cands["means"] if any(x and x in t for x in m["words"])), None)
@@ -385,7 +521,16 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
         modality = "blunt"
     if verb == "treat" and not modality:
         modality = "chemical" if "藥" in t else "care"
-    target = risky_target(w, risky, cands) if risky else resolve_target(w, t, cands, verb)
+    show = None
+    if verb in ("examine", None) and not risky and (show := viewer(t, cands)):
+        verb = "talk"      # 請對方看東西：是跟對方打交道，不是去看對方
+    target = risky_target(w, risky, cands, t) if risky else resolve_target(w, t, cands, verb)
+    if show:
+        target = next(c for c in cands["targets"] if c["id"] == show)
+    if verb == "move" and target and target["kind"] == "person" and not any(x in t for x in ("到", "往", "回")):
+        verb = "talk"      # 「去找陳伯」「過去跟他說」：要找的是眼前的人，不是要去哪裡
+    if not verb and target and target["kind"] == "person":
+        verb = "talk"      # 說了要跟眼前哪一位做件事（陪、請、過兩招……），選單上沒有這件事：就是走過去跟對方打交道
     if not target and verb == "examine" and (modality == "qi" or any(x in t for x in SENSE_WORDS)):
         target = next(c for c in cands["targets"] if c["id"] == "here")   # 運功感應：不必指定對象，感應身邊
     purpose = "help" if any(x in tv for x in HELP_WORDS) else "harm" if any(x in tv for x in HARM_WORDS) else \
@@ -393,7 +538,7 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
     intent = {"verb": verb or "other", "target": target["id"] if target else None, "modality": modality,
               "means": means["id"] if means else None, "purpose": purpose,
               "hypothesis": raw if verb == "note" or any(x in t for x in NOTE_WORDS) else None, "text": raw,
-              "deep": any(x in t for x in INSIDE_WORDS)}
+              "deep": any(x in t for x in INSIDE_WORDS), "touch": wants_touch(t, verb or ""), "show": bool(show)}
     if risky:
         intent["theft"] = risky["theft"]
     needs_target = intent["verb"] in NEEDS_TARGET
@@ -404,12 +549,16 @@ def parse_rules(w, text: str, cands: dict | None = None) -> tuple[dict | None, l
     return None, clarify(w, intent, cands)
 
 
-def risky_target(w, r: dict, cands: dict):
+def risky_target(w, r: dict, cands: dict, text: str = ""):
     """明確的動手／拿走／給東西指向誰。代名詞只指正在說話、剛關注的那一位（人還在眼前才算）；
     那個人走了，不改猜成旁邊的人。"""
     by_id = {c["id"]: c for c in cands["targets"]}
     if r["target"] != "pronoun":
         return by_id.get(r["target"])
+    if text:      # 「陳伯，……給他三文」：「他」先指同一句話裡點了名、就在眼前的那一位
+        named = {c["id"] for c in cands["targets"] if c["kind"] == "person" and any(x and x in text for x in c["words"])}
+        if len(named) == 1:
+            return by_id.get(named.pop())
     p = w.player
     focus = p.get("talking_to") or p.get("focus_person")
     if focus:
@@ -456,18 +605,55 @@ VERB_LABEL = {"examine": "仔細察看", "apply": "對它下手", "tap": "敲一
               "talk": "跟對方說話", "give": "給對方東西", "take": "拿走", "other": "試試看"}
 
 
+HEAL_DOMAINS = ("medicine_trad", "herbal")
+HEAL_MODALITIES = ("care", "chemical")
+
+
+def can_heal(w) -> bool:
+    """玩家實際上治得了人：懂醫藥（見識）、有裁定過的醫治本事，或身上帶著藥。"""
+    p = w.player
+    return any(d in mind.mind(p)["domains"] for d in HEAL_DOMAINS) or \
+        any(a["modality"] in HEAL_MODALITIES for a in p.get("abilities", [])) or p["inventory"].get("medicine", 0) > 0
+
+
+def doable(w, verb: str, target: dict) -> bool:
+    """這個動作對這個對象，玩家做得到嗎。說話只對人；醫治要懂醫藥或帶著藥；給東西要身上有東西。"""
+    if verb == "talk":
+        return target["kind"] == "person"
+    if verb == "treat":
+        return can_heal(w)
+    if verb == "give":
+        return target["kind"] == "person" and (w.player["money"] > 0 or bool(mind.things_of(w, "player", held=True)))
+    return True
+
+
+def said_verbs(text: str) -> list[str]:
+    """句子本身提到的動作（照 VERB_WORDS 的先後）。"""
+    hits = verb_hits(normalize(text or ""))
+    return [v for v, _ in VERB_WORDS if v in hits]
+
+
 def clarify(w, partial: dict, cands: dict) -> list[dict]:
-    """解析不完整時，給玩家幾個具體的選項（伺服器產生、伺服器驗證）。"""
+    """解析不完整時，給玩家幾個具體的選項（伺服器產生、伺服器驗證）。
+
+    只列「這句話提到的」而且「玩家做得到的」動作：沒提到醫治就不問要不要醫治，不懂醫藥也不列；
+    句子沒提到任何動作時，人只給「跟對方說話」，東西只給「仔細察看」——不拿固定的幾個動作去猜。"""
     opts = []
     if partial["verb"] in RISKY:
         return opts       # 動手、拿走、給東西不替玩家猜對象：說了誰就是誰，對不上就不做
-    verbs = [partial["verb"]] if partial["verb"] not in (None, "other") else ["examine", "talk", "treat"]
     # 只給身邊的人和東西：「你自己」「四周」不當成猜測的選項（不會冒出「對你自己下手」）
     targets = [c for c in cands["targets"] if c["kind"] in ("person", "thing")]
     if partial.get("target"):
         targets = [c for c in targets if c["id"] == partial["target"]]
-    for v in verbs:
-        for c in targets[:4]:
+    for c in targets[:4]:
+        if partial["verb"] not in (None, "other"):
+            verbs = [partial["verb"]]
+        else:
+            verbs = [v for v in said_verbs(partial.get("text") or "") if v not in RISKY] or \
+                (["talk"] if c["kind"] == "person" else ["examine"])
+        for v in verbs:
+            if not doable(w, v, c):
+                continue
             opts.append({**partial, "verb": v, "target": c["id"], "label": f"{VERB_LABEL.get(v, v)}：{c['label']}"})
             if len(opts) >= 4:
                 return opts
@@ -578,7 +764,7 @@ def validate_llm_intent(raw, cands: dict, text: str) -> dict | None:
             "modality": raw.get("modality") if raw.get("modality") in MODALITIES else None,
             "purpose": raw.get("purpose") if raw.get("purpose") in PURPOSES else None,
             "hypothesis": text if raw["verb"] == "note" else None, "text": text,
-            "deep": any(x in text for x in INSIDE_WORDS)}
+            "deep": any(x in text for x in INSIDE_WORDS), "touch": wants_touch(text, raw["verb"])}
 
 
 def parse(w, text: str, llm=None) -> tuple[dict | None, list[dict]]:
@@ -597,7 +783,7 @@ def parse(w, text: str, llm=None) -> tuple[dict | None, list[dict]]:
             r = next((r for r in reads if r["verb"] == got["verb"]), None)
             if not r:
                 return it, opts        # 句子裡沒有明確的這種動作：不照 LLM 的讀法動手
-            tgt = risky_target(w, r, cands)
+            tgt = risky_target(w, r, cands, raw)
             got.update(target=tgt["id"] if tgt else None, theft=r["theft"])
             return (got, []) if tgt else (None, [])
         if got and got["target"] is None and got["verb"] in NEEDS_TARGET:

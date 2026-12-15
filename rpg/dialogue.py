@@ -14,7 +14,7 @@ from .content.npcs import CHATTER, NPCS, TALK
 
 TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend", "collect", "give_med",
               "work", "buy_med", "treat", "train", "borrow", "ask_loan", "ease", "repay_own", "pay_for", "bribe_release", "bail",
-              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools"}
+              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools", "sell_herbs", "buy_iron"}
 
 FREE_KINDS = {"accused"}     # 提醒按鈕（「你已經跟捕頭說過了」）：對方回一句就完，不花時間（player.TALK_TICKS 標 0）
 
@@ -225,7 +225,7 @@ def talk_actions(w, nid) -> list[dict]:
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     from . import herbs
 
-    for aid, label in herbs.talk_options(w, nid):
+    for aid, label in herbs.talk_options(w, nid) + herbs.sell_options(w, nid):
         out.append(act(aid, label, "role"))
     if nid == "bai" and n["status"] == "normal":
         from . import market
@@ -332,6 +332,9 @@ def start_talk(w, nid):
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
     # 偷了你錢的人：平常不提，偶爾當面招認（世界層擲骰，招認了玩家就知道是他；見 confess.py）
+    # 欠著對方過了期的帳：當面碰上了，對方多半先提帳（擲骰；sim.dun_on_talk），其餘的事下回再說
+    if sim.dun_on_talk(w, nid):
+        return
     line = confess.confession(w, nid) or accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
@@ -492,6 +495,11 @@ def state_line(w, nid) -> str | None:
         return speech.pick(w, nid, ["「沒事，摔了一跤。」說話時扯到傷口，眉頭一皺。", "「這點傷，死不了。」"])
     if n["stress"] >= 75:
         return speech.pick(w, nid, ["「最近煩心事多，你別見怪。」", "「唉……」一聲長嘆，好像有話卡在喉嚨裡。"])
+    from . import mood
+
+    blow = mood.recent_blow(w, nid)     # 剛吃過虧的人，不會說「還過得去」
+    if blow:
+        return speech.pick(w, nid, mood.SAY[blow])
     return None
 
 
@@ -709,7 +717,12 @@ def h_ask_self(w, nid, _):
             rebuff(w, nid)
             return
         else:
-            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))}")
+            from . import mood
+
+            blow = mood.recent_blow(w, nid)
+            # 不想跟你說心裡話，但身上的傷、病是藏不住的：不會嘴硬說「還過得去」
+            pool = mood.GUARDED.get(blow) or (T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))
+            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, pool)}")
         if n["stress"] >= 60:
             sim.beat(w, "action", f"可是{w.name(nid)}眼神閃了一下，看得出心裡壓著事。")
         elif n["stress"] >= 30 or n.get("need_fact"):
@@ -944,6 +957,34 @@ def qian_hint(w, nid) -> str:
             f"拖一天還要再加。」")
 
 
+# 上回跟同一個人借錢晚還了：再開口被拒時，對方說的理由是上回那筆（只換說法，肯不肯借的骰子不變——
+# 晚還那幾天的好感早已一天天扣在對方心裡，lend_chance 讀得到）。
+LATE_BEFORE = ["{n}擺擺手：「上回借你的錢，說好的日子你拖了{d}天才還。這回就免了吧。」",
+               "{n}搖搖頭：「上回那筆，過了日子{d}天我才拿回來。不是我小氣，這回……還是算了。」",
+               "{n}嘆了口氣：「上回說好幾天還，結果晚了{d}天。我這點本錢，經不起再等一回。」"]
+LATE_CN = dict(zip(range(1, 11), "一兩三四五六七八九十"))
+FORGIVEN_BEFORE = ["{n}擺擺手：「上回那筆我都沒跟你計較了，這回就別再開口了。」"]
+
+
+def late_before(w, nid) -> tuple[str, int] | None:
+    """玩家先前向這個人借的錢，有沒有晚還（或乾脆沒還、對方認了）。回傳 ("late", 晚了幾天) 或 ("forgiven", 0)；沒有就 None。
+    只讀已經發生的帳與事實，不改任何狀態。"""
+    worst = None
+    for ln in w.loans.values():
+        if ln["lender"] != nid or ln["borrower"] != "player":
+            continue
+        if ln["status"] in ("forgiven", "defaulted"):
+            return "forgiven", 0
+        if ln["status"] != "repaid" or not ln.get("fact"):
+            continue
+        paid = next((f["day"] for f in w.facts.values() if f["type"] in ("loan_repaid", "debt_paid_by")
+                     and ln["fact"] in (f.get("causes") or [])), None)
+        if paid is not None and paid > ln["due_day"]:
+            d = paid - ln["due_day"]
+            worst = max(worst or 0, d)
+    return ("late", worst) if worst else None
+
+
 def h_ask_loan(w, nid, _):
     asked = w.flags.setdefault("_loan_asked", {})
     asked[nid] = w.day
@@ -957,8 +998,13 @@ def h_ask_loan(w, nid, _):
         say(w, nid, f"{nm}嘆了口氣：「我自己手頭也緊，實在挪不出來。」" + qian_hint(w, nid))
         return
     if not w.roll(ask_loan_chance(w, nid)):
+        before = late_before(w, nid)
         if overdue:
             say(w, nid, f"{nm}擺擺手：「你外頭還有過了期沒還的帳吧？先把那頭了了，再來說。」")
+        elif before:
+            kind, d = before
+            pool = LATE_BEFORE if kind == "late" else FORGIVEN_BEFORE
+            say(w, nid, speech.pick(w, nid, pool).format(n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
         elif not friend:
             say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
         else:
@@ -1035,6 +1081,18 @@ def h_buy_tools(w, nid, _):
     from . import herbs
 
     herbs.buy(w, nid)
+
+
+def h_buy_iron(w, nid, _):
+    from . import herbs
+
+    herbs.buy_iron(w, nid)
+
+
+def h_sell_herbs(w, nid, _):
+    from . import herbs
+
+    herbs.sell(w, nid)
 
 
 def h_doctor_self(w, nid, _):
@@ -1178,7 +1236,7 @@ def h_alms(w, nid, _):
 HANDLERS = {
     "chat": h_chat, "ask_news": h_ask_news, "ask_about": h_ask_about, "ask_self": h_ask_self, "tell": h_tell,
     "give": h_give, "lend": h_lend, "collect": h_collect, "ease": h_ease, "give_med": h_give_med, "work": h_work,
-    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
+    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "sell_herbs": h_sell_herbs, "buy_iron": h_buy_iron, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
     "repay_own": h_repay_own, "pay_for": h_pay_for, "bribe_release": h_bribe_release, "bail": h_bail,
     "accuse": h_accuse, "accused": h_accuse, "promise": h_promise, "fortune": h_fortune, "alms": h_alms,
 }

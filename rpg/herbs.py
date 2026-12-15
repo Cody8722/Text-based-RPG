@@ -9,6 +9,12 @@
 - 藥鋤、藥簍向鎮上實際賣這種東西的人買（`seller_ids`：身上有 `goods["herb_tools"]` 這門貨的人），錢轉到對方身上；
   賣家的存貨是開局帶著的幾副，賣完了要等行商回鎮時拿錢跟行商進貨（`restock`），錢也從賣家轉給行商。
 - 藥鋤用久了會壞：每上山一趟擲一次骰（`TOOL_BREAK_PCT`），壞了要再買。
+- 藥鋤藥簍的三條來路、沒人賣時鎮上的人接手：見「跟賣家買工具」那一段。
+- 誰都能上山採（2026-12 Cody 決定）：不會草藥的人採得少，採回來的裡頭常混著認錯的草（`NOVICE_*`）；
+  自己看不出哪幾把是錯的（行囊裡只看得到總數），拿去賣時才被懂行的人挑出來扔掉。上山的趟數多了會慢慢熟練
+  （`player["herb_trips"]`）：採得多、採錯少。會草藥的人照原本的規則，不擲採錯的骰。
+  不會草藥的人不能擺藥草攤（不是他的手藝），採到的可以拿去濟世堂，大夫挑過、照自己的錢和需要收（`sell`）。
+- 一批藥草記成 `[採的那天, 採對的幾把, 採錯的幾把]`（存檔版本 6）。
 """
 
 from __future__ import annotations
@@ -30,6 +36,22 @@ GATHER_PCT = 55          # 每一把採不採得到（%）；下雨、身子虛�
 WILT_PCT = {1: 12, 2: 35, 3: 65}   # 採了幾天的藥草，每一把當天清晨枯掉的機率（%）；更久的照最高（夾到 97）
 WILT_MAX = 90
 
+# 不會草藥的人上山：起初每一把只有 NOVICE_PCT 採得到，採到的每一把有 NOVICE_WRONG 是認錯的草；
+# 每多上山一趟，採得到 +NOVICE_PCT_STEP、採錯 −NOVICE_WRONG_STEP，各自到上下限為止（擲骰照樣夾在 3～97%）
+NOVICE_PCT = 25
+NOVICE_PCT_STEP = 2
+NOVICE_PCT_MAX = 45      # 熟練了也還是比真懂草藥的人（GATHER_PCT）少
+NOVICE_WRONG = 50
+NOVICE_WRONG_STEP = 3
+NOVICE_WRONG_MIN = 8     # 再熟也偶爾認錯
+
+# 濟世堂收藥草：大夫自己挑過，只收採對的，一把給 BUY_PRICE 文；手邊的藥草夠用了（BUY_CAP）就不收，
+# 每天配藥用掉 BUY_USE 把（收來的藥草有去處，需要也會再長出來）
+BUYER = "bai"
+BUY_PRICE = 2
+BUY_CAP = 10
+BUY_USE = 2
+
 
 # ---------------------------------------------------------------- 身上的東西
 def inv(w) -> dict:
@@ -41,7 +63,21 @@ def batches(w) -> list:
 
 
 def count(w) -> int:
-    return sum(n for _, n in inv(w).get("herbs", []))
+    """玩家以為自己身上有幾把（採對的加上認錯的：自己分不出來）。"""
+    return sum(b[1] + b[2] for b in inv(w).get("herbs", []))
+
+
+def good(w) -> int:
+    """真正是藥草的幾把（世界的真實；玩家看不到這個數）。"""
+    return sum(b[1] for b in inv(w).get("herbs", []))
+
+
+def wrong(w) -> int:
+    return sum(b[2] for b in inv(w).get("herbs", []))
+
+
+def _tidy(w):
+    inv(w)["herbs"] = [b for b in batches(w) if b[1] + b[2] > 0]
 
 
 def has_tools(w) -> bool:
@@ -49,7 +85,7 @@ def has_tools(w) -> bool:
 
 
 def take(w, k: int) -> int:
-    """賣出 k 把（先賣最早採的）。回傳實際拿出來幾把。"""
+    """賣出 k 把採對的（先賣最早採的）。回傳實際拿出來幾把。"""
     left, got = k, 0
     for b in batches(w):
         use = min(left, b[1])
@@ -58,8 +94,30 @@ def take(w, k: int) -> int:
         got += use
         if not left:
             break
-    inv(w)["herbs"] = [b for b in batches(w) if b[1] > 0]
+    _tidy(w)
     return got
+
+
+def throw_wrong(w) -> int:
+    """懂行的人挑出認錯的草，扔掉。回傳扔了幾把。"""
+    n = wrong(w)
+    for b in batches(w):
+        b[2] = 0
+    _tidy(w)
+    return n
+
+
+def practice(w) -> int:
+    return w.player.get("herb_trips", 0)
+
+
+def gather_odds(w) -> tuple[float, float]:
+    """(每一把採得到的機率, 採到的每一把是認錯的機率)，都是 %。會草藥的人不會認錯（不擲那顆骰）。"""
+    if knows_herbs(w):
+        return GATHER_PCT, 0
+    t = practice(w)
+    return (min(NOVICE_PCT_MAX, NOVICE_PCT + NOVICE_PCT_STEP * t),
+            max(NOVICE_WRONG_MIN, NOVICE_WRONG - NOVICE_WRONG_STEP * t))
 
 
 def knows_herbs(w) -> bool:
@@ -74,10 +132,14 @@ def carried_words(w) -> list[str]:
     out = []
     n = count(w)
     if n:
-        old = any(w.day - d >= 1 for d, k in batches(w) if k)
+        old = any(w.day - b[0] >= 1 for b in batches(w))
         out.append(f"{n}把藥草" + ("（有些不是今天採的）" if old else ""))
     if has_tools(w):
-        out.append("藥鋤和藥簍")
+        out.append("自己綁的藥鋤和藥簍" if crude(w) else "藥鋤和藥簍")
+    if inv(w).get(WOOD):
+        out.append("一根木柄和一捆藤條")
+    if inv(w).get(IRON):
+        out.append(f"{inv(w)[IRON]}塊舊鐵件")
     return out
 
 
@@ -86,14 +148,15 @@ def actions(w) -> list[dict]:
     """鎮口：上山採藥（或說明為什麼不行）。"""
     from .content.locations import NIGHT_PERIODS
     from .player import act_
-    if w.player["location"] != "gate" or w.period in NIGHT_PERIODS or not knows_herbs(w):
+    if w.player["location"] != "gate" or w.period in NIGHT_PERIODS:
         return []
     if w.player.get("gathered_day") == w.day:
         return [act_("gather_late", "今天已經上過一趟山了，好找的都挖過了，明天再去", "here", hint="info")]
     if w.period not in GATHER_PERIODS:
         return [act_("gather_late", "想上山採藥，可這時候出發，天黑前回不來，明天趁早吧", "here", hint="info")]
     if not has_tools(w):
-        return [act_("gather_no_tool", "想上山採藥，可手邊沒有藥鋤和藥簍（市集的雜貨攤有賣）", "here", hint="info")]
+        return [act_("gather_no_tool", "想上山採藥，可手邊沒有藥鋤和藥簍（鎮上有人賣，行商路過也帶；"
+                     "或是自己找木料、鐵件綁一副）", "here", hint="info")]
     return [act_("gather", "出鎮上山採些藥草", "here")]
 
 
@@ -101,7 +164,11 @@ GATHER_DONE = ["你出了鎮口，往後山的林子裡鑽，{how}，兩個時�
                "你沿著山溪往上走，翻石頭、扒草叢，{how}，忙了兩個時辰，藥簍裡有了{n}把藥草。",
                "你在後山的坡上找了兩個時辰，{how}，回來時數了數，一共{n}把藥草。"]
 GATHER_HOW = ["挖了些根、掐了些葉", "認準了幾叢車前、蒲公英", "在背陰的石縫裡找到幾株好的"]
+GATHER_HOW_NOVICE = ["哪些是藥、哪些是野草，你其實認不太準，看著像的就挖", "照著聽來的樣子找，葉子長得差不多的都掐了些",
+                     "挖了幾叢自己覺得像藥的"]
+GATHER_HOW_PRACTICED = ["比起頭幾回，眼睛利了些", "這回認得比較有把握了", "認熟了幾種常見的，挖得順手多了"]
 GATHER_NONE = "你在後山轉了兩個時辰，{why}，藥簍裡空空的，只好兩手空空地回到鎮上。"
+PRACTICED_TRIPS = 6      # 不會草藥的人上山幾趟之後，旁白改說「認得比較有把握了」（只影響措辭）
 
 
 def gather(w):
@@ -109,22 +176,34 @@ def gather(w):
     from . import market
 
     w.player["gathered_day"] = w.day
-    pct = GATHER_PCT * market.vigor(w) / (2 if w.weather == "雨" else 1)
+    base, wrong_pct = gather_odds(w)
+    novice = not knows_herbs(w)
+    pct = base * market.vigor(w) / (2 if w.weather == "雨" else 1) * (CRUDE_YIELD if crude(w) else 1)
     n = sum(1 for _ in range(GATHER_TRIES) if w.roll(pct))
+    bad = sum(1 for _ in range(n) if w.roll(wrong_pct)) if novice else 0
+    w.player["herb_trips"] = practice(w) + 1
     if n:
         bs = batches(w)
         if bs and bs[-1][0] == w.day:
-            bs[-1][1] += n
+            bs[-1][1] += n - bad
+            bs[-1][2] += bad
         else:
-            bs.append([w.day, n])
-        sim.beat(w, "action", speech.pick(w, "_gather", GATHER_DONE).format(
-            n=n, how=speech.pick(w, "_gather_how", GATHER_HOW)))
+            bs.append([w.day, n - bad, bad])
+        if novice:
+            how = speech.pick(w, "_gather_how_n", GATHER_HOW_PRACTICED if practice(w) > PRACTICED_TRIPS
+                              else GATHER_HOW_NOVICE)
+        else:
+            how = speech.pick(w, "_gather_how", GATHER_HOW)
+        # 採到幾把是玩家自己數的（認錯的也算進去，自己分不出來）
+        sim.beat(w, "action", speech.pick(w, "_gather", GATHER_DONE).format(n=n, how=how))
     else:
         why = "雨下個不停，山路又濕又滑" if w.weather == "雨" else "好找的都被人挖過了"
         sim.beat(w, "action", GATHER_NONE.format(why=why))
-    if w.roll_logged("herb_tool_break", TOOL_BREAK_PCT):
-        inv(w)[TOOL] = 0
-        sim.beat(w, "action", "下山時藥鋤的木柄「喀」一聲斷了，要再採藥，得另外買一把。")
+    if w.roll_logged("herb_tool_break", CRUDE_BREAK_PCT if crude(w) else TOOL_BREAK_PCT, crude=crude(w)):
+        made = crude(w)
+        lose_tools(w)
+        sim.beat(w, "action", "下山時自己綁的藥鋤散了架，藤條鬆了、鐵件也崩了口，要再採藥，得另外弄一副。" if made else
+                 "下山時藥鋤的木柄「喀」一聲斷了，要再採藥，得另外買一把。")
     from .player import footprint
 
     footprint(w, f"頭一回上山採藥，採到{n}把藥草。", key="gather")
@@ -134,6 +213,7 @@ def gather(w):
 # ---------------------------------------------------------------- 枯掉
 def daily(w):
     """清晨：隔了夜的藥草，每一把各擲一次骰會不會枯。只有身上真的有藥草才擲。"""
+    buyer_daily(w)
     if not inv(w).get("herbs"):
         return
     lost = 0
@@ -142,17 +222,92 @@ def daily(w):
         if age < 1:
             continue
         pct = WILT_PCT.get(age, WILT_MAX)
-        gone = sum(1 for _ in range(b[1]) if w.roll(pct))
-        b[1] -= gone
-        lost += gone
-    inv(w)["herbs"] = [b for b in batches(w) if b[1] > 0]
+        for i in (1, 2):      # 採對的、認錯的一樣會蔫
+            gone = sum(1 for _ in range(b[i]) if w.roll(pct))
+            b[i] -= gone
+            lost += gone
+    _tidy(w)
     if lost:
         left = count(w)
         sim.beat(w, "system", f"擱了一夜，有{lost}把藥草蔫了、發黃，賣不出去了，只好扔掉。"
                  + (f"還剩{left}把能賣。" if left else ""))
 
 
+# ---------------------------------------------------------------- 濟世堂收藥草
+def buyer_stash(w) -> int:
+    return (w.npcs[BUYER].get("goods") or {}).get("herbs", 0) if BUYER in w.npcs else 0
+
+
+def buyer_daily(w):
+    """大夫每天配藥用掉幾把收來的藥草（不擲骰；收過才有）。"""
+    if buyer_stash(w):
+        w.npcs[BUYER]["goods"]["herbs"] = max(0, buyer_stash(w) - BUY_USE)
+
+
+def sell_options(w, nid: str) -> list[tuple[str, str]]:
+    n = w.npcs[nid]
+    if nid != BUYER or n["status"] != "normal" or n.get("bedridden") or not count(w):
+        return []
+    return [("sell_herbs", f"把身上的藥草拿給{w.name(nid)}看看收不收")]
+
+
+def sell(w, nid: str):
+    """大夫一把一把挑過：認錯的挑出來扔掉（玩家這才知道），採對的照自己手邊缺多少、錢夠不夠收。"""
+    from .dialogue import say
+
+    bad = throw_wrong(w)
+    lines = []
+    if bad:
+        lines.append(f"{w.name(nid)}把藥草攤在櫃上一把一把翻，挑出{bad}把撥到一邊：「這些不是藥，長得像罷了，"
+                     "有的還吃不得。」順手扔進了簍子。")
+    have = good(w)
+    want = max(0, BUY_CAP - buyer_stash(w))
+    k = min(have, want, w.money(nid) // BUY_PRICE)
+    if k:
+        take(w, k)
+        w.transfer(nid, "player", k * BUY_PRICE)
+        goods = w.npcs[nid].setdefault("goods", {})
+        goods["herbs"] = goods.get("herbs", 0) + k
+        lines.append(f"「剩下這{k}把還行，一把{BUY_PRICE}文，我收了。」" if bad else
+                     f"{w.name(nid)}一把一把翻過，點點頭：「{k}把，一把{BUY_PRICE}文，我收了。」")
+        if have > k:
+            lines.append("「其餘的我這幾天用不上，你拿去別處問問吧。」")
+    elif have:
+        lines.append("「藥草我手邊還夠用，這幾天不收了。」" if not want else "「這陣子手頭緊，收不起。」")
+    elif not bad:
+        lines.append("「你這兒沒什麼能用的。」")
+    say(w, nid, "".join(lines))
+
+
 # ---------------------------------------------------------------- 跟賣家買工具
+# 藥鋤藥簍有三條來路（2026-12 Cody 決定，甲 2 選 BCD）：
+# - 跟賣這門貨的鎮民買（開局是雜貨攤，`TOOL_PRICE`）；存貨拿自己的錢跟行商進（`restock`）。
+# - 行商在鎮上時也直接賣，比鎮上貴（`TRADER_PRICE`）；貨是他從鎮外帶進來的（`trader_arrives`）。
+# - 自己綁一副（`make`）：木柄、藤條上山自己砍（`cut_wood`），鐵件跟船家買船上換下來的舊鐵、或跟行商買；
+#   綁出來的比較爛（`CRUDE_*`：採得少、容易壞）。
+# 賣這門貨的鎮民都不在了（走了、倒了、被抓），鎮上的人每天擲骰看有沒有人動念接手（`takeover`）：
+# 接手的人要有本錢，貨照樣拿自己的錢跟行商進。誰都不會被搬到玩家身邊。
+TRADER = "hu"
+TRADER_PRICE = 34        # 行商直接賣一副的價錢（比鎮上貴）
+TRADER_CARRY = 2         # 行商每回進鎮隨身帶幾副（從鎮外帶進來）
+IRON = "iron"
+IRON_NAME = "一塊舊鐵件"
+IRON_PRICE = {"laohe": 6, "hu": 9}     # 船家賣船上換下來的舊鐵；行商的貴些
+IRON_SELLERS = ("laohe", TRADER)
+BOAT_IRON = 2            # 船家開局手邊有幾塊換下來的舊鐵
+TRADER_IRON = 3          # 行商每回進鎮隨身帶幾塊
+WOOD = "wood"
+WOOD_TICKS = 6           # 上山砍木柄、割藤條：一個時辰
+WOOD_PCT = 80            # 找得到合用的木頭、藤條（下雨、身子虛打折）
+MAKE_TICKS = 6           # 自己綁一副：一個時辰
+MAKE_PCT = 70            # 綁得成（不成就是木柄劈了，鐵件還在）
+CRUDE = "herb_tools_crude"
+CRUDE_BREAK_PCT = 20     # 自己綁的每上山一趟壞掉的機率（買的是 TOOL_BREAK_PCT）
+CRUDE_YIELD = 0.8        # 自己綁的挖起來不順手，每把採得到的機率打八折
+TAKEOVER_PCT = 20        # 賣藥鋤的鎮民都不在時，每天有人動念接手的機率
+TAKEOVER_CAPITAL = 45    # 要有這麼多錢才接得起（進貨的本錢加上撐幾天）
+
+
 def seller_ids(w) -> list[str]:
     return [nid for nid, n in w.npcs.items() if TOOL in (n.get("goods") or {})]
 
@@ -161,40 +316,184 @@ def stock(w, nid: str) -> int:
     return (w.npcs[nid].get("goods") or {}).get(TOOL, 0)
 
 
+def price(nid: str) -> int:
+    return TRADER_PRICE if nid == TRADER else TOOL_PRICE
+
+
+def crude(w) -> bool:
+    return bool(inv(w).get(CRUDE))
+
+
+def lose_tools(w):
+    inv(w)[TOOL] = 0
+    inv(w).pop(CRUDE, None)
+
+
 def talk_options(w, nid: str) -> list[tuple[str, str]]:
-    """談話選單：會採藥、手邊沒有工具的人，可以跟賣這門貨的人買。"""
+    """談話選單：手邊沒有工具的人，可以跟賣這門貨的人買；要自己綁的，可以跟有舊鐵的人買鐵件。"""
     n = w.npcs[nid]
-    if TOOL not in (n.get("goods") or {}) or n["status"] != "normal" or not knows_herbs(w) or has_tools(w):
+    if n["status"] != "normal" or n.get("bedridden") or has_tools(w):
         return []
-    if stock(w, nid) <= 0:
-        return [("buy_tools", f"問問{w.name(nid)}還有沒有藥鋤、藥簍")]
-    if w.player["money"] < TOOL_PRICE:
-        return []
-    return [("buy_tools", f"跟{w.name(nid)}買{TOOL_NAME}（{TOOL_PRICE}文）")]
+    out = []
+    if TOOL in (n.get("goods") or {}):
+        if stock(w, nid) <= 0:
+            out.append(("buy_tools", f"問問{w.name(nid)}還有沒有藥鋤、藥簍"))
+        elif w.player["money"] >= price(nid):
+            out.append(("buy_tools", f"跟{w.name(nid)}買{TOOL_NAME}（{price(nid)}文）"))
+    if nid in IRON_SELLERS and iron_stock(w, nid) > 0 and not inv(w).get(IRON) and \
+            w.player["money"] >= IRON_PRICE[nid]:
+        out.append(("buy_iron", f"跟{w.name(nid)}買{IRON_NAME}，自己綁藥鋤用（{IRON_PRICE[nid]}文）"))
+    return out
 
 
 def buy(w, nid: str):
     from .dialogue import say
 
+    cost = price(nid)
     if stock(w, nid) <= 0:
-        say(w, nid, f"{w.name(nid)}攤開手：「藥鋤？上回那幾把都賣光啦，得等行商下回帶貨來。」")
+        if nid == TRADER:
+            say(w, nid, f"{w.name(nid)}搖搖頭：「這趟帶的藥鋤都出手了，下回吧。」")
+        else:
+            say(w, nid, f"{w.name(nid)}攤開手：「藥鋤？上回那幾把都賣光啦，得等行商下回帶貨來。」")
         return
-    if w.player["money"] < TOOL_PRICE:
-        say(w, nid, f"{w.name(nid)}瞄了瞄你的錢袋：「{TOOL_PRICE}文，一文都不能少。」")
+    if w.player["money"] < cost:
+        say(w, nid, f"{w.name(nid)}瞄了瞄你的錢袋：「{cost}文，一文都不能少。」")
         return
-    w.transfer("player", nid, TOOL_PRICE)
+    w.transfer("player", nid, cost)
     w.npcs[nid]["goods"][TOOL] -= 1
+    lose_tools(w)
     inv(w)[TOOL] = 1
     w.adjust_opinion(nid, "player", 1)
-    say(w, nid, f"{w.name(nid)}從攤子底下抽出一把藥鋤、一隻竹編的藥簍：「{TOOL_PRICE}文。鋤頭是鐵打的，別拿去撬石頭就好。」")
+    if nid == TRADER:
+        say(w, nid, f"{w.name(nid)}從貨擔裡翻出一把藥鋤、一隻藥簍：「{cost}文。府城的鐵匠打的，鎮上可買不到這麼好的。」")
+    else:
+        say(w, nid, f"{w.name(nid)}從攤子底下抽出一把藥鋤、一隻竹編的藥簍：「{cost}文。鋤頭是鐵打的，別拿去撬石頭就好。」")
 
 
 def restock(w, trader: str):
-    """行商回鎮：賣藥鋤的人拿自己的錢跟行商進貨（錢從賣家轉給行商）；錢不夠就少進。"""
+    """行商回鎮：賣藥鋤的鎮民拿自己的錢跟行商進貨（錢從賣家轉給行商）；錢不夠就少進。"""
     for nid in seller_ids(w):
         n = w.npcs[nid]
-        if n["status"] != "normal":
+        if nid == trader or n["status"] != "normal":
             continue
         while n["goods"][TOOL] < TOOL_STOCK_MAX and w.money(nid) >= TOOL_COST * 2:
             w.transfer(nid, trader, TOOL_COST)
             n["goods"][TOOL] += 1
+
+
+def trader_arrives(w, trader: str):
+    """行商進鎮：先賣貨給鎮上賣藥鋤的人（他們付錢），自己再隨身帶幾副、幾塊鐵件直接賣（從鎮外帶進來的貨）。"""
+    restock(w, trader)
+    goods = w.npcs[trader].setdefault("goods", {})
+    goods[TOOL] = max(goods.get(TOOL, 0), TRADER_CARRY)
+    goods[IRON] = max(goods.get(IRON, 0), TRADER_IRON)
+
+
+# ---------------------------------------------------------------- 自己綁一副
+def iron_stock(w, nid: str) -> int:
+    return (w.npcs[nid].get("goods") or {}).get(IRON, 0) if nid in w.npcs else 0
+
+
+def buy_iron(w, nid: str):
+    from .dialogue import say
+
+    cost = IRON_PRICE.get(nid, 0)
+    if not cost or iron_stock(w, nid) <= 0 or w.player["money"] < cost:
+        say(w, nid, f"{w.name(nid)}擺擺手：「沒了沒了，舊鐵早給人收走啦。」")
+        return
+    w.transfer("player", nid, cost)
+    w.npcs[nid]["goods"][IRON] -= 1
+    inv(w)[IRON] = inv(w).get(IRON, 0) + 1
+    if nid == "laohe":
+        say(w, nid, f"{w.name(nid)}從船艙底下摸出一塊鏽了半邊的舊鐵箍：「船上換下來的，{cost}文拿去。磨一磨還能用。」")
+    else:
+        say(w, nid, f"{w.name(nid)}挑了一塊鐵片給你：「{cost}文。拿去讓人敲一敲，當鋤頭使也湊合。」")
+
+
+def make_actions(w) -> list[dict]:
+    """手邊沒有藥鋤：鎮口可以上山砍木柄、割藤條；木料、鐵件都齊了，到哪兒都能坐下來自己綁一副。"""
+    from .content.locations import NIGHT_PERIODS
+    from .player import act_
+    if has_tools(w) or w.period in NIGHT_PERIODS:
+        return []
+    out = []
+    if w.player["location"] == "gate" and not inv(w).get(WOOD) and w.period in GATHER_PERIODS and \
+            w.player.get("wood_day") != w.day:
+        out.append(act_("cut_wood", "上山砍根木柄、割些藤條，回來自己綁藥鋤藥簍", "here"))
+    if inv(w).get(WOOD) and inv(w).get(IRON):
+        out.append(act_("make_tools", "拿木柄、藤條和鐵件，自己綁一副藥鋤藥簍", "here"))
+    return out
+
+
+def cut_wood(w):
+    from . import market
+
+    w.player["wood_day"] = w.day
+    pct = WOOD_PCT * market.vigor(w) / (2 if w.weather == "雨" else 1)
+    if w.roll(pct):
+        inv(w)[WOOD] = 1
+        sim.beat(w, "action", "你上了後山，挑了一根粗細合手的硬木砍下來當柄，又割了一捆青藤，揹著下山。"
+                 + ("" if inv(w).get(IRON) else "要綁成藥鋤，還缺一塊鐵。"))
+    else:
+        why = "雨下得山路濕滑，" if w.weather == "雨" else ""
+        sim.beat(w, "action", f"你在後山轉了一個時辰，{why}合用的木頭不是太粗就是太脆，只好空手回來。")
+    sim.advance(w, WOOD_TICKS)
+
+
+def make(w):
+    """自己綁：擲骰綁不綁得成；綁成了是一副比較爛的（`CRUDE_*`）；綁不成木柄劈了，鐵件還在。"""
+    inv(w)[WOOD] = 0
+    if w.roll(MAKE_PCT):
+        inv(w)[IRON] = max(0, inv(w).get(IRON, 0) - 1)
+        inv(w)[TOOL] = 1
+        inv(w)[CRUDE] = True
+        sim.beat(w, "action", "你把鐵件在石頭上磨出刃口，楔進木柄，用藤條一圈圈紮緊，又編了個歪歪扭扭的藥簍。"
+                 "看著不怎麼樣，總算能用。")
+    else:
+        sim.beat(w, "action", "你把鐵件往木柄裡楔，用力一敲，木柄「啪」地從中間劈開了。鐵件還在，木頭得另外再找。")
+    sim.advance(w, MAKE_TICKS)
+
+
+# ---------------------------------------------------------------- 有人接手這門生意
+def active_sellers(w) -> list[str]:
+    return [nid for nid in seller_ids(w) if nid != TRADER and w.npcs[nid]["status"] == "normal"
+            and not w.npcs[nid].get("bedridden")]
+
+
+def takeover_candidates(w) -> list[str]:
+    return [nid for nid, n in w.npcs.items()
+            if n["status"] == "normal" and not n.get("bedridden") and not n.get("child")
+            and nid != TRADER and TOOL not in (n.get("goods") or {}) and w.money(nid) >= TAKEOVER_CAPITAL]
+
+
+def takeover_weight(w, nid: str) -> float:
+    n = w.npcs[nid]
+    return n["traits"].get("greed", 5) + (4 if n.get("work") == "market" else 0) + 1
+
+
+def takeover(w):
+    """每天清晨：鎮上賣藥鋤的人都不在了（走了、倒了、被抓），擲骰看有沒有人動念接手。
+    接手的人拿自己的錢跟行商進貨（行商在鎮上就當場進，不在就等他回來）。不排定哪天一定有人接。"""
+    if not seller_ids(w) or active_sellers(w):
+        return
+    cands = takeover_candidates(w)
+    if not cands or not w.roll(TAKEOVER_PCT):
+        return
+    weights = [takeover_weight(w, c) for c in cands]
+    r = w.rng.random() * sum(weights)
+    who = cands[-1]
+    for c, wt in zip(cands, weights):
+        r -= wt
+        if r < 0:
+            who = c
+            break
+    gone = next((s for s in seller_ids(w) if s != TRADER), None)
+    w.npcs[who].setdefault("goods", {})[TOOL] = 0
+    w.npcs[who]["took_over_day"] = w.day
+    w.flags.setdefault("_takeovers", []).append({"day": w.day, "who": who, "from": gone})
+    if w.free(TRADER):
+        restock(w, TRADER)
+    roles = {"who": who} | ({"from": gone} if gone else {})
+    fid = w.add_fact("took_over_trade", roles, place="market", secrecy="public", importance=2,
+                     known_by=[who] + [n for n in w.present_npcs("market") if n != who])
+    w.flags.setdefault("_town_news", []).append(fid)
