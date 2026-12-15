@@ -634,8 +634,12 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
                         for g in gates if g["node"])
         if not near_gate and roll(rng, WATER_GATE_PCT):
             gates.append({"id": f"water{side}", "node": None, "side": side, "to": "water", "xy": xy})
-    log("城門", "、".join(f"{ZH[g['side']]}（{ {'road': '官道', 'mountain': '上山', 'other': '旁門', 'water': '水門'}[g['to']] }）"
-                         for g in gates))
+    # 城門的名字：同一個鎮裡同類的門不只一個，就在前面加方位（北水門、南水門），不讓兩個門同名
+    word = {"road": "官道", "mountain": "上山", "other": "旁門", "water": "水門"}
+    for g in gates:
+        same = sum(1 for o in gates if o["to"] == g["to"])
+        g["name"] = (ZH[g["side"]] + word[g["to"]]) if same > 1 else word[g["to"]]
+    log("城門", "、".join(f"{ZH[g['side']]}（{g['name']}）" for g in gates))
 
     town["wall"] = _wall(town, h, n, field, gates, nodes, mains, mountain, rng)
     log("城牆", f"{len(town['wall'])} 個轉折")
