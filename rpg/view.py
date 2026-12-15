@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import bonds, player as player_mod
-from . import mind, promises, rapport, speech, talents, verdicts
+from . import herbs, mind, promises, rapport, speech, talents, verdicts
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -314,7 +314,7 @@ def player_panel(w) -> dict:
         "health_word": tired_health(w),
         "prowess_word": "身手了得" if pw >= 8 else "練過幾年" if pw >= 6 else "略懂拳腳" if pw >= 4.5 else "手無縛雞之力",
         "medicine": p["inventory"].get("medicine", 0),
-        "herbs": sum(n for _, n in p["inventory"].get("herbs", [])),
+        "herbs": herbs.count(w),     # 玩家以為的把數（認錯的自己分不出來）
         "herb_tools": p["inventory"].get("herb_tools", 0) > 0,
         "debts": debts,
         "owed": owed,

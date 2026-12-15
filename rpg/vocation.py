@@ -39,10 +39,19 @@ WORK_PER_DAY = 2      # 一天最多做幾趟活（每趟一個時辰）
 STALL = {
     "lore": ("在市集擺張桌子，替人代寫書信", "替人寫了幾封家書、念了兩張契紙", 3, 50),
     "medicine_trad": ("在市集擺攤替人看病", "替人號脈、看舌苔、開了方子", 4, 40),
-    "herbal": ("在市集擺攤賣些自己配的藥草", "把配好的藥草一小包一小包地賣出去", 4, 50),   # 自己上山採的鮮藥草：要本錢、會枯，一包賣得比代寫書信貴一點
+    "herbal": ("在市集擺攤賣些自己配的藥草", "把配好的藥草一小包一小包地賣出去", 5, 50),   # 自己上山採的鮮藥草：要本錢、會枯、採一趟花掉整個早上，一包賣得比代寫書信貴（4 文時郎中比扛貨還窮，2026-12-14 Cody 定 5 文）
     "medicine_modern": ("在市集擺攤替人看病", "替人看了傷口、問了病情", 4, 40),
     "trade": ("在市集替攤販吆喝、幫人估貨抽成", "替人看貨、喊價，抽了幾成佣錢", 3, 50),
     "engineering": ("在市集擺攤替人修補家什", "補了兩口鍋、修了一把斷了柄的鋤頭", 3, 50),
+}
+# 只來了一位客人的時候：做了多少事照實寫（第三輪試玩：收 12 文和收 3 文寫的是同一句「替人寫了幾封家書」）
+STALL_ONE = {
+    "lore": "等了半天，只替一個人寫了封家書",
+    "medicine_trad": "只有一個人上門，號了脈、開了張方子",
+    "herbal": "只賣出去一小包藥草",
+    "medicine_modern": "只有一個人上門，看了看傷口、問了問病情",
+    "trade": "只替一個攤販喊了一回價，抽了點佣錢",
+    "engineering": "只補了一口鍋",
 }
 # 擺攤的敘事框：一天可能擺兩趟，同一句天天出現會很膩，輪著用（措辭用文字專用亂數，不動世界）
 STALL_DONE = ["你{label}，一個時辰下來，{done}，收了{pay}文。",
@@ -162,7 +171,8 @@ def do_stall(w, domain: str):
     color = market.stall_color(w, domain, odds) + ("帶來的藥草賣光了，後來的客人只好空手走。" if sold_out else "")
     if pay:
         w.add_money("player", pay)
-        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done, pay=pay) + color)
+        done_now = STALL_ONE.get(domain, done) if customers == 1 else done     # 做了多少事照實寫
+        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done_now, pay=pay) + color)
         line = market.add_rep(w, market.family(domain), 1)
         if line:
             sim.beat(w, "action", market.REP_LINES[line])
