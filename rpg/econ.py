@@ -183,7 +183,10 @@ def choose(w, policy: str, state: dict) -> str:
                     return f"move:{nxt}"
             return kinds[k]
     if not vocation.can_work(w):
-        return "wait"
+        # 今天的活做完了：往住處走（有了地圖，住處可能很遠，等到入夜才走就趕不上睡）
+        home = "inn" if policy != "frugal" and p["money"] >= 40 else "temple"
+        nxt = path_step(w, loc, home)
+        return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
     # 熟人那裡的零活：好感夠的話，跟在場的店家聊聊、問問有沒有活
     for a in acts:
         if a["id"].startswith("talk:") and state.get("asked", {}).get(a["id"]) != w.day:
