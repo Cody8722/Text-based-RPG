@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,10 @@ from rpg.narrator import Narrator
 from rpg.server import make_handler
 
 NODE = shutil.which("node")
+
+# 瀏覽器測試固定玩同一局（世界種子＋出身順序），結果才不會隨開局運氣時過時不過。
+# 改了世界規則、這一局剛好見聞不到兩條或選項不到十個時，這裡會穩定地失敗：換一個種子即可，不要放寬檢查。
+E2E_SEED = int(os.environ.get("RPG_E2E_SEED") or 7)
 
 
 def node_env():
@@ -36,13 +41,13 @@ def has_playwright() -> bool:
 @unittest.skipUnless(has_playwright(), "node + playwright not available")
 class UiEndToEndTests(unittest.TestCase):
     def _serve(self, narrator, game=None):
-        game = game or Game(save_dir=tempfile.mkdtemp(), narrator=narrator)
+        game = game or Game(save_dir=tempfile.mkdtemp(), narrator=narrator, offer_rng=random.Random(E2E_SEED))
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(game, debug=False))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
 
     def _run(self, url, expect_narration, script="ui_e2e.js"):
-        r = subprocess.run([NODE, os.path.join(ROOT, "tests", script), url, "1" if expect_narration else "0"],
+        r = subprocess.run([NODE, os.path.join(ROOT, "tests", script), url, "1" if expect_narration else "0", str(E2E_SEED)],
                            env=node_env(), capture_output=True, text=True, timeout=240)
         line = (r.stdout.strip().splitlines() or ["{}"])[-1]
         out = json.loads(line)
