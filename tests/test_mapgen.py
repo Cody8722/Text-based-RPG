@@ -168,6 +168,12 @@ class HardConditions(unittest.TestCase):
                     self.assertGreaterEqual(abs(ax - bx) + abs(ay - by), t["pitch"], s)
         self.assertGreaterEqual(bent, 30)
 
+    def test_gate_names_unique(self):
+        """同一個鎮的城門名字不重複（兩個水門就叫北水門、南水門）。"""
+        for s in range(1, 61):
+            names = [g["name"] for g in gen(s)["gates"]]
+            self.assertEqual(len(names), len(set(names)), (s, names))
+
     def test_places_spread_over_wards(self):
         """地點分散：坊夠多時，一個坊只放一個地點（市不算）。"""
         for s in range(1, 41):

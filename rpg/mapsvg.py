@@ -172,8 +172,15 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
     t = m["town"]
     if t.get("wall"):
         out.append(f'<polygon points="{" ".join(f"{x},{y}" for x, y in t["wall"])}" fill="#efe6d2" fill-opacity="0.6"/>')
-    # 河：曲線，粗細照河寬
-    pts, ws = m["river"]["line"], m["river"]["w"]
+    # 山溪：從山谷流進河，越往山裡越細
+    for st in deco["streams"]:
+        p = st["pts"]
+        for k in range(len(p) - 1):
+            w = st["w"] * (1 - k / len(p)) + 0.6
+            out.append(f'<line x1="{p[k][0]}" y1="{p[k][1]}" x2="{p[k + 1][0]}" y2="{p[k + 1][1]}" stroke="#5b7b8a" '
+                       f'stroke-width="{w:.1f}" stroke-linecap="round"/>')
+    # 河：曲線，粗細照河寬（源頭那段收細）
+    pts, ws = m["river"]["line"], deco["river_w"]
     for k in range(len(pts) - 1):
         (x1, y1), (x2, y2) = pts[k], pts[k + 1]
         out.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#5b7b8a" '
@@ -243,7 +250,7 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
     for g in m["gates"]:
         x, y = nodes[g["node"]]["xy"] if g["node"] else g["xy"]
         out.append(f'<rect x="{x * PX - 3}" y="{y * PX - 3}" width="16" height="16" fill="#8a3b2a"/>')
-        word = GATE_WORD[g["to"]]
+        word = g.get("name") or GATE_WORD[g["to"]]
         tx = x * PX - 6 - len(word) * 11 if g["side"] == "W" else x * PX + 16
         texts.append(f'<text x="{tx}" y="{y * PX + 9}" font-size="11" fill="#8a3b2a" stroke="#f4efe3" stroke-width="3" '
                      f'paint-order="stroke">{word}</text>')

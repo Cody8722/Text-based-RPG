@@ -30,12 +30,102 @@ def decorate(m: dict) -> dict:
         lanes = _crop_lanes(lanes, b.get("shape"))
         out["blocks"][b["id"]] = {"style": style, "items": items}
         out["lanes"][b["id"]] = lanes
+    if m["town"].get("wall"):
+        out["blocks"]["outer"] = {"style": "outer", "items": _outer(m, rng)}
+        out["lanes"]["outer"] = []
     terr = _Terrain(m, river_cells)
     out["roads"] = _roads(m, terr)
     out["ferries"] = _ferries(m, terr, out["roads"], rng)
     out["fields"] = _fields(m, terr, out["roads"], rng)
     out["villages"] = _villages(m, terr, out["roads"], out["fields"], rng)
     out["mountains"] = _mountains(m, terr, rng)
+    out["streams"] = _streams(m, terr, rng)
+    out["river_w"] = _taper(m["river"]["w"])
+    return out
+
+
+def _taper(ws):
+    """源頭那段河收細：前三成的點從細細一道慢慢放寬到原本的河寬，看得出是從山裡流出來的。"""
+    k = max(2, len(ws) // 3)
+    return [max(3, w * (25 + 75 * i // k) // 100) if i < k else w for i, w in enumerate(ws)]
+
+
+def _streams(m, terr, rng):
+    """山溪：從河的源頭、和上游幾處，沿著山谷（水往下流的路，倒著走）往山裡爬，畫成越上去越細的一道。
+
+    水往哪流照粗格高度算最陡的下坡；倒著走就是往上游。只是畫面，不改河、不改地形。
+    """
+    n = terr.n
+    hh = terr.h
+
+    def down(c):
+        x, y = c % n, c // n
+        best, bi = hh[c], -1
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                xx, yy = x + dx, y + dy
+                if (dx or dy) and 0 <= xx < n and 0 <= yy < n and hh[yy * n + xx] < best:
+                    best, bi = hh[yy * n + xx], yy * n + xx
+        return bi
+
+    ups = {}
+    for c in range(n * n):
+        d = down(c)
+        if d >= 0:
+            ups.setdefault(d, []).append(c)
+    acc = [1] * (n * n)
+    for c in sorted(range(n * n), key=lambda k: (hh[k], k), reverse=True):
+        d = down(c)
+        if d >= 0:
+            acc[d] += acc[c]
+    river = terr.river
+
+    def climb(c, start, steps):
+        pts = [start]
+        seen = {c}
+        for _ in range(steps):
+            cand = [u for u in ups.get(c, []) if u not in seen and (u % n, u // n) not in river]
+            if cand:
+                c = max(cand, key=lambda u: (acc[u], -u))
+            else:
+                # 粗格上沒有流進來的格：往比這裡高、但高得最少的鄰格走（沿著谷底往上）
+                x0, y0 = c % n, c // n
+                up = [yy * n + xx for xx in (x0 - 1, x0, x0 + 1) for yy in (y0 - 1, y0, y0 + 1)
+                      if 0 <= xx < n and 0 <= yy < n and yy * n + xx not in seen
+                      and (xx, yy) not in river and hh[yy * n + xx] > hh[c]]
+                if not up:
+                    break
+                c = min(up, key=lambda u: (hh[u], u))
+            seen.add(c)
+            x, y = terr.center(c % n, c // n)
+            pts.append([x + rng.randint(-4, 4), y + rng.randint(-4, 4)])
+        return pts
+
+    def cell(x, y):
+        return min(n - 1, max(0, int(y) // terr.f)) * n + min(n - 1, max(0, int(x) // terr.f))
+
+    line = m["river"]["line"]
+    out = []
+    src = climb(cell(*line[0]), list(line[0]), 9)
+    if len(src) >= 2:                                   # 源頭貼著地圖邊時，山溪只到圖邊
+        out.append({"pts": _smooth(src, 2), "w": 3})
+    # 上游的支流：河的前四成裡，找兩三處旁邊有山谷流進來的地方
+    picks = list(range(len(line) // 12, len(line) * 2 // 5, max(1, len(line) // 15)))
+    rng.shuffle(picks)
+    for k in picks:
+        if len(out) >= 4:
+            break
+        x, y = line[k]
+        if terr.in_town(int(x) // terr.f, int(y) // terr.f, 30):
+            continue
+        c = cell(x, y)
+        side = [u for u in ups.get(c, []) if (u % n, u // n) not in river and acc[u] >= 3]
+        if not side:
+            continue
+        u = max(side, key=lambda v: (acc[v], -v))
+        pts = climb(u, list(line[k]), 6)
+        if len(pts) >= 3 and all(math.hypot(pts[-1][0] - o["pts"][-1][0], pts[-1][1] - o["pts"][-1][1]) > 40 for o in out):
+            out.append({"pts": _smooth(pts, 2), "w": 2})
     return out
 
 
@@ -161,6 +251,58 @@ def _crop_lanes(lanes, shape):
                 if _inside(shape, x + w / 2, y + k + 2):
                     out.append([x, y + k, w, min(4, h - k)])
     return out
+
+
+def _outer(m, rng):
+    """城牆外凸、坊格外圈街以外的那一圈地：牆根下的菜園、零星的屋舍、樹，不留一圈空白。
+
+    大街出城門那條路、河、城門口都空著。只是畫面，不是世界裡的地點。
+    """
+    t = m["town"]
+    wall = t["wall"]
+    G, pitch = t["grid"], t["pitch"]
+    lo_x, hi_x = 10 * t["x"] + 5, 10 * (t["x"] + G * pitch) + 5
+    lo_y, hi_y = 10 * t["y"] + 5, 10 * (t["y"] + G * pitch) + 5
+    nodes = m["graph"]["nodes"]
+    gates = [(10 * nodes[g["node"]]["xy"][0] + 5, 10 * nodes[g["node"]]["xy"][1] + 5) if g["node"]
+             else (10 * g["xy"][0] + 5, 10 * g["xy"][1] + 5) for g in m["gates"]]
+    vx = [10 * (t["x"] + mm["index"] * pitch) + 5 for mm in m["mains"] if mm["dir"] == "v"]
+    hy = [10 * (t["y"] + mm["index"] * pitch) + 5 for mm in m["mains"] if mm["dir"] == "h"]
+    rpts, rws = m["river"]["line"], m["river"]["w"]
+    edges = list(zip(wall, wall[1:] + wall[:1]))
+
+    def to_wall(x, y):
+        best = 1e9
+        for (x1, y1), (x2, y2) in edges:
+            dx, dy = x2 - x1, y2 - y1
+            L = dx * dx + dy * dy or 1
+            u = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / L))
+            best = min(best, math.hypot(x - x1 - u * dx, y - y1 - u * dy))
+        return best
+
+    xs, ys = [p[0] for p in wall], [p[1] for p in wall]
+    items = []
+    for cy in range(min(ys) + 4, max(ys), 8):
+        for cx in range(min(xs) + 4, max(xs), 8):
+            if lo_x - 6 <= cx <= hi_x + 6 and lo_y - 6 <= cy <= hi_y + 6:
+                continue                                   # 坊格裡（含外圈街）
+            if not _inside(wall, cx, cy) or to_wall(cx, cy) < 6:
+                continue
+            if any(abs(cx - v) < 10 for v in vx) or any(abs(cy - v) < 10 for v in hy):
+                continue                                   # 大街出城門的路
+            if any(math.hypot(cx - gx, cy - gy) < 18 for gx, gy in gates):
+                continue
+            if any(math.hypot(cx - rx, cy - ry) < w / 2 + 9 for (rx, ry), w in zip(rpts, rws)):
+                continue
+            kind = rng.choices(["house", "field", "tree", None], [50, 30, 15, 5])[0]
+            if kind == "house":
+                w, h = rng.randint(5, 6), rng.randint(3, 5)
+                items.append({"k": "house", "r": [cx - 3, cy - 3, w, h]})
+            elif kind == "field":
+                items.append({"k": "field", "r": [cx - 4, cy - 4, 7, 7]})
+            elif kind == "tree":
+                items.append({"k": "tree", "r": [cx + rng.randint(-2, 2), cy + rng.randint(-2, 2), rng.choice((2, 3)), 0]})
+    return items
 
 
 def _inside(poly, x, y) -> bool:
