@@ -40,6 +40,29 @@ class TellMenuTests(unittest.TestCase):
         w.learn("player", more, "town")
         self.assertIn(f"tell:{more}", self.tell_ids("wu"))
 
+    def test_own_affairs_are_not_news(self):
+        w = self.w
+        own = [w.add_fact("help_money", {"giver": "player", "receiver": "wu"}, place="gate", data={"amount": 30}, log=False),
+               w.add_fact("loan", {"borrower": "player", "lender": "wu"}, place="gate", data={"amount": 10}, log=False),
+               w.add_fact("medicine", {"giver": "bai", "receiver": "player"}, place="clinic", log=False),
+               w.add_fact("caught_stealing", {"thief": "player", "victim": "chenbo"}, place="market", log=False)]
+        wronged = w.add_fact("theft", {"thief": "xiaoli", "victim": "player"}, place="market", data={"amount": 5}, log=False)
+        for fid in own + [wronged]:
+            w.learn("player", fid, "self")
+        ids = self.tell_ids("linshen")
+        for fid in own:
+            self.assertNotIn(f"tell:{fid}", ids, w.facts[fid]["type"])
+        self.assertIn(f"tell:{wronged}", ids)      # 自己吃了虧，說出去是一件消息
+
+    def test_playcheck_flags_own_affair(self):
+        w = self.w
+        fid = w.add_fact("help_money", {"giver": "player", "receiver": "wu"}, place="gate", data={"amount": 30}, log=False)
+        w.learn("player", fid, "self")
+        w.player["talking_to"] = "linshen"
+        run = PC.Run(11, "scholar", "random", 30)
+        PC._check_tell_menu(run, w, {"actions": [{"id": f"tell:{fid}", "label": "某某的事"}]})
+        self.assertTrue(run.viol["R6"]["把玩家自己的事列成「告訴他」"])
+
     def test_playcheck_flags_told_back(self):
         w = self.w
         fid = self.theft()
