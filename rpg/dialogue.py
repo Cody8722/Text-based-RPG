@@ -14,7 +14,7 @@ from .content.npcs import CHATTER, NPCS, TALK
 
 TALK_KINDS = {"chat", "ask_news", "ask_about", "ask_self", "tell", "give", "lend", "collect", "give_med",
               "work", "buy_med", "treat", "train", "borrow", "ask_loan", "ease", "repay_own", "pay_for", "bribe_release", "bail",
-              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools"}
+              "accuse", "accused", "promise", "fortune", "alms", "end_talk", "doctor_self", "buy_tools", "sell_herbs", "buy_iron"}
 
 FREE_KINDS = {"accused"}     # 提醒按鈕（「你已經跟捕頭說過了」）：對方回一句就完，不花時間（player.TALK_TICKS 標 0）
 
@@ -225,7 +225,7 @@ def talk_actions(w, nid) -> list[dict]:
             out.append(act("work", "問問有沒有活可以幫忙", "role"))
     from . import herbs
 
-    for aid, label in herbs.talk_options(w, nid):
+    for aid, label in herbs.talk_options(w, nid) + herbs.sell_options(w, nid):
         out.append(act(aid, label, "role"))
     if nid == "bai" and n["status"] == "normal":
         from . import market
@@ -258,27 +258,38 @@ def talk_actions(w, nid) -> list[dict]:
         for jid in known_jailed(w):
             if p["money"] >= 50:
                 out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "money"))
+        # 指認：一樁案子只列一次（同一筆失竊的幾份報失算一樁），只列最近的幾樁、每樁幾個人
+        # （第三輪試玩：一次跳出 19 個指認選項）。說過的人不再列成可按的選項，一樁案子只留一行提醒。
+        crimes = {}
         for fid in p["knows"]:
             f = w.facts.get(fid)
             if f and f["type"] == "theft_report":
                 case = next((c for c in w.cases.values() if c["crime"] in (fid, f["data"].get("crime")) and c["status"] == "open"), None)
                 if case is None and f["roles"]["victim"] != "player":
                     continue
-                said = accuse.player_claims(w, accuse.crime_of(f))
-                for ref in people_of_interest(w, "zhao")[:6]:
-                    if ref == f["roles"]["victim"]:
-                        continue
-                    who = T.known_label(w, ref, heard)
-                    if ref in said:   # 同一樁案子同一個人，說過就不能再說一次
-                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
-                    else:
-                        out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
+                crimes[accuse.crime_of(f)] = fid          # 同一樁案子留最後聽到的那份報失
+        recent = sorted(crimes.values(), key=lambda x: (w.facts[x]["day"], w.facts[x].get("period", 0)), reverse=True)
+        people = people_of_interest(w, "zhao")
+        for fid in recent[:ACCUSE_CASES]:
+            f = w.facts[fid]
+            said = accuse.player_claims(w, accuse.crime_of(f))
+            told = [ref for ref in said if ref in w.npcs][:1]
+            for ref in told:   # 同一樁案子同一個人，說過就不能再說一次
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
+            for ref in [r for r in people if r != f["roles"]["victim"] and r not in said][:ACCUSE_PEOPLE]:
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
     if nid == "banxian" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("fortune", "請半仙算一卦（5文）", "role"))
     if nid == "zhang" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("alms", "給他五文錢買點吃的", "role"))
     out.append(act("end_talk", "結束談話", "talk"))
     return out
+
+
+ACCUSE_CASES = 2      # 跟捕頭指認：最多列最近幾樁案子
+ACCUSE_PEOPLE = 4     # 每樁案子最多列幾個人（最近聽說的事裡的人在前）
 
 
 # 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
@@ -321,6 +332,9 @@ def start_talk(w, nid):
     promises.on_talk(w, nid)
     # 你說過的話、答應過的事、到處打聽的事：對方記得，見面會提（一次只提一件，其餘下次）
     # 偷了你錢的人：平常不提，偶爾當面招認（世界層擲骰，招認了玩家就知道是他；見 confess.py）
+    # 欠著對方過了期的帳：當面碰上了，對方多半先提帳（擲骰；sim.dun_on_talk），其餘的事下回再說
+    if sim.dun_on_talk(w, nid):
+        return
     line = confess.confession(w, nid) or accuse.remark(w, nid) or promises.remark(w, nid) or prying.remark(w, nid) or market.rival_remark(w, nid)
     if line:
         say(w, nid, line)
@@ -481,6 +495,11 @@ def state_line(w, nid) -> str | None:
         return speech.pick(w, nid, ["「沒事，摔了一跤。」說話時扯到傷口，眉頭一皺。", "「這點傷，死不了。」"])
     if n["stress"] >= 75:
         return speech.pick(w, nid, ["「最近煩心事多，你別見怪。」", "「唉……」一聲長嘆，好像有話卡在喉嚨裡。"])
+    from . import mood
+
+    blow = mood.recent_blow(w, nid)     # 剛吃過虧的人，不會說「還過得去」
+    if blow:
+        return speech.pick(w, nid, mood.SAY[blow])
     return None
 
 
@@ -504,10 +523,30 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+def note_told(w, nid, skey) -> tuple[bool, bool]:
+    """記下 nid 把這個故事講給玩家聽了（任何講法都要記：問消息、一口飯換一句話……）。
+    回傳（之前講過、今天才講過）。哪天講的是措辭的記性，放 World.text：同一天才講過，就不說「上回跟你提的」。"""
+    told = w.player.setdefault("told_by", {}).setdefault(nid, [])
+    told_before = skey in told
+    if not told_before:
+        told.append(skey)
+    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
+    told_today = told_day.get(skey) == w.day
+    told_day[skey] = w.day
+    return told_before, told_today
+
+
+def worth_telling(w, nid, opts: list) -> list:
+    """同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
+    不然會把同一筆失竊先說成甲拿的、再說成乙拿的（走樣版本的故事鍵各自不同）。"""
+    heard = {w.root_fact(x)["id"] for x, k in w.player["knows"].items() if k.get("src") == nid and x in w.facts}
+    return [(fid, wt) for fid, wt in opts if w.root_fact(fid)["id"] not in heard]
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic, types)
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player", topic, types))
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -531,13 +570,7 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     if skey != key:
         before = len([f for f in speech.story_facts(w, "player", skey) if f["id"] != shared])
     facts = [f for f in speech.story_facts(w, "player", skey) if f["id"] in w.npcs[nid]["knows"] or f["id"] == shared]
-    told_before = skey in told   # 這個人自己之前跟玩家講過這件事
-    if not told_before:
-        told.append(skey)
-    # 上一回講這件事是哪天（措辭的記性，放 World.text）：同一天才講過，就不說「上回跟你提的」
-    told_day = w.text.setdefault("told_day", {}).setdefault(nid, {})
-    told_today = told_day.get(skey) == w.day
-    told_day[skey] = w.day
+    told_before, told_today = note_told(w, nid, skey)
     say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
                               told_today=told_today))
     if shaky:
@@ -703,7 +736,12 @@ def h_ask_self(w, nid, _):
             rebuff(w, nid)
             return
         else:
-            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))}")
+            from . import mood
+
+            blow = mood.recent_blow(w, nid)
+            # 不想跟你說心裡話，但身上的傷、病是藏不住的：不會嘴硬說「還過得去」
+            pool = mood.GUARDED.get(blow) or (T.GUARDED + list(NPCS.get(n.get('voice_key'), {}).get('voice', {}).get('deflect', [])))
+            say(w, nid, f"{w.name(nid)}：{speech.pick(w, nid, pool)}")
         if n["stress"] >= 60:
             sim.beat(w, "action", f"可是{w.name(nid)}眼神閃了一下，看得出心裡壓著事。")
         elif n["stress"] >= 30 or n.get("need_fact"):
@@ -938,6 +976,34 @@ def qian_hint(w, nid) -> str:
             f"拖一天還要再加。」")
 
 
+# 上回跟同一個人借錢晚還了：再開口被拒時，對方說的理由是上回那筆（只換說法，肯不肯借的骰子不變——
+# 晚還那幾天的好感早已一天天扣在對方心裡，lend_chance 讀得到）。
+LATE_BEFORE = ["{n}擺擺手：「上回借你的錢，說好的日子你拖了{d}天才還。這回就免了吧。」",
+               "{n}搖搖頭：「上回那筆，過了日子{d}天我才拿回來。不是我小氣，這回……還是算了。」",
+               "{n}嘆了口氣：「上回說好幾天還，結果晚了{d}天。我這點本錢，經不起再等一回。」"]
+LATE_CN = dict(zip(range(1, 11), "一兩三四五六七八九十"))
+FORGIVEN_BEFORE = ["{n}擺擺手：「上回那筆我都沒跟你計較了，這回就別再開口了。」"]
+
+
+def late_before(w, nid) -> tuple[str, int] | None:
+    """玩家先前向這個人借的錢，有沒有晚還（或乾脆沒還、對方認了）。回傳 ("late", 晚了幾天) 或 ("forgiven", 0)；沒有就 None。
+    只讀已經發生的帳與事實，不改任何狀態。"""
+    worst = None
+    for ln in w.loans.values():
+        if ln["lender"] != nid or ln["borrower"] != "player":
+            continue
+        if ln["status"] in ("forgiven", "defaulted"):
+            return "forgiven", 0
+        if ln["status"] != "repaid" or not ln.get("fact"):
+            continue
+        paid = next((f["day"] for f in w.facts.values() if f["type"] in ("loan_repaid", "debt_paid_by")
+                     and ln["fact"] in (f.get("causes") or [])), None)
+        if paid is not None and paid > ln["due_day"]:
+            d = paid - ln["due_day"]
+            worst = max(worst or 0, d)
+    return ("late", worst) if worst else None
+
+
 def h_ask_loan(w, nid, _):
     asked = w.flags.setdefault("_loan_asked", {})
     asked[nid] = w.day
@@ -951,8 +1017,13 @@ def h_ask_loan(w, nid, _):
         say(w, nid, f"{nm}嘆了口氣：「我自己手頭也緊，實在挪不出來。」" + qian_hint(w, nid))
         return
     if not w.roll(ask_loan_chance(w, nid)):
+        before = late_before(w, nid)
         if overdue:
             say(w, nid, f"{nm}擺擺手：「你外頭還有過了期沒還的帳吧？先把那頭了了，再來說。」")
+        elif before:
+            kind, d = before
+            pool = LATE_BEFORE if kind == "late" else FORGIVEN_BEFORE
+            say(w, nid, speech.pick(w, nid, pool).format(n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
         elif not friend:
             say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
         else:
@@ -1029,6 +1100,18 @@ def h_buy_tools(w, nid, _):
     from . import herbs
 
     herbs.buy(w, nid)
+
+
+def h_buy_iron(w, nid, _):
+    from . import herbs
+
+    herbs.buy_iron(w, nid)
+
+
+def h_sell_herbs(w, nid, _):
+    from . import herbs
+
+    herbs.sell(w, nid)
 
 
 def h_doctor_self(w, nid, _):
@@ -1152,17 +1235,18 @@ def h_alms(w, nid, _):
     w.adjust_opinion(nid, "player", 15)
     say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'thanks')}")
     # 瞎眼張的規矩：一口飯換一句話——他會挑一件你還不知道的事說（連平常不外傳的也可能）
-    opts = behaviors.shareable(w, nid, "player")
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
     if not opts:
         n = w.npcs[nid]
         saved = n["opinions"].get("player", 0)
         n["opinions"]["player"] = max(saved, 60)
-        opts = behaviors.shareable(w, nid, "player")
+        opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
         n["opinions"]["player"] = saved
     fid = w.pick_weighted(opts)
     if fid:
         shared = behaviors.tell(w, nid, "player", fid)
         f = w.facts[shared]
+        note_told(w, nid, speech.story_key(f))     # 之後再講到這件事，知道是今天才講過
         how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
         say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
     else:
@@ -1172,7 +1256,7 @@ def h_alms(w, nid, _):
 HANDLERS = {
     "chat": h_chat, "ask_news": h_ask_news, "ask_about": h_ask_about, "ask_self": h_ask_self, "tell": h_tell,
     "give": h_give, "lend": h_lend, "collect": h_collect, "ease": h_ease, "give_med": h_give_med, "work": h_work,
-    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
+    "buy_med": h_buy_med, "buy_tools": h_buy_tools, "sell_herbs": h_sell_herbs, "buy_iron": h_buy_iron, "doctor_self": h_doctor_self, "train": h_train, "borrow": h_borrow, "ask_loan": h_ask_loan,
     "repay_own": h_repay_own, "pay_for": h_pay_for, "bribe_release": h_bribe_release, "bail": h_bail,
     "accuse": h_accuse, "accused": h_accuse, "promise": h_promise, "fortune": h_fortune, "alms": h_alms,
 }

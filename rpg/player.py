@@ -23,7 +23,7 @@ BACKGROUNDS = {
     "herbalist": {"name": "遊方郎中", "money": 45, "prowess": 4.0,
                   "desc": "略懂醫術，背著一個藥箱四處行醫。看得出人的病，藥材在你手裡能多撐幾天。"},
     "heir": {"name": "離家的少爺", "money": 130, "prowess": 3.0,
-             "desc": "跟家裡大吵一架之後跑了出來，身上帶著不少錢，卻不太知道一碗麵多少錢。",
+             "desc": "跟家裡大吵一架之後跑了出來，帶出來的盤纏比一般旅人寬裕些，卻不太知道一碗麵多少錢、錢花得也快。",
              "upkeep": (3, 7)},   # 吃不慣粗茶淡飯：頭七天每天多花這麼多（market.daily_cost）；錢多也容易被盯上
     "drifter": {"name": "流浪漢", "money": 15, "prowess": 5.0,
                 "desc": "沒有家，也沒有要去的地方。在哪裡都睡得著，街頭巷尾的人反而跟你比較親。"},
@@ -113,7 +113,7 @@ FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
                "alms_gruel": COST["eat"], "no_room": 0, "stall_closed": 0,
-               "gather": herbs.GATHER_TICKS, "gather_no_tool": 0, "gather_late": 0, "stall_empty": 0}
+               "gather": herbs.GATHER_TICKS, "cut_wood": herbs.WOOD_TICKS, "make_tools": herbs.MAKE_TICKS, "gather_no_tool": 0, "gather_late": 0, "stall_empty": 0}
 TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["train"]}
 # 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
@@ -256,6 +256,7 @@ def _available_actions(w: World) -> list[dict]:
         out.append(act_("work_dock", "到碼頭扛貨賺點錢", "here"))
     out += vocation.work_actions(w)
     out += herbs.actions(w)
+    out += herbs.make_actions(w)
     if loc == "tavern" and p["money"] >= DRINK_PRICE:
         out.append(act_("drink", f"要一壺酒，坐著聽人聊天（{DRINK_PRICE}文）", "here"))
     if loc == "den" and w.period in (3, 4, 5):
@@ -336,7 +337,7 @@ def pending_actions(w: World) -> list[dict]:
         out.append(act_("pend:stop", scene.stop_label(w, pd), "pending"))
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
         if ln and ln["status"] == "open" and p["money"] >= ln["due_amount"]:
-            out.append(act_("pend:pay", f"替{T.seen_name(w, pd['victim']).replace('一個', '那個', 1)}把債還了（{ln['due_amount']}文）", "pending"))
+            out.append(act_("pend:pay", f"替{scene.again(w, pd['victim'])}把債還了（{ln['due_amount']}文）", "pending"))
         out.append(act_("pend:talk", "上前好言相勸", "pending"))
         out.append(act_("pend:watch", scene.watch_label(w, pd), "pending"))
     elif pd["kind"] == "theft_seen":
@@ -421,6 +422,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         vocation.do(w, kind, arg)
     elif kind == "gather":
         herbs.gather(w)
+    elif kind == "cut_wood":
+        herbs.cut_wood(w)
+    elif kind == "make_tools":
+        herbs.make(w)
     elif kind in ("gather_no_tool", "gather_late", "stall_empty"):
         sim.beat(w, "system", next(a["label"] for a in available_actions(w, promote=False) if a["id"] == action_id) + "。")
     elif kind in dialogue.TALK_KINDS or action_id == "say":
@@ -474,22 +479,47 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     for nid in shared:
         rapport.note_shared(w, nid)
     after_action(w)
+    # 先寫完這一步裡感覺到的態度變化，再寫對方離開：人走了，下一行不該還有他的臉色、台詞
     rapport.after_action(w, partners, why=why)
+    partner_left(w)
+    if w.pending and sim.pending_gone(w):
+        # 等你決定的那件事，當事人已經被抓走、死了或跑了（敘事裡已經看到）：這件事沒得管了
+        w.pending = None
     return list(w.feed)
+
+
+def _seen_gone(w: World, nid: str) -> bool:
+    """這一步的敘事裡，玩家已經親眼看到這個人被帶走、倒下或跑了。"""
+    for b in w.feed:
+        f = w.facts.get(b.get("fid")) if b.get("fid") else None
+        if f and f["type"] in GONE_TYPES and nid in (f["roles"].get("suspect"), f["roles"].get("who")):
+            return True
+    return False
+
+
+GONE_TYPES = ("arrest", "death", "fled")
+
+
+def partner_left(w: World):
+    """正在說話的人不在了：照實寫一句他走了；已經親眼看到他被帶走的，就不再說「先走了」。
+    這個片段帶 gone=nid（不進前端），playcheck 用它檢查人走了以後同一步不再出場。"""
+    p = w.player
+    nid = p.get("talking_to")
+    if not nid or nid not in w.npcs:
+        return
+    n = w.npcs[nid]
+    here = (n["status"] == "normal" and n["location"] == p["location"]) or (n["status"] == "jailed" and p["location"] == "yamen")
+    if here and asleep(w, nid):
+        p["talking_to"] = None
+        sim.beat(w, "action", f"夜深了，{w.name(nid)}打了個呵欠，說要歇了。", gone=nid)
+    elif not here:
+        p["talking_to"] = None
+        if not _seen_gone(w, nid):
+            sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)), gone=nid)
 
 
 def after_action(w: World):
     p = w.player
-    nid = p.get("talking_to")
-    if nid and nid in w.npcs:
-        n = w.npcs[nid]
-        here = (n["status"] == "normal" and n["location"] == p["location"]) or (n["status"] == "jailed" and p["location"] == "yamen")
-        if here and asleep(w, nid):
-            p["talking_to"] = None
-            sim.beat(w, "action", f"夜深了，{w.name(nid)}打了個呵欠，說要歇了。")
-        elif not here:
-            p["talking_to"] = None
-            sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)))
     for nid in w.present_npcs(p["location"]):
         p["last_seen"][nid] = {"day": w.day, "place": p["location"]}
     market.after_action(w)
@@ -546,7 +576,7 @@ def check_collapse(w: World):
     if p["health"] > 0:
         return
     lost = p["money"] // 2
-    p["money"] -= lost
+    w.add_money("player", -lost, why="collapse")
     p["talking_to"] = None
     w.pending = None
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
@@ -564,9 +594,8 @@ def do_move(w: World, dest: str):
     p = w.player
     p["location"] = dest
     p["talking_to"] = None
+    mark = len(w.feed)
     sim.advance(w, COST["move"])
-    if w.pending:
-        return
     # 最近剛來過的地方就不再整段描寫，免得長街這種樞紐一直重複
     visits = p.setdefault("visits", {})
     night = w.period in NIGHT_PERIODS
@@ -578,6 +607,12 @@ def do_move(w: World, dest: str):
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
     visits[dest] = [w.clock, night]
+    # 走路的這段工夫裡在目的地發生的事（路人小事、撞見的場面），寫在「你來到……」之後：
+    # 人還沒到，不該先看到當地的景象（第三輪試玩）。換日的那句清晨仍在最前面。
+    arrive = w.feed.pop()
+    new = w.feed[mark:]
+    at = mark + max((i + 1 for i, b in enumerate(new) if b["kind"] == "day"), default=0)
+    w.feed.insert(at, arrive)
 
 
 def do_look(w: World):
@@ -592,22 +627,26 @@ def do_look(w: World):
         return
     here = w.present_npcs(loc)
     snap = [loc, w.period, sorted(here), [T.demeanor(w, w.npcs[i]) for i in sorted(here)]]
-    if p.get("last_look") == snap:
+    # 上一回看到的樣子只決定怎麼說（「沒什麼變化」），是措辭的記性，放 World.text，不放世界狀態：
+    # 神情的寫法改了，世界雜湊不該跟著變（舊存檔留在 player 的那份順手拿掉）
+    p.pop("last_look", None)
+    if w.text.get("last_look") == snap:
         sim.beat(w, "action", speech.pick(w, "_look", LOOK_SAME if here else LOOK_SAME_EMPTY))
     else:
-        lines = [look_line(w, nid) for nid in here]
+        calls = T.seen_names(w, {nid: nid for nid in here})     # 兩個不認識的人身分一樣，後一個叫「另一個某某」
+        lines = [look_line(w, nid, None if nid in w.player["met"] else calls[nid][0]) for nid in here]
         if lines:
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_OPEN) + "；".join(lines) + "。")
         else:
             sim.beat(w, "action", speech.pick(w, "_look", LOOK_EMPTY))
-    p["last_look"] = snap
+    w.text["last_look"] = snap
     find_clue(w, loc)
 
 
-def look_line(w: World, nid: str) -> str:
+def look_line(w: World, nid: str, who: str | None = None) -> str:
     p = w.player
     n = w.npcs[nid]
-    who = w.name(nid) if nid in p["met"] else f"一個{n['role']}"
+    who = who or (w.name(nid) if nid in p["met"] else f"一個{n['role']}")
     dem = T.demeanor(w, n)
     if n["status"] == "jailed":
         return f"{who}{dem}"
@@ -696,7 +735,7 @@ def do_drink(w: World):
         w.transfer("player", owner, DRINK_PRICE)
         w.adjust_opinion(owner, "player", 2)
     else:
-        w.add_money("player", -DRINK_PRICE)
+        w.add_money("player", -DRINK_PRICE, why="drink_no_owner")
     sim.beat(w, "action", "你要了一壺溫酒，挑了個角落坐下，豎起耳朵聽四周的人聊天。")
     overhear(w, "tavern", 0.7)
     sim.advance(w, COST["drink"])
@@ -713,7 +752,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", speech.pick(w, "_overhear", OVERHEAR).format(n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
             return
 
 
@@ -723,13 +762,13 @@ def do_gamble(w: World, bet: int):
         if house:
             w.transfer(house, "player", bet)
         else:
-            w.add_money("player", bet)
+            w.add_money("player", bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"骰子停下來，三個六。你贏了{bet}文。", f"「開——大！」你押對了，贏了{bet}文。"]))
     else:
         if house:
             w.transfer("player", house, bet)
         else:
-            w.add_money("player", -bet)
+            w.add_money("player", -bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"碗一掀，你輸了{bet}文。", f"莊家把你的{bet}文撥了過去，連看都沒看你一眼。"]))
     overhear(w, "den", 0.3)
     sim.advance(w, COST["gamble"])
@@ -911,6 +950,7 @@ def do_steal(w: World):
         sim.advance(w, COST["steal"])
         return
     here = w.free(victim) and w.npcs[victim]["location"] == loc
+    sc = steal_scene(w, loc, victim)
     chance = 55 + prowess(w) * 2 - (25 if here else 0)
     watchers = sim.witnesses_at(w, loc, exclude=("player", victim), notice_pct=20)
     watched = p.setdefault("watched", {})
@@ -923,10 +963,14 @@ def do_steal(w: World):
         w.flags.setdefault("_undiscovered", []).append(fid)
         # 剛得手，這裡暫時不能再下手：錢少了很快會被發現
         watched[loc] = w.clock + TICKS_PER_PERIOD * 3
-        text = speech.pick(w, "_steal_ok", STEAL_OK).format(amt=got, v=w.name(victim) if victim in p["met"] else "掌櫃")
+        text = speech.pick(w, "_steal_ok", steal_lines(STEAL_OK, sc)).format(
+            amt=got, v=w.name(victim) if victim in p["met"] else "掌櫃")
         if watchers:
             text += speech.pick(w, "_steal_eye", ["……你好像感覺到有一道視線落在你背上。", "轉身時，你瞥見角落有人飛快地別開了臉。"])
         sim.beat(w, "action", text, fid)
+    elif not here and not sc["others"]:
+        # 主人不在、四下沒人：沒有人能當場逮到你，只是沒得手
+        sim.beat(w, "action", speech.pick(w, "_steal_nobody", STEAL_NOBODY))
     else:
         fid = w.add_fact("caught_stealing", {"thief": "player", "victim": victim}, place=loc, importance=4,
                          known_by=[victim] if here else [], witnesses=sim.witnesses_at(w, loc, exclude=("player",)))
@@ -937,13 +981,16 @@ def do_steal(w: World):
         w.flags.setdefault("_town_news", []).append(fid)
         # 被逮過的地方，兩天內大家都盯著你；人也被轟了出去
         watched[loc] = w.clock + TICKS_PER_DAY * 2
+        catcher = victim if here else steal_catcher(w, sc["others"])
         pool = STEAL_CAUGHT_OWNER if here else STEAL_CAUGHT
-        sim.beat(w, "action", speech.pick(w, "_steal_bad", pool).format(v=T.seen_name(w, victim)), fid)
+        c = T.seen_name(w, catcher)
+        sim.beat(w, "action", speech.pick(w, "_steal_bad", steal_lines(pool, sc)).format(v=c, c=c), fid)
         if loc != "street":
             p["location"] = "street"
             p["talking_to"] = None
-            sim.beat(w, "action", speech.pick(w, "_steal_out", ["你被推搡著趕到了長街上，背後還有人在罵。",
-                                                                "幾隻手把你架了出去，一路推到長街上。"]))
+            outs = steal_lines(STEAL_OUT, sc)
+            line = speech.pick(w, "_steal_out", outs) if len(sc["others"]) + here >= 2 else STEAL_OUT_ONE.format(c=c)
+            sim.beat(w, "action", line)
     sim.advance(w, COST["steal"])
 
 
@@ -1002,7 +1049,7 @@ def player_daily(w: World):
     if p["money"] < cost:
         cost = market.meal_price(w)    # 講究不起了，就跟大家一樣吃
     if p["money"] >= cost:
-        p["money"] -= cost
+        w.add_money("player", -cost, why="player_daily")
         p["hungry_days"] = 0
         # 錢會自己變少，就要讓玩家知道花去哪裡（不然會以為被偷了）
         note = f"新的一天。吃飯、雜用花掉了{cost}文，身上還剩{p['money']}文。"
@@ -1057,6 +1104,16 @@ def resolve_pending(w: World, choice: str):
     w.pending = None
     if not pd:
         return
+    gone = sim.pending_gone(w, pd)
+    if gone:
+        # 當事人已經被帶走、倒下或跑了：沒有人能再對你（或在你眼前）做這件事
+        sim.beat(w, "action", f"{'、'.join(T.seen_name(w, x) for x in gone)}已經不在了，這件事也就沒了下文。")
+        return
+    with scene.following(w, pd):        # 接著開場往下寫，不把開場再講一遍（只影響措辭）
+        _resolve_pending(w, pd, choice)
+
+
+def _resolve_pending(w: World, pd: dict, choice: str):
     if pd["kind"] == "beating":
         resolve_beating(w, pd, choice)
     elif pd["kind"] == "theft_seen":
@@ -1093,12 +1150,12 @@ def resolve_beating(w: World, pd: dict, choice: str):
                 w.adjust_opinion("qian", "player", -25)
                 ln["due_day"] = w.day + 1
             sore = "你自己的手臂也挨了一下，隱隱作痛。" if took >= 5 else ""      # 掉了血要交代（A9）
-            sim.beat(w, "action", f"你一把扣住{T.of(T.seen_name(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
+            sim.beat(w, "action", f"你一把扣住{T.of(scene.again(w, a))}手腕，反手一推，對方踉蹌著撞上了牆，瞪著你，捂著肩膀退開了。{sore}", fid)
             sim.emit(w, fid, loc)
             return
         dmg = w.rng.randint(20, 35)
         w.hurt("player", dmg)
-        sim.beat(w, "action", f"你衝上去，卻被{T.seen_name(w, a)}一肘撞在胸口，眼前一陣發黑。")
+        sim.beat(w, "action", f"你衝上去，卻被{scene.again(w, a)}一肘撞在胸口，眼前一陣發黑。")
         w.adjust_opinion(a, "player", -20)
         w.adjust_opinion(v, "player", 15)
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -1108,7 +1165,7 @@ def resolve_beating(w: World, pd: dict, choice: str):
         for x in sim.witnesses_at(w, loc, exclude=("player",)):
             w.learn(x, fid, "witness")
         w.adjust_opinion(a, "player", 5)
-        sim.beat(w, "action", f"你把錢數出來，遞到{T.seen_name(w, a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{T.seen_name(w, v)}愣愣地看著你。", fid)
+        sim.beat(w, "action", f"你把錢數出來，遞到{scene.again(w, a)}面前。對方掂了掂，咧嘴一笑：「爽快。」轉身走了。{scene.again(w, v)}愣愣地看著你。", fid)
     elif choice == "talk":
         a_n = w.npcs[a]
         chance = 20 + w.opinion(a, "player") / 2 + a_n["traits"]["kind"] * 3 + (10 if w.player["background"] == "scholar" else 0)
@@ -1119,10 +1176,10 @@ def resolve_beating(w: World, pd: dict, choice: str):
             if ln:
                 ln["due_day"] = w.day + 2
                 ln["stage"] = max(0, ln["stage"] - 1)
-            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{T.seen_name(w, a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
+            sim.beat(w, "action", f"你擋在兩人中間，好說歹說。{scene.again(w, a)}盯著你看了半晌，啐了一口：「看在你的面子上，再寬限兩天。」", fid)
             sim.emit(w, fid, loc)
         else:
-            sim.beat(w, "action", f"{T.seen_name(w, a)}根本不聽你說話，一把把你推開。")
+            sim.beat(w, "action", f"{scene.again(w, a)}根本不聽你說話，一把把你推開。")
             _proceed(w, pd, ln, extra_witness=["player"])
     else:
         _proceed(w, pd, ln, extra_witness=["player"])
@@ -1165,7 +1222,7 @@ def resolve_theft_seen(w: World, pd: dict, choice: str):
 def resolve_quarrel(w: World, pd: dict, choice: str):
     """當街吵架：勸開、幫其中一邊說話，或在一旁看著（照規則自己了結，可能動起手來）。"""
     a, b, loc, cause = pd["attacker"], pd["victim"], pd["place"], pd.get("cause")
-    (_, a2), (_, b2) = scene._pair(w, a, b)     # 兩個不認識的人身分一樣時，分得出是哪一個
+    a2, b2 = scene.again(w, a), scene.again(w, b)     # 照開場的叫法（兩個不認識的人身分一樣時，分得出是哪一個）
     nm = {a: a2, b: b2}
     if choice == "talk":
         chance = 25 + (w.opinion(a, "player") + w.opinion(b, "player")) / 4 + w.npcs[a]["traits"]["kind"] * 2 + \
@@ -1268,8 +1325,8 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
             if paid >= have:
                 sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}一把全抓了過去，哼了一聲：「剩下的，兩天。」")
             else:
-                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的幾文丟回給你："
-                                      f"「留著吃飯。剩下的，兩天。」")
+                sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的{have - paid}文丟回給你："
+                                      f"「這些你留著。欠的，兩天。」")
     elif choice == "beg":
         if w.roll(35 + w.opinion(c, "player") / 2):
             ln["due_day"] = w.day + 2
@@ -1308,7 +1365,7 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
         elif got >= have:
             sim.beat(w, "action", f"對方蹲下來把你身上摸了個遍，{got}文一文不剩全拿走了。")
         else:
-            sim.beat(w, "action", f"對方從你懷裡摸走{got}文，掂了掂，又丟回幾文在你身邊：「留著吃飯，別餓死了沒人還錢。」")
+            sim.beat(w, "action", f"對方從你懷裡摸走{got}文，掂了掂，又丟回{have - got}文在你身邊：「留著吃飯，別餓死了沒人還錢。」")
 
 
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
@@ -1323,15 +1380,58 @@ LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
 OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
-STEAL_OK = ["你的手指輕輕一勾，{amt}文錢滑進了袖子。心跳得厲害，但沒有人回頭。",
-            "趁著{v}轉身招呼客人，你從錢匣邊撈了{amt}文。手心全是汗。",
-            "你裝作看貨，順手摸走了{amt}文，慢慢踱開。",
-            "一陣忙亂裡，{amt}文錢落進了你的袖口。沒人注意。"]
-STEAL_CAUGHT = ["你的手才剛伸出去，就被人一把抓住——「好啊，青天白日的做賊！」四周的目光全落在你身上。",
-                "「有賊！」不知道誰喊了一聲，幾個人一擁而上，把你按住。",
-                "你的手碰到錢的那一刻，旁邊一個夥計叫了起來。來不及了。"]
-STEAL_CAUGHT_OWNER = ["{v}一把扣住你的手腕：「好啊，偷到我頭上來了！」", "{v}早就在看你了，手一伸過去就被抓個正著：「你當我瞎了？」",
-                      "「放下！」{v}的聲音炸開來，所有人都轉過頭看你。"]
+# 偷東西的文字照「當下在場的人」挑（第五輪試玩：老闆不在仍寫「趁他轉身招呼客人」、店裡只有老闆一人卻「幾隻手把你架了出去」）。
+# 每一句標著它需要的場面：owner_busy＝主人在、旁邊還有客人；crowd＝旁邊至少兩個人；someone＝旁邊有人；alone＝四下沒人；None＝都行。
+STEAL_OK = [("你的手指輕輕一勾，{amt}文錢滑進了袖子。心跳得厲害，但沒有人回頭。", "someone"),
+            ("趁著{v}轉身招呼客人，你從錢匣邊撈了{amt}文。手心全是汗。", "owner_busy"),
+            ("你裝作看貨，順手摸走了{amt}文，慢慢踱開。", None),
+            ("一陣忙亂裡，{amt}文錢落進了你的袖口。沒人注意。", "crowd"),
+            ("四下沒有人，你從錢匣裡摸了{amt}文，手還在抖。", "alone")]
+# 主人不在，被旁人逮到：{c} 是喊出來的那個人
+STEAL_CAUGHT = [("你的手才剛伸出去，就被{c}一把抓住——「好啊，青天白日的做賊！」", "someone"),
+                ("「有賊！」{c}喊了一聲，幾個人一擁而上，把你按住。", "crowd"),
+                ("你的手碰到錢的那一刻，{c}叫了起來。來不及了。", "someone")]
+STEAL_CAUGHT_OWNER = [("{v}一把扣住你的手腕：「好啊，偷到我頭上來了！」", None),
+                      ("{v}早就在看你了，手一伸過去就被抓個正著：「你當我瞎了？」", None),
+                      ("「放下！」{v}的聲音炸開來，所有人都轉過頭看你。", "someone")]
+# 主人不在、四下也沒人：沒有人能逮你，只是沒得手
+STEAL_NOBODY = ["錢匣上了鎖，你摸索了半天也撬不開，只好縮回手。", "外頭忽然響起腳步聲，你趕緊縮回了手。走過去的人沒往裡看。"]
+STEAL_OUT = [("你被推搡著趕到了長街上，背後還有人在罵。", None),
+             ("幾隻手把你架了出去，一路推到長街上。", "crowd2")]
+STEAL_OUT_ONE = "{c}揪著你的衣領，一路把你推到了長街上。"
+
+
+def steal_scene(w: World, loc: str, victim: str) -> dict:
+    """偷東西當下，這個地方實際有誰：主人在不在、旁邊還有誰（不含主人與玩家）。只讀世界，不擲骰。"""
+    present = w.present_npcs(loc)
+    others = [x for x in present if x != victim]
+    return {"owner": victim in present, "others": others}
+
+
+def steal_lines(pool, sc: dict, extra_ok=()):
+    """挑出場面對得上的句子。"""
+    n = len(sc["others"])
+    ok = {None, *extra_ok}
+    if sc["owner"] and n:
+        ok.add("owner_busy")
+    if n:
+        ok.add("someone")
+    if n >= 2:
+        ok.add("crowd")
+    if n + (1 if sc["owner"] else 0) >= 2:
+        ok.add("crowd2")
+    if not n and not sc["owner"]:
+        ok.add("alone")
+    return [t for t, need in pool if need in ok]
+
+
+def steal_catcher(w: World, others: list[str]) -> str | None:
+    """主人不在時，誰喊出來：在場的人裡膽子最大的（不擲骰）。"""
+    if not others:
+        return None
+    return max(sorted(others), key=lambda x: w.npcs[x]["traits"].get("courage", 5))
+
+
 JAIL_DAYS = [
     ["拘房的稻草發著霉味，你靠著潮濕的牆坐下，聽著外頭的聲音一點點變遠。", "木柵關上的聲音在背後響起。拘房又冷又暗，只有高處一扇小窗透進一點光。"],
     ["第二天。你數著牆上前人刻下的道道，數到一半就數亂了。", "又是一天。送來的飯是冷的，你還是吃完了。"],
