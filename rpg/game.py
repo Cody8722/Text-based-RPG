@@ -204,6 +204,17 @@ class Game:
             self.save()
             return {"journal": view.journal(self.world)}
 
+    def my_map(self) -> dict:
+        """角色自己的地圖：只讀，不花時間、不推進世界。沒有地圖的舊局回 {"map": None}。"""
+        from . import mapview, routes
+
+        with self.lock:
+            if self.world is None:
+                raise player_mod.ActionError("還沒開始遊戲")
+            if not routes.active(self.world):
+                return {"map": None}
+            return {"map": mapview.player_map(self.world)}
+
     def current(self) -> dict:
         with self.lock:
             if self.world is None:

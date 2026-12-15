@@ -194,6 +194,77 @@
     $("#menu-slot").textContent = g.slot ? `存檔 ${g.slot}（自動存檔）` : "";
     $("#menu-seed").textContent = g.seed != null ? String(g.seed) : "";
   }
+  // ---------------- 地圖（第 6 支）：只有角色認得的街與地方；點地方、挑路線、自動走 ----------------
+  let inkmap = null, mapData = null, routeLayer = null;
+  async function openMap() {
+    clearTimeout(S.walkTimer);
+    $("#mapbox").hidden = false;
+    try {
+      const r = await api("/api/mymap");
+      mapData = r.map;
+      if (!mapData) { $("#mapbox").hidden = true; return toast("這個存檔的鎮還沒有地圖"); }
+      inkmap = inkmap || window.InkMap($("#mymap"));
+      inkmap.draw(mapData);
+      inkmap.onTap((t) => { const g = t.closest && t.closest("[data-place]"); if (g) pickPlace(g.dataset.place); });
+      const top = inkmap.layer("me");
+      routeLayer = inkmap.layer("route");
+      for (const [pid, p] of Object.entries(mapData.places)) {
+        const reach = mapData.targets.some((t) => t.place === pid);
+        const g = inkmap.el("g", reach ? { class: "pick", "data-place": pid } : {}, top);
+        inkmap.el("title", {}, g).textContent = p.name;
+        inkmap.el("circle", { cx: inkmap.cx(p.xy[0]), cy: inkmap.cy(p.xy[1]), r: reach ? 9 : 6, fill: "#a33a2a",
+                              "fill-opacity": reach ? 0.25 : 0.12, stroke: "#a33a2a", "stroke-width": 1.2 }, g);
+      }
+      const here = mapData.places[mapData.here];
+      if (here) {
+        const X = inkmap.cx(here.xy[0]), Y = inkmap.cy(here.xy[1]);
+        inkmap.el("circle", { cx: X, cy: Y, r: 6, fill: "#a33a2a" }, top);
+        const t = inkmap.el("text", { x: X, y: Y - 10, "text-anchor": "middle", "font-size": 13, fill: "#a33a2a", class: "halo", "font-weight": 700 }, top);
+        t.textContent = "你";
+      }
+      const list = $("#mm-list");
+      list.replaceChildren();
+      for (const t of mapData.targets) {
+        const b = el("button", null, t.name);
+        b.dataset.place = t.place;
+        b.onclick = () => pickPlace(t.place);
+        list.append(b);
+      }
+      $("#mm-plans").replaceChildren(el("p", "pick-note", mapData.targets.length ? "要往哪裡去？" : "這會兒走不了（先處理眼前的事）。"));
+    } catch (e) { toast(e.message); }
+  }
+  function drawRoute(pl) {
+    routeLayer.replaceChildren();
+    if (!pl) return;
+    const pts = pl.path.map(([x, y]) => `${inkmap.cx(x)},${inkmap.cy(y)}`).join(" ");
+    inkmap.el("polyline", { points: pts, fill: "none", stroke: "#a33a2a", "stroke-width": 3.2, "stroke-opacity": 0.75,
+                            "stroke-dasharray": "7 5", "stroke-linecap": "round", "stroke-linejoin": "round" }, routeLayer);
+  }
+  function pickPlace(pid) {
+    const t = mapData.targets.find((x) => x.place === pid);
+    if (!t) return;
+    document.querySelectorAll("#mm-list button").forEach((b) => b.classList.toggle("on", b.dataset.place === pid));
+    const box = $("#mm-plans");
+    box.replaceChildren(el("h4", null, `往${t.name}`));
+    t.plans.forEach((pl, i) => {
+      const card = el("div", "mm-plan" + (i === 0 ? " on" : ""));
+      card.append(el("b", null, `${pl.name}　約${pl.time || "片刻"}`),
+                  el("p", "via", pl.via.length ? `經過${pl.via.join("、")}` : "直接過去"));
+      const go = el("button", null, "走過去");
+      go.onclick = () => { $("#mapbox").hidden = true; act(`${t.id}:${pl.kind}`); };
+      card.append(go);
+      card.onmouseenter = () => { box.querySelectorAll(".mm-plan").forEach((c) => c.classList.toggle("on", c === card)); drawRoute(pl); };
+      card.onclick = card.onmouseenter;
+      box.append(card);
+    });
+    drawRoute(t.plans[0]);
+  }
+  $("#map-btn").onclick = openMap;
+  $("#mm-close").onclick = () => { $("#mapbox").hidden = true; };
+  $("#mm-in").onclick = () => inkmap && inkmap.zoomAt(1.4);
+  $("#mm-out").onclick = () => inkmap && inkmap.zoomAt(1 / 1.4);
+  $("#mm-fit").onclick = () => inkmap && inkmap.fit();
+
   $("#menu-btn").onclick = () => { renderMenu(); $("#menu").hidden = !$("#menu").hidden; };
   $("#menu-close").onclick = () => { $("#menu").hidden = true; };
   $("#menu-copy").onclick = async () => {
@@ -381,6 +452,7 @@
 
   async function act(id, text) {
     if (S.busy) return;
+    clearTimeout(S.walkTimer);
     S.busy = true;
     document.querySelectorAll("#actions button").forEach((b) => (b.disabled = true));
     try {
@@ -398,7 +470,7 @@
     const typing = e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA";
     if (typing && e.key === "Escape") { e.target.blur(); return; }
     if (typing || e.metaKey || e.ctrlKey || e.altKey || $("#game").hidden) return;
-    if (e.key === "Escape") { $("#menu").hidden = true; return; }
+    if (e.key === "Escape") { $("#menu").hidden = true; $("#mapbox").hidden = true; return; }
     if (e.key === "/") {   // 直接跳到自由行動的輸入框
       const inp = $(".do-row input");
       if (inp) { e.preventDefault(); inp.focus(); }
@@ -657,6 +729,14 @@
     renderTurn(v.beats, resp.narration, resp.rewrite_kinds);
     renderActions(v);
     renderSide(v);
+    $("#map-btn").hidden = !v.has_map;
+    // 自動走：這一段沒停下來，就自己接著走下一段（按「就停在這裡」或做別的事就停）
+    clearTimeout(S.walkTimer);
+    if (v.walk && v.walk.auto && v.actions.some((a) => a.id === "walk_on")) {
+      const note = el("p", "walk-note", `正往${v.walk.dest}走，下一段到${v.walk.next}……（按「就停在這裡」可以停下）`);
+      $("#actions").prepend(note);
+      S.walkTimer = setTimeout(() => act("walk_on"), 900);
+    }
     v.journal.forEach((j) => S.knownJournal.add(j.key));
     S.firstRender = false;
   }

@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import bonds, player as player_mod
-from . import herbs, mind, promises, rapport, speech, talents, townmap, verdicts
+from . import herbs, mind, promises, rapport, speech, routes, talents, townmap, verdicts
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -350,6 +350,8 @@ def build(w, beats: list[dict] | None = None) -> dict:
         "player": player_panel(w),
         "conversation": convo,
         "pending": pending,
+        "walk": routes.view(w),
+        "has_map": routes.active(w),
         "actions": [{**a, **({"time": t} if (t := player_mod.shown_time(w, a["id"])) else {})}
                     for a in actions],
         "journal": journal(w),

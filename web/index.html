@@ -60,6 +60,7 @@
     <div class="clock" id="clock"></div>
     <div class="where" id="where"></div>
     <div class="me" id="me"></div>
+    <button class="menu-btn" id="map-btn" aria-haspopup="dialog" aria-controls="mapbox" hidden>地圖</button>
     <button class="menu-btn" id="menu-btn" aria-haspopup="dialog" aria-controls="menu">選單</button>
     <button class="drawer-btn" id="drawer-btn" aria-label="開啟側欄">見聞</button>
   </header>
@@ -69,6 +70,22 @@
     <p class="pick-note">每做一件事都會自動存檔。回報問題時附上世界種子和開局時的選擇（出身、本事、天賦），就能重現開局的鎮子。</p>
     <button id="menu-home" class="mini">回到開始畫面</button>
     <button id="menu-close" class="link">關閉</button>
+  </div>
+  <div id="mapbox" class="mapbox" role="dialog" aria-label="地圖" hidden>
+    <div class="mapbox-map">
+      <svg id="mymap" class="inkmap" role="img" aria-label="你認得的街與地方" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="mapbox-tools" role="group" aria-label="縮放">
+        <button type="button" id="mm-in" aria-label="放大">＋</button>
+        <button type="button" id="mm-out" aria-label="縮小">－</button>
+        <button type="button" id="mm-fit" aria-label="回到全鎮">全</button>
+      </div>
+    </div>
+    <div class="mapbox-side">
+      <p class="pick-note">圖上只有你認得的街和地方。點一個地方，挑一條路，角色就一段一段自己走過去，時間照花；路上碰到事會停下來。</p>
+      <div id="mm-plans"></div>
+      <div id="mm-list" class="mm-list"></div>
+      <button id="mm-close" class="link">關上地圖</button>
+    </div>
   </div>
   <main class="layout">
     <section class="story-col">
@@ -92,6 +109,7 @@
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
+<script src="/static/map.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

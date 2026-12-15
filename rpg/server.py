@@ -85,6 +85,9 @@ def make_handler(game: Game, debug: bool):
                     return self._send(200, {"choices": game.offer(), "skills": game.skill_pool()})
                 if u.path == "/api/view":
                     return self._send(200, game.current())
+                if u.path == "/api/mymap":
+                    # 地圖第 6 支：角色自己的地圖（只有認得的街與地點）＋自動走的去處與推薦路線
+                    return self._send(200, game.my_map())
                 if u.path == "/api/narration":
                     jid = (q.get("id") or [""])[0]
                     return self._send(200, game.narrator.get(jid))
