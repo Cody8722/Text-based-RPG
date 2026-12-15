@@ -30,7 +30,8 @@ class Decor(unittest.TestCase):
             m = gen(s)
             d = mapdecor.decorate(m)
             t = m["town"]
-            L, T, R, B = 10 * t["x"], 10 * t["y"], 10 * (t["x"] + t["w"] + 1), 10 * (t["y"] + t["h"] + 1)
+            wx, wy = [p[0] for p in t["wall"]], [p[1] for p in t["wall"]]
+            L, T, R, B = min(wx), min(wy), max(wx), max(wy)      # 城牆會依地勢外凸，用城牆的外框
 
             def in_town(x, y):
                 return L <= x <= R and T <= y <= B
@@ -66,6 +67,12 @@ class Decor(unittest.TestCase):
             lo = [g["h"] for g in d["mountains"] if g["v"] < 0.65]
             if hi and lo:
                 self.assertGreater(sum(hi) / len(hi), sum(lo) / len(lo), s)
+            # 山不是同一個三角形：大小、寬高比、峰頭數都有變化
+            self.assertGreater(len({len(g["shades"]) for g in d["mountains"]}), 1, s)
+            self.assertGreater(len({round(g["w"] / max(1, g["h"]), 1) for g in d["mountains"]}), 3, s)
+            self.assertGreater(max(g["h"] for g in d["mountains"]), 2 * min(g["h"] for g in d["mountains"]), s)
+            for g in d["mountains"]:
+                self.assertGreaterEqual(len(g["pts"]), 5, s)
 
 
 if __name__ == "__main__":
