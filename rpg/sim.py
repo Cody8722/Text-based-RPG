@@ -64,7 +64,11 @@ def fmt(w: World, tpl: str, f: dict) -> str:
                 out.append(names[field][1] if field in seen else names[field][0])
                 seen.add(field)
             elif field == "property":
-                out.append(format(T.unmet_owner_stripped(w, data[field]), spec or ""))
+                # 產業名帶著主人的名字（「某某的雜貨攤」）：主人另有欄位照認得規則叫，這裡拿掉那一截（#72）；
+                # 其餘還沒對上臉的主人名字也拿掉（#67），免得越權叫出名字
+                owner = f["roles"].get("debtor") or f["roles"].get("owner")
+                name = T.owned_thing(w, str(data[field]), owner)
+                out.append(format(T.unmet_owner_stripped(w, name), spec or ""))
             else:
                 out.append(format(data[field], spec or ""))
         return "".join(out)
@@ -475,8 +479,8 @@ DUN_WORD = {
 DUN_TAKE_PCT = {"mild": 10, "firm": 40, "harsh": 75}
 DUN_TOOK = {
     "all": ["{n}不由分說，把你身上的{got}文全拿了去：「這些先抵著。」", "{n}伸手就把你身上的{got}文都掏走了：「先抵一點是一點。」"],
-    "some": ["{n}從你身上拿了{got}文，又塞回幾文給你：「留著吃飯。剩下的，你自己看著辦。」",
-             "{n}數了{got}文收下，剩下幾文推回給你：「總不能讓你餓著。」"],
+    "some": ["{n}從你身上拿了{got}文，剩下的{left}文塞回給你：「這些你留著。欠的，你自己看著辦。」",
+             "{n}數了{got}文收下，剩下{left}文推回給你：「總不能讓你餓著。」"],
     "cleared": ["{n}從你身上拿了{got}文：「行了，這筆帳兩清。」"],
 }
 
@@ -507,7 +511,8 @@ def dun_player(w: World, ln: dict, overdue: int):
         got, all_ = collector_take(w, ln, lender)
         if got:
             key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
-            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got))
+            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got,
+                                                                              left=w.money("player")))
 
 
 # 借錢的人情（玩家借錢給鎮上人）：借出去那一下不加好感，等對方順利還了、或你肯寬限，才記著這份情。
@@ -545,15 +550,45 @@ def loan_thanks(w: World, ln: dict) -> int:
     return amt
 
 
-# 收帳的人當面把錢拿走：拿多少擲骰，收帳的人的性子影響骰子——狠的、貪的容易搜光，心軟的多半留下一頓飯錢；兩邊都不是一定。
-TAKE_ALL_PCT = 45       # 搜光的基本機率（%）
-TAKE_ALL_KIND = 8       # 心腸每軟一分，搜光的機率少這麼多
+# 收帳的人當面把錢拿走：拿多少擲骰，收帳的人的脾氣影響骰子（Cody 定的 Q2）。
+# 先擲「搜光」：脾氣兇的、貪的容易一文不剩全拿走，心軟的少；身上只剩飯錢時，搜光要再狠一點才下得了手。
+# 沒搜光：留下一頓飯錢，其餘拿多少成數再擲一次（兇的、貪的拿得多，心軟的拿得少）；所以就算身上的錢夠還，也不一定一次兩清。
+TAKE_ALL_PCT = 30       # 搜光的基本機率（%）
+TAKE_ALL_TEMPER = 5     # 脾氣每兇一分多這麼多
 TAKE_ALL_GREED = 4      # 每貪一分多這麼多
+TAKE_ALL_KIND = 6       # 心腸每軟一分少這麼多
+TAKE_ALL_LAST_MEAL = 0.5    # 身上只剩一頓飯錢以下：搜光的機率打這個折
+TAKE_SHARE_MID = 55     # 沒搜光時拿走「飯錢以外」的幾成（%）的中心；上下各 TAKE_SHARE_SPREAD
+TAKE_SHARE_SPREAD = 25
+TAKE_SHARE_TEMPER = 5
+TAKE_SHARE_GREED = 3
+TAKE_SHARE_KIND = 6
 
 
-def take_all_pct(w: World, taker: str) -> float:
+def _temperament(w: World, taker: str) -> tuple[int, int, int]:
+    """兇的程度：脾氣、貪心加分，心腸軟扣分（以 5 為中）。"""
     tr = w.npcs[taker]["traits"] if taker in w.npcs else {}
-    return TAKE_ALL_PCT - (tr.get("kind", 5) - 5) * TAKE_ALL_KIND + (tr.get("greed", 5) - 5) * TAKE_ALL_GREED
+    return tr.get("temper", 5) - 5, tr.get("greed", 5) - 5, tr.get("kind", 5) - 5
+
+
+def take_all_pct(w: World, taker: str, have: int | None = None) -> float:
+    t, g, k = _temperament(w, taker)
+    pct = TAKE_ALL_PCT + t * TAKE_ALL_TEMPER + g * TAKE_ALL_GREED - k * TAKE_ALL_KIND
+    if have is not None:
+        from . import market
+
+        if have <= market.meal_price(w):
+            pct *= TAKE_ALL_LAST_MEAL
+    return pct
+
+
+def take_share_range(w: World, taker: str) -> tuple[int, int]:
+    """沒搜光時，飯錢以外拿走幾成的範圍（%）。"""
+    t, g, k = _temperament(w, taker)
+    mid = TAKE_SHARE_MID + t * TAKE_SHARE_TEMPER + g * TAKE_SHARE_GREED - k * TAKE_SHARE_KIND
+    lo = int(max(10, min(90, mid - TAKE_SHARE_SPREAD)))
+    hi = int(max(lo, min(100, mid + TAKE_SHARE_SPREAD)))
+    return lo, hi
 
 
 def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
@@ -565,12 +600,22 @@ def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
     have = w.money(debtor)
     if have <= 0 or ln["status"] != "open":
         return 0, False
-    pct = take_all_pct(w, taker)
+    pct = take_all_pct(w, taker, have)
     if debtor == "player":
         all_ = w.roll_logged("take_all", pct, taker=taker, have=have)
     else:
         all_ = w.roll(pct)
-    want = have if all_ else max(0, have - market.meal_price(w))
+    if all_:
+        want = have
+    else:
+        spare = have - market.meal_price(w)
+        if spare <= 0:
+            return 0, False
+        lo, hi = take_share_range(w, taker)
+        share = w.rng.randint(lo, hi)
+        want = max(1, int(round(spare * share / 100)))
+        if debtor == "player":
+            w.flags["_roll_log"][-1]["share"] = share
     want = min(want, ln["due_amount"])
     if want <= 0:
         return 0, all_

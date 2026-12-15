@@ -88,25 +88,29 @@ class AskLoanTests(unittest.TestCase):
 
 
 class CollectorTakeTests(unittest.TestCase):
-    def _run(self, kind, greed, seeds=200):
+    def _run(self, kind, greed, seeds=200, temper=5, debt=100):
         all_n = kept_meal = 0
+        amounts = set()
         for seed in range(seeds):
             w = new_world(seed, "scholar")
             c = adult(w)
             w.npcs[c]["traits"]["kind"] = kind
             w.npcs[c]["traits"]["greed"] = greed
-            ln = w.loans[w.add_loan(c, "player", 100, 3, 0)]
+            w.npcs[c]["traits"]["temper"] = temper
+            ln = w.loans[w.add_loan(c, "player", debt, 3, 0)]
             w.player["money"] = 40
             total = w.player["money"] + w.npcs[c]["money"]
             got, all_ = sim.collector_take(w, ln, c)
             self.assertEqual(w.player["money"] + w.npcs[c]["money"], total, "money moves, never appears or vanishes")
-            self.assertEqual(ln["due_amount"], 100 - got)
+            self.assertEqual(ln["due_amount"], max(0, debt - got))
+            amounts.add(got)
             if all_:
                 all_n += 1
                 self.assertEqual(w.player["money"], 0)
-            else:
+            elif ln["status"] == "open":
                 kept_meal += 1
-                self.assertEqual(w.player["money"], market.meal_price(w))
+                self.assertGreaterEqual(w.player["money"], market.meal_price(w), "not stripped: a meal is left")
+        self._amounts = amounts
         return all_n, kept_meal
 
     def test_hard_ones_strip_you_soft_ones_leave_a_meal(self):
@@ -116,6 +120,38 @@ class CollectorTakeTests(unittest.TestCase):
         self.assertGreater(soft_keep, hard_keep)
         self.assertGreater(hard_keep, 0, "a hard one may still leave a meal")
         self.assertGreater(soft_all, 0, "a soft one may still take everything")
+
+    def _cleared(self, traits, seeds=100):
+        cleared = 0
+        for seed in range(seeds):
+            w = new_world(seed, "scholar")
+            c = adult(w)
+            w.npcs[c]["traits"].update(traits)
+            ln = w.loans[w.add_loan(c, "player", 24, 3, 0)]
+            w.player["money"] = 40
+            sim.collector_take(w, ln, c)
+            cleared += ln["status"] == "repaid"
+        return cleared
+
+    def test_how_much_is_rolled_not_always_everything_they_can(self):
+        # 身上的錢夠還：不一定一次兩清，拿多少本身是擲骰（Q2）；兇的比較常一次拿清
+        mild = self._cleared({"kind": 5, "greed": 5, "temper": 5})
+        fierce = self._cleared({"kind": 3, "greed": 7, "temper": 8})
+        self.assertGreater(mild, 3)
+        self.assertLess(mild, 90)
+        self.assertGreater(fierce, mild)
+        self._run(kind=5, greed=5)
+        self.assertGreater(len(self._amounts), 5, "many different amounts, not one fixed rule")
+
+    def test_temper_matters_and_last_meal_is_rarely_taken(self):
+        calm, _ = self._run(kind=5, greed=5, temper=1)
+        fierce, _ = self._run(kind=5, greed=5, temper=9)
+        self.assertGreater(fierce, calm)
+        w = new_world(0, "scholar")
+        c = adult(w)
+        w.npcs[c]["traits"].update({"kind": 5, "greed": 5, "temper": 5})
+        self.assertLess(sim.take_all_pct(w, c, have=1), sim.take_all_pct(w, c, have=40))
+        self.assertGreater(sim.take_all_pct(w, c, have=1), 0)
 
     def test_take_never_exceeds_the_debt_and_clears_it(self):
         w = new_world(1, "scholar")
