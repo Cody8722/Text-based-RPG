@@ -960,6 +960,13 @@ def _gone_marks(w, feed) -> dict:
     return out
 
 
+def _tick_when(tick) -> tuple:
+    """片段的時刻 → (第幾天, 第幾個時辰)，跟事實記的一樣（第 1 天從 0 格起算）。"""
+    if not isinstance(tick, int):
+        return (0, 0)
+    return (tick // TICKS_PER_DAY + 1, (tick % TICKS_PER_DAY) // TICKS_PER_PERIOD)
+
+
 def _check_gone(run: Run, w, aid: str):
     """R4：人走了以後，同一刻的片段裡他不再說話、出手、變臉色。看的是結構（說話的人、事實裡的角色、旁白裡的名字），不比對句子。"""
     feed = list(w.feed)
@@ -978,7 +985,9 @@ def _check_gone(run: Run, w, aid: str):
             what = None
             if b.get("speaker") == x:
                 what = "人走了還在說話"
-            elif f and b["kind"] in PRESENT_KINDS and any(f["roles"].get(r) == x for r in ACTING_ROLES):
+            elif f and b["kind"] in PRESENT_KINDS and any(f["roles"].get(r) == x for r in ACTING_ROLES) and \
+                    (f["day"], f["period"]) >= _tick_when(t0):
+                # 片段指著的是更早的事（熟人來開口，說的是前幾天那一架）不算他這一刻還在出手
                 # 偷聽到、回想的是先前的事（聽來的消息不算，見檔頭 R4 說明）：只看寫「眼前正在發生」的片段
                 what = "人走了還在出手"
             elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
