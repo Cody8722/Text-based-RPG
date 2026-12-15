@@ -47,7 +47,7 @@ class TellMenuTests(unittest.TestCase):
         w.player["talking_to"] = "wu"
         run = PC.Run(11, "scholar", "random", 30)
         PC._check_tell_menu(run, w, {"actions": [{"id": f"tell:{fid}", "label": "某某的事"}]})
-        self.assertTrue(run.viol["R5"])
+        self.assertTrue(run.viol["R6"])
 
 
 if __name__ == "__main__":
