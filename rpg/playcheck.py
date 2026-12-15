@@ -1129,6 +1129,12 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
     from . import limits
 
     by_name = {nm: nid for nid, ns in names.items() for nm in ns}
+    # 認說話的人時，跟常用字撞名的稱呼（石頭）也要算：「石頭擠了過來：「……」」是石頭在說
+    attrib = dict(by_name)
+    for nid, n in w.npcs.items():
+        for nm in (n.get("call"), n.get("name")):
+            if nm in AMBIGUOUS_NAMES:
+                attrib.setdefault(nm, nid)
     for b in beats:
         text = b["text"]
         speaker = by_name.get(b.get("speaker") or "")
@@ -1137,7 +1143,7 @@ def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str)
             speaker = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if head.startswith(nm)), None)
         if not speaker or "「" not in text:
             continue
-        for who, said in _said_by(text, speaker, by_name):
+        for who, said in _said_by(text, speaker, attrib):
             for place in PLACE_NAMES:
                 said = said.replace(place, "　")
             if any(nm in said for nm in names.get(who, ())):
