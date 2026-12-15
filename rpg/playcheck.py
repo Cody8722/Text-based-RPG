@@ -39,7 +39,9 @@
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
-  「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」。
+  「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
+  稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），同一句旁白裡同一種不認識的人
+  第二次提到還叫「一個某某」（應該是「那個某某」；兩個不同的人應該是「另一個某某」）。
 - R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
@@ -522,6 +524,28 @@ def _single_theft_victims(w) -> set:
     return {v for v, rs in roots.items() if len(rs) == 1 and v not in loose}
 
 
+DOUBLE_DE = re.compile(r"的的(?!確)")
+SENTENCE_END = re.compile(r"[。！？]")
+
+
+def _stranger_roles(w) -> list[str]:
+    """不認識的人會被叫成「一個某某」的那些身分（長的先比，免得「酒館」吃掉「酒館老闆」）。"""
+    return sorted({n["role"] for nid, n in w.npcs.items() if n.get("role")}, key=len, reverse=True)
+
+
+def _check_calls(run: Run, w, t: str, roles: list[str], aid: str):
+    """R1：稱呼填進句子的接縫讀得通。只看引號外的旁白（引號裡是人家嘴裡的話）。"""
+    prose = re.sub(r"「[^」]*」", "「」", t)
+    if DOUBLE_DE.search(prose):
+        run.flag("R1", "稱呼後面多了一個「的」（的的）", text=t[:160], action=aid, day=w.day)
+    for sent in SENTENCE_END.split(prose):
+        for role in roles:
+            if len(re.findall("(?<![另那])一個" + re.escape(role), sent)) >= 2:
+                run.flag("R1", "同一句裡同一種不認識的人第二次提到還叫「一個某某」", role=role, text=t[:160],
+                         action=aid, day=w.day)
+                return
+
+
 def _check_wording(run: Run, w, v, beats, aid: str):
     from . import dialogue, speech
 
@@ -544,8 +568,11 @@ def _check_wording(run: Run, w, v, beats, aid: str):
     run._r1_convo = convo
     calls = _call_to_id(w)
     single = None
+    roles = _stranger_roles(w)
     for b in beats:
         t = b["text"]
+        # (f) 稱呼接縫：「的的」；同一句裡同一種不認識的人第二次提到還是「一個某某」
+        _check_calls(run, w, t, roles, aid)
         # (d) 引號與斷句
         if t.count("「") != t.count("」"):
             run.flag("R1", "引號沒有配對", text=t[:160], action=aid, day=w.day)

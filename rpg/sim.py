@@ -66,6 +66,8 @@ def fmt(w: World, tpl: str, f: dict, names: dict | None = None) -> str:
     out = []
     try:
         for lit, field, spec, conv in Formatter().parse(tpl):
+            if out and out[-1].endswith("的") and lit.startswith("的"):
+                lit = lit[1:]                    # 「替人收帳的」＋「的手」：只留一個「的」
             out.append(lit)
             if field is None:
                 continue

@@ -113,6 +113,25 @@ def of(name: str) -> str:
     return name if name.endswith("的") else name + "的"
 
 
+def fill(tpl: str, **kw) -> str:
+    """像 str.format 一樣把稱呼填進句型；填進去的稱呼以「的」結尾（替人收帳的）、句型接著又是「的」時，
+    只留一個「的」（「替人收帳的的手」→「替人收帳的手」）。只看填進去的接縫，不動句型本身的字。"""
+    from string import Formatter
+
+    out, tail_de = [], False
+    for lit, field, spec, conv in Formatter().parse(tpl):
+        if tail_de and lit.startswith("的"):
+            lit = lit[1:]
+        out.append(lit)
+        if field is None:
+            tail_de = False
+            continue
+        val = format(kw[field], spec or "")
+        out.append(val)
+        tail_de = val.endswith("的")
+    return "".join(out)
+
+
 def seen_names(w, refs: dict) -> dict:
     """一句旁白裡的幾個角色（key → 人）：不認識的同一個人第二次出現叫「那個某某」；
     兩個不認識的人身分一樣，後一個叫「另一個某某」。回傳 key → (第一次的叫法, 之後的叫法)。"""

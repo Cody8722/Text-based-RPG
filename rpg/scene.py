@@ -23,6 +23,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from . import speech
+from .content import text as T
 
 # 當事人嚷出口的理由：依動手的人記著的那筆帳是什麼事（只說得出事情的樣子，說不出細節）
 GRUDGE_SHOUT = {
@@ -38,8 +39,9 @@ GRUDGE_SHOUT = {
 GRUDGE_DEFAULT = "「那筆帳，今天跟你算清楚！」"
 SPITE_SHOUT = ["「看你不順眼很久了！」", "「你瞪什麼瞪？」"]
 
+# {a}／{v} 第一次提到；{a2}／{v2} 同一句再提到（不認識的叫「那個某某」）
 THREAT = ["{a}一把揪住{v}的衣領，嗓門大得整條街都聽得見：「{l}的{amt}文，你打算拖到什麼時候？」",
-          "{a}把{v}堵在牆邊，一根指頭戳著{v}的胸口：「欠{l}的{amt}文，今天給個說法！」"]
+          "{a}把{v}堵在牆邊，一根指頭戳著{v2}的胸口：「欠{l}的{amt}文，今天給個說法！」"]
 BEAT = ["{a}把{v}逼到牆角，捏著拳頭：「{l}的{amt}文一拖再拖——今天不給點教訓，你是不會長記性的。」",
         "{a}一腳踹翻了{v}身邊的凳子：「催了幾回了？{l}的{amt}文，拿不出來，就拿皮肉抵！」"]
 FIGHT = ["{a}突然衝到{v}面前，{drunk}一把揪住對方：{shout}",
@@ -109,7 +111,7 @@ def tie_level(w, nid: str) -> int | None:
 def _reaction(w, nid: str, scene: str = "fight") -> str:
     t = w.npcs[nid]["traits"]
     kind = "timid" if t["courage"] <= 3 else "kind" if t["kind"] >= 7 else "nosy" if t["gossip"] >= 7 else "plain"
-    return speech.pick(w, f"_scene:{nid}", BYSTANDER[scene][kind]).format(x=label(w, nid))
+    return T.fill(speech.pick(w, f"_scene:{nid}", BYSTANDER[scene][kind]), x=label(w, nid))
 
 
 def again(w, nid: str) -> str:
@@ -250,7 +252,7 @@ def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | N
         x = refs[k]
         line = _reaction(w, x, scene).replace(label(w, x), call[k], 1)
         if lines and line.replace(call[k], "") == lines[0].replace(call[keys[0]], ""):
-            line = speech.pick(w, "_scene_dup", BYSTANDER[scene]["plain"]).format(x=call[k])   # 兩個人不做一模一樣的動作
+            line = T.fill(speech.pick(w, "_scene_dup", BYSTANDER[scene]["plain"]), x=call[k])   # 兩個人不做一模一樣的動作
         lines.append(line)
     return "，".join(lines) + "。"
 
@@ -277,10 +279,10 @@ def beating_text(w, pd: dict) -> str:
         lender = w.npcs[ln["lender"]]["call"] if ln and ln["lender"] in w.npcs else "東家"   # 嚷出口的名字，誰都聽得到
         amt = ln["due_amount"] if ln else "那筆"
         pool = THREAT if mode == "threat" else BEAT
-        head = speech.pick(w, "_scene", pool).format(a=la, v=lv, l=lender, amt=amt)
+        head = T.fill(speech.pick(w, "_scene", pool), a=la, v=lv, a2=names["a"][1], v2=names["v"][1], l=lender, amt=amt)
     else:
         drunk = DRUNK if w.npcs[a].get("drunk_until", -1) >= w.clock else ""
-        head = speech.pick(w, "_scene", FIGHT).format(a=la, v=lv, drunk=drunk, shout=_grudge_line(w, a, v))
+        head = T.fill(speech.pick(w, "_scene", FIGHT), a=la, v=lv, drunk=drunk, shout=_grudge_line(w, a, v))
     out = [head, bystanders(w, place, (a, v), names, refs, "threat" if mode == "threat" else "fight")]
     lvl = tie_level(w, v)
     if lvl is not None:
@@ -338,7 +340,7 @@ def quarrel_text(w, pd: dict) -> str:
     (a1, a2), (b1, b2) = names["a"], names["b"]
     cause = pd.get("cause") or "jostle"
     shout = speech.pick(w, f"_quarrel:{cause}", QUARREL_SHOUT.get(cause, QUARREL_SHOUT["jostle"]))
-    head = speech.pick(w, "_quarrel", QUARREL_HEAD).format(a=a1, a2=a2, b=b1, b2=b2, shout=shout)
+    head = T.fill(speech.pick(w, "_quarrel", QUARREL_HEAD), a=a1, a2=a2, b=b1, b2=b2, shout=shout)
     if street.crowd(w, pd["place"]) >= street.CROWD:
         head = CROWDED + head
     return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs, "quarrel") + _tie(w, pd["attacker"], a2) + \
@@ -365,7 +367,7 @@ def open_thief_run(w, pd: dict):
 
     names, refs = cast(w, pd["place"], {"t": pd["thief"], "v": pd["victim"]})
     (t1, _), (v1, v2) = names["t"], names["v"]
-    head = speech.pick(w, "_thief_run", THIEF_RUN).format(t=t1, v=v1)
+    head = T.fill(speech.pick(w, "_thief_run", THIEF_RUN), t=t1, v=v1)
     sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"]), names, refs, "thief") +
              _tie(w, pd["victim"], v2), None)
 
@@ -388,7 +390,7 @@ def open_collapse(w, pd: dict):
 
     names, refs = cast(w, pd["place"], {"who": pd["who"]})
     x = names["who"][0]
-    head = speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])).format(x=x)
+    head = T.fill(speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])), x=x)
     sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],), names, refs, "collapse") + _tie(w, pd["who"], names["who"][1]),
              None)
 
