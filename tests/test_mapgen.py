@@ -128,34 +128,45 @@ class HardConditions(unittest.TestCase):
             self.assertEqual(inside[-1] - inside[0] + 1, len(inside), s)      # 只進出一次
             cx, cy = (L + R) // 2, (T + B) // 2
             self.assertLessEqual(min(abs(pts[k][0] - cx) + abs(pts[k][1] - cy) for k in inside) // 10,
-                                 t["w"] // 4, s)
+                                 t["w"] // 4 + 2, s)          # 河道線靠中心，河岸再彎個一兩格
 
     def test_canal_follows_the_grid(self):
-        """城裡的河整治成順著坊格的河道：坊不被切成殘塊，河道佔一條（或轉一個直角的兩條）街線，不當大街；
-        水門開在河道口，離城門至少一個坊距。"""
+        """城裡的河整治過、大致順著一條（或轉一個直角的兩條）街線，但河岸自然彎、不吸在格線上；
+        被河切到的坊照規則削角：剩下的是一整塊、至少 WATER_KEEP%，不留切斷的殘角；
+        大街不跟河道同一條線；水門開在河道口，離城門至少一個坊距。"""
+        def area(p):
+            return abs(sum(p[i][0] * p[i - 1][1] - p[i - 1][0] * p[i][1] for i in range(len(p)))) / 2
+        bent = 0
         for s in range(1, 41):
             m = gen(s)
             t = m["town"]
-            self.assertTrue(all(b["shape"] is None and not b["cut"] for b in m["blocks"]), s)
-            self.assertFalse(any(b["kind"] == "water" for b in m["blocks"]), s)
+            for b in m["blocks"]:
+                if b["kind"] == "water":
+                    self.assertIsNone(b["shape"], s)
+                    continue
+                if b["shape"]:
+                    self.assertTrue(b["cut"], s)
+                    x, y, w, h = b["rect"]
+                    self.assertGreaterEqual(area(b["shape"]) / (w * h * 100), mapgen.WATER_KEEP / 100 - 0.01, s)
             L, R, T, B = 10 * t["x"], 10 * (t["x"] + t["w"]), 10 * t["y"], 10 * (t["y"] + t["h"])
             xs = {10 * (t["x"] + g * t["pitch"]) + 5 for g in range(1, t["grid"])}
             ys = {10 * (t["y"] + g * t["pitch"]) + 5 for g in range(1, t["grid"])}
             inside = [(x, y) for x, y in m["river"]["line"] if L + 15 <= x < R - 15 and T + 15 <= y < B - 15]
-            off = [(x, y) for x, y in inside
-                   if min(abs(x - v) for v in xs) > 9 and min(abs(y - v) for v in ys) > 9]
-            self.assertEqual(off, [], s)                       # 城裡的河道點都落在街線上（轉角的斜角容許一點）
+            off = [min(min(abs(x - v) for v in xs), min(abs(y - v) for v in ys)) for x, y in inside]
+            self.assertLessEqual(max(off), 25, s)              # 離河道那條街線不超過兩格半
+            bent += max(off) >= 8                              # 河岸有彎，不是一條直線
             for mm in m["mains"]:
                 line = (xs if mm["dir"] == "v" else ys)
                 pos = 10 * ((t["x"] if mm["dir"] == "v" else t["y"]) + mm["index"] * t["pitch"]) + 5
                 self.assertIn(pos, line)
                 on = [p for p in inside if abs((p[0] if mm["dir"] == "v" else p[1]) - pos) <= 2]
-                self.assertLess(len(on), 4, s)                 # 大街不跟河道同一條線
+                self.assertLess(len(on), len(inside) // 3 + 4, s)   # 大街不跟河道同一條線
             nodes = m["graph"]["nodes"]
             for wg in (g for g in m["gates"] if g["to"] == "water"):
                 for cg in (g for g in m["gates"] if g["node"]):
                     (ax, ay), (bx, by) = wg["xy"], nodes[cg["node"]]["xy"]
                     self.assertGreaterEqual(abs(ax - bx) + abs(ay - by), t["pitch"], s)
+        self.assertGreaterEqual(bent, 30)
 
     def test_places_spread_over_wards(self):
         """地點分散：坊夠多時，一個坊只放一個地點（市不算）。"""
@@ -225,6 +236,43 @@ class LogAndTools(unittest.TestCase):
         svg = mapsvg.render(gen(2), {"inn": "客棧"}, "測試")
         self.assertTrue(svg.startswith("<svg") and svg.endswith("</svg>"))
         self.assertIn("客棧", svg)
+
+    def test_labels_never_forced(self):
+        """標籤都找得到不跟別的字疊的地方（擠不下才會被硬塞，硬塞的會標 data-forced）。"""
+        from rpg.content.locations import LOCATIONS
+        names = {k: v["name"] for k, v in LOCATIONS.items()}
+        for s in range(1, 31):
+            self.assertNotIn("data-forced", mapsvg.render(gen(s), names), s)
+
+
+class Wall(unittest.TestCase):
+    def test_wall_follows_ground_not_a_box(self):
+        """城牆把坊格圍在裡面、經過每個城門，外形不全是正方形。"""
+        def inside(poly, x, y):
+            c = False
+            for i in range(len(poly)):
+                (x1, y1), (x2, y2) = poly[i - 1], poly[i]
+                if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                    c = not c
+            return c
+        boxy = 0
+        for s in range(1, 31):
+            m = gen(s)
+            t, wall = m["town"], m["town"]["wall"]
+            e = t["grid"] * t["pitch"]                         # 外圈街的四個轉角都在牆裡
+            for x, y in ((t["x"], t["y"]), (t["x"] + e, t["y"]), (t["x"], t["y"] + e), (t["x"] + e, t["y"] + e)):
+                self.assertTrue(inside(wall, 10 * x + 5, 10 * y + 5), (s, x, y))
+            nodes = m["graph"]["nodes"]
+            for g in m["gates"]:
+                if g["node"]:
+                    gx, gy = nodes[g["node"]]["xy"]
+                    near = min(abs(10 * gx + 5 - x) + abs(10 * gy + 5 - y) for x, y in wall)
+                    on = any(min(x1, x2) - 6 <= 10 * gx + 5 <= max(x1, x2) + 6 and
+                             min(y1, y2) - 6 <= 10 * gy + 5 <= max(y1, y2) + 6
+                             for (x1, y1), (x2, y2) in zip(wall, wall[1:] + wall[:1]))
+                    self.assertTrue(on or near <= 10, s)
+            boxy += len(wall) <= 4
+        self.assertLessEqual(boxy, 3)
 
     def test_cli_refuses_holdout_seeds(self):
         with self.assertRaises(SystemExit) as e:

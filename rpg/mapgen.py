@@ -36,7 +36,12 @@ MAX_ATTEMPTS = 24     # 重抽上限
 RIVER_MIN_ACC = 40    # 上游匯進多少格才算河
 RIVER_MIN_LEN = 40    # 主河至少多長（格）
 STEEP = 150           # 一個坊裡高低差超過這個就太陡、整格變空地
-CANAL_W = 10          # 城裡整治過的河道寬（十分之一格）：剛好佔一條街的寬
+CANAL_W = (11, 17)    # 城裡河段的寬（十分之一格）：最窄～最寬
+CANAL_MEANDER = 16    # 城裡河段左右擺動的幅度（十分之一格），路口附近只擺四分之一
+CANAL_STEP = 45       # 多長擺一次
+CANAL_ROUND = 25      # 轉角圓多大
+BANK = 5              # 河岸再往外留多寬才是坊牆（十分之一格）
+WATER_KEEP = 55       # 一個坊被河削掉後剩不到這麼多 %，整格變水面
 APPROACH = 70         # 河在離城牆多遠（十分之一格）開始轉向河道口
 MIN_WARDS = 9         # 能住人的坊至少幾格
 BRIDGE_PCT = 55       # 每個跨河的候選橋位擲一次
@@ -464,7 +469,7 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
     x0, y0 = _pick_site(h, n, T, pitch, rpts, mountain, rng, log)
     town = {"x": x0, "y": y0, "w": T, "h": T, "grid": G, "pitch": pitch}
     # 城裡的河整治成順著坊格的河道（佔一條街線，可能轉一個直角），坊不被河切開
-    rpts, rws, canal = _canalize(rpts, rws, town)
+    rpts, rws, canal = _canalize(rpts, rws, town, rng)
     field = river_field(rpts, rws, n)
     river = {i for i, d in field.items() if d <= 0}
     log("河道", f"從{ZH[canal['ends'][0][0]]}邊進、{ZH[canal['ends'][1][0]]}邊出，"
@@ -480,8 +485,8 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         for i in range(G):
             bx, by = x0 + S + i * pitch, y0 + S + j * pitch
             cells = [cell(bx + dx, by + dy) for dy in range(B) for dx in range(B)]
-            shape, kept_cells = None, [c for c in cells if c not in river]
-            kind = "ward" if len(kept_cells) * 2 > len(cells) else "water"
+            shape, kept_cells, kept = _bank_cut(bx, by, B, rpts, rws, n)
+            kind = "ward" if kept >= WATER_KEEP * 1024 // 100 and kept_cells else "water"
             hs = [h[c] for c in (kept_cells or cells)]
             if kind == "ward" and max(hs) - min(hs) > STEEP:
                 kind = "open"
@@ -530,7 +535,17 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
         d = canal["node_dir"][(gx, gy)]
         sid = f"h{gx}{gy}" if d == "v" else f"v{gx}{gy}"
         if sid in segs and segs[sid]["state"] == "street":
-            segs[sid]["state"], segs[sid]["cross"], segs[sid]["at"] = "bridge?", list(nodes[cross_id(gx, gy)]["xy"]), "a"
+            nx_, ny_ = nodes[cross_id(gx, gy)]["xy"]
+            # 橋架在河真正橫過這條街的地方（河在路口附近會偏開一點）
+            cx_, cy_ = 10 * nx_ + 5, 10 * ny_ + 5
+            close = [(x, y) for x, y in rpts if abs(x - cx_) <= 30 and abs(y - cy_) <= 30]
+            if d == "v":
+                bx_ = min(close, key=lambda p: (abs(p[1] - cy_), p))[0] if close else cx_
+                where = [bx_ // 10, ny_]
+            else:
+                by_ = min(close, key=lambda p: (abs(p[0] - cx_), p))[1] if close else cy_
+                where = [nx_, by_ // 10]
+            segs[sid]["state"], segs[sid]["cross"], segs[sid]["at"] = "bridge?", where, "a"
 
     edge_hits = [(side, [x0 + gx * pitch, y0 + gy * pitch]) for side, (gx, gy) in canal["ends"]]
 
@@ -622,6 +637,9 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
     log("城門", "、".join(f"{ZH[g['side']]}（{ {'road': '官道', 'mountain': '上山', 'other': '旁門', 'water': '水門'}[g['to']] }）"
                          for g in gates))
 
+    town["wall"] = _wall(town, h, n, field, gates, nodes, mains, mountain, rng)
+    log("城牆", f"{len(town['wall'])} 個轉折")
+
     # 9 坊門：街段沒淹掉、而且那一面的牆中間沒被河削掉才能開
     for b in blocks:
         if b["kind"] not in ("ward", "market"):
@@ -696,7 +714,181 @@ def _attempt(seed: int, spec: dict, terrain: dict | None, rng: random.Random, lo
 
 
 
-def _canalize(rpts: list, rws: list, town: dict):
+def _bank_cut(bx, by, B, rpts, rws, n):
+    """被河彎進來的坊照河岸削掉一塊：坊的每一面往內退到離河岸 BANK 以外，退多少照那一段河實際彎到哪裡。
+
+    回傳 (形狀, 留下的格子, 留下的面積比例×1024)；河沒碰到時形狀是 None、留下全部。
+    """
+    L, T, R, Bt = bx * 10, by * 10, (bx + B) * 10, (by + B) * 10
+    pad = 40
+    near = [k for k, (x, y) in enumerate(rpts) if L - pad <= x <= R + pad and T - pad <= y <= Bt + pad]
+    cells = [(bx + dx, by + dy) for dy in range(B) for dx in range(B)]
+    whole = [c[1] * n + c[0] for c in cells]
+    if not near:
+        return None, whole, 1024
+    segs = [(rpts[k], rpts[k + 1], max(rws[k], rws[k + 1]) // 2) for k in near if k + 1 < len(rpts)]
+
+    def clear(x, y):
+        for (ax, ay), (qx, qy), half in segs:
+            if math.isqrt(_seg_dist2(x, y, ax, ay, qx, qy)) < half + BANK:
+                return False
+        return True
+
+    # 坊裡每 3 個十分之一格取一點，看離河岸夠不夠遠；只留最大的一塊（河把一角切開時，那一小角也不要，免得留殘塊）
+    g = 3
+    m = B * 10 // g + 1
+    ok = [[clear(L + i * g, T + j * g) for i in range(m)] for j in range(m)]
+    if all(all(r) for r in ok):
+        return None, whole, 1024
+    comp = [[0] * m for _ in range(m)]
+    best, label = (0, 0), 0
+    for j in range(m):
+        for i in range(m):
+            if ok[j][i] and not comp[j][i]:
+                label += 1
+                stack, size = [(i, j)], 0
+                comp[j][i] = label
+                while stack:
+                    a, b_ = stack.pop()
+                    size += 1
+                    for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        u, v = a + da, b_ + db
+                        if 0 <= u < m and 0 <= v < m and ok[v][u] and not comp[v][u]:
+                            comp[v][u] = label
+                            stack.append((u, v))
+                best = max(best, (size, -label))
+    main = -best[1]
+
+    # 沿著留下那一塊的邊走一圈（Moore 鄰點追蹤），得到有順序的外框
+    def inside_main(i, j):
+        return 0 <= i < m and 0 <= j < m and comp[j][i] == main
+
+    start = next((i, j) for j in range(m) for i in range(m) if comp[j][i] == main)
+    ring = [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)]
+    cur, back = start, (start[0] - 1, start[1])
+    outline = [start]
+    for _ in range(4 * m * m):
+        k0 = ring.index((back[0] - cur[0], back[1] - cur[1]))
+        nxt = None
+        for s_ in range(1, 9):
+            dx, dy = ring[(k0 + s_) % 8]
+            cand = (cur[0] + dx, cur[1] + dy)
+            if inside_main(*cand):
+                pdx, pdy = ring[(k0 + s_ - 1) % 8]
+                back = (cur[0] + pdx, cur[1] + pdy)
+                nxt = cand
+                break
+        if nxt is None or nxt == start:
+            break
+        cur = nxt
+        outline.append(cur)
+    pts = [[L + i * g, T + j * g] for i, j in outline]
+    # 河岸那幾段抹圓（貼著坊原本四邊的點不動，坊角保持方正）
+    edge = [p[0] in (L, R) or p[1] in (T, Bt) for p in pts]
+    for _ in range(3):
+        sm = []
+        for k, p in enumerate(pts):
+            if edge[k]:
+                sm.append(p)
+                continue
+            a_, c_ = pts[k - 1], pts[(k + 1) % len(pts)]
+            sm.append([(a_[0] + 2 * p[0] + c_[0]) // 4, (a_[1] + 2 * p[1] + c_[1]) // 4])
+        pts = sm
+    slim = []
+    for p in pts:
+        if len(slim) >= 2:
+            (x1, y1), (x2, y2) = slim[-2], slim[-1]
+            if (x2 - x1) * (p[1] - y2) == (y2 - y1) * (p[0] - x2):
+                slim[-1] = p
+                continue
+        if not slim or p != slim[-1]:
+            slim.append(p)
+    area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(slim, slim[1:] + slim[:1])))
+    kept = area * 1024 // (2 * (B * 10) ** 2)
+    keep = [c[1] * n + c[0] for c in cells if _inside(slim, c[0] * 10 + 5, c[1] * 10 + 5)]
+    return slim, keep, kept
+
+
+def _wall(town, h, n, field, gates, nodes, mains, mountain, rng):
+    """城牆外形：坊格不動，城牆在外圍依地勢往外凸、往內收（離坊格 1～3 格），靠山、貼河、陡的轉角切角。
+
+    城門那一點城牆一定經過門（離坊格 2 格），水門那一點貼著坊格（1 格）。回傳多邊形（十分之一格）。
+    """
+    x0, y0, T, G, pitch = town["x"], town["y"], town["w"], town["grid"], town["pitch"]
+    pos = [10 * (x0 + g * pitch) + 5 for g in range(G + 1)]
+    posy = [10 * (y0 + g * pitch) + 5 for g in range(G + 1)]
+
+    def xL(o):
+        return pos[0] - 10 * o
+
+    def xR(o):
+        return pos[G] + 10 * o
+
+    def yT(o):
+        return posy[0] - 10 * o
+
+    def yB(o):
+        return posy[G] + 10 * o
+
+    def hc(cx, cy):
+        cx, cy = min(n - 1, max(0, cx)), min(n - 1, max(0, cy))
+        return h[cy * n + cx]
+
+    out_dir = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
+    fixed = {}
+    for g in gates:
+        if g["node"]:
+            cx_, cy_ = nodes[g["node"]]["xy"]
+            k = min(range(G + 1), key=lambda i: abs((pos if g["side"] in "NS" else posy)[i] - (10 * (cx_ if g["side"] in "NS" else cy_) + 5)))
+            fixed[(g["side"], k)] = 2
+        else:
+            wx, wy = g["xy"]
+            k = min(range(G + 1), key=lambda i: abs((pos if g["side"] in "NS" else posy)[i] - (10 * (wx if g["side"] in "NS" else wy) + 5)))
+            fixed[(g["side"], k)] = 1
+    off = {}
+    for side in ("N", "E", "S", "W"):
+        dx, dy = out_dir[side]
+        row = []
+        for k in range(G + 1):
+            if (side, k) in fixed:
+                row.append(fixed[(side, k)])
+                continue
+            # 牆外 3 格的地：平、低就往外凸；陡、靠山、貼河就收在坊格邊
+            if side in "NS":
+                cx_, cy_ = pos[k] // 10, (y0 if side == "N" else y0 + T) + dy * 3
+            else:
+                cx_, cy_ = (x0 if side == "W" else x0 + T) + dx * 3, posy[k] // 10
+            slope = abs(hc(cx_ + dx, cy_ + dy) - hc(cx_, cy_)) + abs(hc(cx_ + dy, cy_ + dx) - hc(cx_ - dy, cy_ - dx))
+            wet = field.get(min(n - 1, max(0, cy_)) * n + min(n - 1, max(0, cx_)), 99) <= 10
+            if wet or side == mountain or slope > STEEP // 2:
+                row.append(1)
+            else:
+                row.append(wpick(rng, [1, 2, 3], [2, 3, 2]))
+        off[side] = row
+
+    def corner(cx, cy, ix, iy, oa, ob, mtn):
+        """一個轉角：要不要切角。ix, iy 是往鎮裡的方向；順時針走，先到的那一點在前。"""
+        rough = mtn or any(field.get(min(n - 1, max(0, cy // 10 + j)) * n + min(n - 1, max(0, cx // 10 + i)), 99) <= 15
+                                           for i in (-2, 0, 2) for j in (-2, 0, 2))
+        if rough or roll(rng, 35):
+            c = rng.randint(8, 10 * (oa + ob) - 6)   # 切角不切到外圈街的轉角
+            return [[cx, cy + iy * c], [cx + ix * c, cy]] if ix * iy > 0 else [[cx + ix * c, cy], [cx, cy + iy * c]]
+        return [[cx, cy]]
+
+    oN, oE, oS, oW = off["N"], off["E"], off["S"], off["W"]
+    poly = []
+    poly += corner(xL(oW[0]), yT(oN[0]), 1, 1, oW[0], oN[0], mountain in "NW")
+    poly += [[pos[k], yT(oN[k])] for k in range(1, G)]
+    poly += corner(xR(oE[0]), yT(oN[G]), -1, 1, oE[0], oN[G], mountain in "NE")
+    poly += [[xR(oE[k]), posy[k]] for k in range(1, G)]
+    poly += corner(xR(oE[G]), yB(oS[G]), -1, -1, oE[G], oS[G], mountain in "SE")
+    poly += [[pos[k], yB(oS[k])] for k in range(G - 1, 0, -1)]
+    poly += corner(xL(oW[G]), yB(oS[0]), 1, -1, oW[G], oS[0], mountain in "SW")
+    poly += [[xL(oW[k]), posy[k]] for k in range(G - 1, 0, -1)]
+    return poly
+
+
+def _canalize(rpts: list, rws: list, town: dict, rng: random.Random):
     """把河在城裡的那一段整治成順著坊格的河道。
 
     河道佔一條街線（從河進城那一邊走到出城那一邊；進出在相鄰兩邊就轉一個直角），
@@ -749,24 +941,42 @@ def _canalize(rpts: list, rws: list, town: dict):
     nodes = [nd for nd in path if nd not in corner]
     node_dir = {nd: next(iter(ds)) for nd, ds in node_dir.items() if nd not in corner}
 
-    # 河道的幾何：直段每 2 格一點，轉角削一個小斜角
+    # 河道的幾何：沿著那條街線走，但左右擺動、忽寬忽窄（路口附近擺得少，好架橋；兩個路口中間擺得多），轉角是圓的
     out_dir = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
     geo = [(X(gx), Y(gy)) for gx, gy in path]
-    canal_pts = []
+    base = []
     for k, (px, py) in enumerate(geo):
         if path[k] in corner:
             (ax, ay), (bx, by) = geo[k - 1], geo[k + 1]
-            canal_pts.append((px + (ax - px) * 8 // max(1, abs(ax - px) + abs(ay - py)),
-                              py + (ay - py) * 8 // max(1, abs(ax - px) + abs(ay - py))))
-            canal_pts.append((px + (bx - px) * 8 // max(1, abs(bx - px) + abs(by - py)),
-                              py + (by - py) * 8 // max(1, abs(bx - px) + abs(by - py))))
+            da, db = max(1, abs(ax - px) + abs(ay - py)), max(1, abs(bx - px) + abs(by - py))
+            base.append((px + (ax - px) * CANAL_ROUND // da, py + (ay - py) * CANAL_ROUND // da))
+            base.append((px + (bx - px) * CANAL_ROUND // db, py + (by - py) * CANAL_ROUND // db))
             continue
         if k:
-            qx, qy = canal_pts[-1]
+            qx, qy = base[-1]
             dist = abs(px - qx) + abs(py - qy)
-            for t in range(20, dist, 20):
-                canal_pts.append((qx + (px - qx) * t // dist, qy + (py - qy) * t // dist))
-        canal_pts.append((px, py))
+            for t in range(10, dist, 10):
+                base.append((qx + (px - qx) * t // dist, qy + (py - qy) * t // dist))
+        base.append((px, py))
+    keys = [geo[k] for k in range(len(path))]          # 路口與牆口：這裡擺得少
+    total = 10 * len(base) + 10
+    wob = _smooth_noise(rng, total, CANAL_STEP, CANAL_MEANDER)
+    wide = _smooth_noise(rng, total, 60, CANAL_W[1] - CANAL_W[0])
+    canal_pts, canal_ws = [], []
+    for k, (px, py) in enumerate(base):
+        a_, b_ = base[max(0, k - 1)], base[min(len(base) - 1, k + 1)]
+        dx, dy = b_[0] - a_[0], b_[1] - a_[1]
+        dl = max(1, math.isqrt(dx * dx + dy * dy))
+        near = min(abs(px - qx) + abs(py - qy) for qx, qy in keys)
+        f = min(1024, near * 1024 // 35)                 # 0（路口上）～1024（兩路口中間）
+        f = 260 + f * 764 // 1024
+        if k < 3 or k > len(base) - 4:
+            f = 0                                        # 牆口對準水門
+        off = wob[10 * k] * f // 1024
+        canal_pts.append((px - dy * off // dl, py + dx * off // dl))
+        canal_ws.append(CANAL_W[0] + abs(wide[10 * k]) * f // 1024)
+    canal_pts = _chaikin(canal_pts, 2)
+    canal_ws = [canal_ws[min(len(canal_ws) - 1, k // 4)] for k in range(len(canal_pts))]
 
     def dist_out(x, y):
         return max(L - x, x - R, Tp - y, y - Bt)
@@ -786,9 +996,9 @@ def _canalize(rpts: list, rws: list, town: dict):
     jout = list(reversed(junction(rpts[kB], canal_pts[-1], s2)))[1:-1]
     pts = [tuple(p) for p in rpts[:kA + 1]] + jin + canal_pts + jout + [tuple(p) for p in rpts[kB:]]
     ws = list(rws[:kA + 1])
-    ws += [rws[kA] + (CANAL_W - rws[kA]) * (k + 1) // (len(jin) + 1) for k in range(len(jin))]
-    ws += [CANAL_W] * len(canal_pts)
-    ws += [CANAL_W + (rws[kB] - CANAL_W) * (k + 1) // (len(jout) + 1) for k in range(len(jout))]
+    ws += [rws[kA] + (canal_ws[0] - rws[kA]) * (k + 1) // (len(jin) + 1) for k in range(len(jin))]
+    ws += canal_ws
+    ws += [canal_ws[-1] + (rws[kB] - canal_ws[-1]) * (k + 1) // (len(jout) + 1) for k in range(len(jout))]
     ws += list(rws[kB:])
     # 接頭附近如果折回頭（轉超過直角），把那一點拿掉，直到整條河都順
     k = 1

@@ -27,6 +27,7 @@ def decorate(m: dict) -> dict:
             continue
         style = _style(m, b, hs)
         items, lanes = _block(m, b, style, rng)
+        lanes = _crop_lanes(lanes, b.get("shape"))
         out["blocks"][b["id"]] = {"style": style, "items": items}
         out["lanes"][b["id"]] = lanes
     terr = _Terrain(m, river_cells)
@@ -71,6 +72,16 @@ def _block(m, b, style, rng):
     def add(k, r):
         items.append({"k": k, "r": [int(r[0]), int(r[1]), max(1, int(r[2])), max(1, int(r[3]))]})
 
+    shape = b.get("shape")
+    if shape:
+        # 被河削過的坊：只留形狀裡的屋與巷
+        inner = add
+
+        def add(k, r):                                   # noqa: F811
+            x0, y0, w0, h0 = r
+            pts = [(x0, y0)] if k == "tree" else [(x0, y0), (x0 + w0, y0), (x0, y0 + h0), (x0 + w0, y0 + h0)]
+            if all(_inside(shape, px, py) for px, py in pts):
+                inner(k, r)
     if style == "open":
         for _ in range(9):
             add("tree", (rng.randint(L + 3, R - 3), rng.randint(T + 3, B - 3), rng.randint(3, 5), 0))
@@ -133,6 +144,31 @@ def _block(m, b, style, rng):
             else:
                 _row_houses(add, rng, cl, ct, cr, cb, facing="S" if j == 0 else "N")
     return items, lanes
+
+
+def _crop_lanes(lanes, shape):
+    """巷子碰到被河削掉的地方就斷掉：切成小段，只留落在坊裡的。"""
+    if not shape:
+        return lanes
+    out = []
+    for x, y, w, h in lanes:
+        if w >= h:
+            for k in range(0, w, 4):
+                if _inside(shape, x + k + 2, y + h / 2):
+                    out.append([x + k, y, min(4, w - k), h])
+        else:
+            for k in range(0, h, 4):
+                if _inside(shape, x + w / 2, y + k + 2):
+                    out.append([x, y + k, w, min(4, h - k)])
+    return out
+
+
+def _inside(poly, x, y) -> bool:
+    inside = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
 
 
 def _courtyard(add, rng, l, t, r, b):
@@ -208,7 +244,11 @@ class _Terrain:
         lo, hi = min(self.h), max(self.h)
         self.lo, self.span = lo, max(1, hi - lo)
         t = m["town"]
-        self.town = (t["x"] * 10, t["y"] * 10, (t["x"] + t["w"] + 1) * 10, (t["y"] + t["h"] + 1) * 10)
+        if t.get("wall"):
+            xs, ys = [p[0] for p in t["wall"]], [p[1] for p in t["wall"]]
+            self.town = (min(xs), min(ys), max(xs), max(ys))
+        else:
+            self.town = (t["x"] * 10, t["y"] * 10, (t["x"] + t["w"] + 1) * 10, (t["y"] + t["h"] + 1) * 10)
         self.river = {(x * 10 // self.f, y * 10 // self.f) for x, y in river_cells}
 
     def at(self, x, y):
@@ -421,30 +461,80 @@ def _villages(m, terr, roads, fields, rng):
 
 
 def _mountains(m, terr, rng):
-    """山形：照高度挑位置（越高越大、越密），形狀看坡往哪邊陡、有幾個峰頭；鎮裡與鎮邊不畫。"""
-    n = terr.n
-    out = []
+    """山形：先沿著稜線（比左右或上下都高的格）由高往低擺，再在山坡上零星補幾座小的；鎮裡與鎮邊不畫。
+
+    每座山的大小照那裡的高度與突出的程度，峰頭一到四個、高低不一，山脊有起伏，兩側長短不同。
+    給的是畫好的外框點（pts，從左山腳到右山腳）與背光面（shades），兩種圖照同一份畫。
+    """
+    n, f = terr.n, terr.f
+    cells = []
     for y in range(n):
         for x in range(n):
-            if (x + 2 * y) % 3:
-                continue                                         # 交錯取樣：不要一格一座
             v = terr.norm(x, y)
             if v < 0.5 or terr.in_town(x, y, 40):
                 continue
-            # 跟四周比高出多少：稜線、山頭大，山腳小
+            hv = terr.at(x, y)
+            ridge = (hv >= terr.at(x - 1, y) and hv >= terr.at(x + 1, y)) or (hv >= terr.at(x, y - 1) and hv >= terr.at(x, y + 1))
             around = sum(terr.at(x + i, y + j) for i in (-2, 0, 2) for j in (-2, 0, 2)) / 9
-            rel = (terr.at(x, y) - around) / terr.span
-            gx = terr.at(x + 1, y) - terr.at(x - 1, y)
-            if v < 0.62 and rel <= 0:
-                continue                                         # 山腳：不比四周高就不畫
-            size = (0.5 + (v - 0.5) * 2.0 + max(0.0, rel) * 6) * terr.f
-            size = max(terr.f * 0.5, min(terr.f * 2.2, size))
-            cx, cy = terr.center(x, y)
-            cx += rng.randint(-terr.f * 2 // 3, terr.f * 2 // 3)
-            cy += rng.randint(-terr.f // 2, terr.f // 2)
-            tips = 1 + (rng.random() < 0.45) + (rng.random() < 0.15 and size > terr.f * 1.4)
-            skew = max(-0.18, min(0.18, -gx / terr.span * 2 + rng.uniform(-0.08, 0.08)))
-            out.append({"x": int(cx), "y": int(cy), "w": int(size * rng.uniform(1.7, 2.4)), "h": int(size),
-                        "tips": int(tips), "skew": round(skew, 2), "v": round(v, 2)})
+            rel = (hv - around) / terr.span
+            cells.append((not ridge, -hv, x, y, v, rel))
+    cells.sort()
+    placed = []
+    out = []
+    for slope, _, x, y, v, rel in cells:
+        size = (1.0 + (v - 0.5) * 4.0 + max(0.0, rel) * 6) * f
+        if slope:
+            size *= 0.55
+        size *= rng.uniform(0.75, 1.25)
+        size = max(f * 0.8, min(f * 3.6, size))
+        cx, cy = terr.center(x, y)
+        cx += rng.randint(-f // 2, f // 2)
+        cy += rng.randint(-f // 3, f // 3)
+        gap = size * (1.05 if not slope else 1.8)
+        if any(abs(cx - px) < gap * 1.1 and abs(cy - py) < gap * 0.5 for px, py, _ in placed):
+            continue
+        if slope and rng.random() < 0.85:
+            continue
+        placed.append((cx, cy, size))
+        out.append(_one_mountain(rng, cx, cy, size, v))
     out.sort(key=lambda g: (g["y"], g["x"]))
     return out
+
+
+def _one_mountain(rng, cx, cy, size, v):
+    h = size * rng.uniform(0.7, 0.9)
+    w = size * rng.uniform(1.8, 3.2)
+    left, right = cx - w * rng.uniform(0.38, 0.62), None
+    right = left + w
+    k = 1 if size < 14 else rng.choice((1, 2, 2, 3, 3, 4))
+    # 峰頭：位置在山寬的兩成到八成之間，主峰最高，其他的矮一些
+    xs = sorted(rng.uniform(0.2, 0.8) for _ in range(k))
+    main = rng.randrange(k)
+    peaks = [(left + w * fx, cy - h * (1.0 if i == main else rng.uniform(0.5, 0.85))) for i, fx in enumerate(xs)]
+    pts = [(left, cy)]
+    shades = []
+
+    def slope(a, b, jag):
+        """a 到 b 之間補兩個點，往外或往內偏一點，山坡才不是一條直線。"""
+        out = []
+        for t in (0.35, 0.7):
+            mx, my = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            out.append((mx + rng.uniform(-jag, jag) * w, my + rng.uniform(-jag, jag * 0.6) * h))
+        return out
+
+    for i, pk in enumerate(peaks):
+        pts += slope(pts[-1], pk, 0.025)
+        pts.append(pk)
+        nxt = peaks[i + 1] if i + 1 < len(peaks) else None
+        if nxt:
+            sad = ((pk[0] + nxt[0]) / 2 + rng.uniform(-0.03, 0.03) * w, max(pk[1], nxt[1]) + h * rng.uniform(0.12, 0.3))
+            run = slope(pk, sad, 0.02) + [sad]
+        else:
+            run = slope(pk, (right, cy), 0.025) + [(right, cy)]
+        # 背光面：峰頭往右下那一段坡，到山腳，再沿一條稍歪的線回到峰頭
+        foot_x = run[-1][0] if not nxt else run[-1][0]
+        shades.append([list(map(round, pk))] + [list(map(round, p)) for p in run] +
+                      [[round(foot_x), round(cy)], [round(pk[0] + w * rng.uniform(0.03, 0.12)), round(cy)]])
+        pts += run
+    return {"x": int(cx), "y": int(cy), "w": int(w), "h": int(h), "v": round(v, 2),
+            "pts": [[round(x), round(y)] for x, y in pts], "shades": shades}

@@ -93,31 +93,6 @@ def _terrain_png(hh: list, c: int, size: int) -> str:
     return base64.b64encode(png).decode()
 
 
-def _mountain_paths(g: dict):
-    """一座山的亮面、暗面、輪廓線（SVG path）。山坡是弧線，峰頭往坡緩的那邊偏，副峰比主峰矮。"""
-    x, y, w, h, sk, tips = g["x"], g["y"], g["w"], g["h"], g["skew"], g["tips"]
-    L, R = x - w / 2, x + w / 2
-    peaks = [(x + sk * w, y - h)]
-    if tips >= 2:
-        peaks.append((x + sk * w - w * 0.24, y - h * 0.68))
-    if tips >= 3:
-        peaks.append((x + sk * w + w * 0.22, y - h * 0.74))
-    peaks.sort()
-    d = f"M{L:.1f} {y:.1f}"
-    prev = (L, y)
-    for k, (px, py) in enumerate(peaks):
-        if k:
-            mx, my = (prev[0] + px) / 2, max(prev[1], py) + h * 0.14
-            d += f" Q{(prev[0] + mx) / 2:.1f} {my - h * 0.02:.1f} {mx:.1f} {my:.1f}"
-            prev = (mx, my)
-        d += f" Q{(prev[0] + px) / 2 - w * 0.04:.1f} {(prev[1] + py) / 2 - h * 0.12:.1f} {px:.1f} {py:.1f}"
-        prev = (px, py)
-    d += f" Q{(prev[0] + R) / 2 + w * 0.04:.1f} {(prev[1] + y) / 2 - h * 0.12:.1f} {R:.1f} {y:.1f}"
-    top = min(peaks, key=lambda p: p[1])
-    dark = (f"M{top[0]:.1f} {top[1]:.1f} Q{(top[0] + R) / 2 + w * 0.04:.1f} {(top[1] + y) / 2 - h * 0.12:.1f} {R:.1f} {y:.1f} "
-            f"L{top[0] + w * 0.08:.1f} {y:.1f} Q{top[0] + w * 0.02:.1f} {y - h * 0.5:.1f} {top[0]:.1f} {top[1]:.1f} Z")
-    return d + " Z", dark, d
-
 class _Boxes:
     def __init__(self):
         self.boxes = []
@@ -182,10 +157,15 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
         out.append(f'<ellipse cx="{x + nx * 6:.1f}" cy="{y + ny * 6:.1f}" rx="5" ry="2" fill="#5a4630"/>')
     # 山：位置與大小照高度，形狀照坡向（陡的那邊短），一到三個峰頭
     for g in deco["mountains"]:
-        light, dark, line = _mountain_paths(g)
-        out.append(f'<path d="{light}" fill="#e6dcc6" fill-opacity="0.92"/>')
-        out.append(f'<path d="{dark}" fill="#6e5d45" fill-opacity="{0.35 + g["v"] * 0.4:.2f}"/>')
-        out.append(f'<path d="{line}" fill="none" stroke="#3e3426" stroke-width="1"/>')
+        line = "M" + " L".join(f"{x} {y}" for x, y in g["pts"])
+        out.append(f'<path d="{line} Z" fill="#e8dfca" fill-opacity="0.95"/>')
+        for sh in g["shades"]:
+            out.append(f'<path d="M{" L".join(f"{x} {y}" for x, y in sh)} Z" fill="#6e5d45" '
+                       f'fill-opacity="{0.3 + g["v"] * 0.4:.2f}"/>')
+        out.append(f'<path d="{line}" fill="none" stroke="#3e3426" stroke-width="1" stroke-linejoin="round"/>')
+    t = m["town"]
+    if t.get("wall"):
+        out.append(f'<polygon points="{" ".join(f"{x},{y}" for x, y in t["wall"])}" fill="#efe6d2" fill-opacity="0.6"/>')
     # 河：曲線，粗細照河寬
     pts, ws = m["river"]["line"], m["river"]["w"]
     for k in range(len(pts) - 1):
@@ -194,8 +174,10 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
                    f'stroke-width="{(ws[k] + ws[k + 1]) / 2:.1f}" stroke-linecap="round"/>')
     # 鎮界
     t = m["town"]
-    out.append(f'<rect x="{t["x"] * PX}" y="{t["y"] * PX}" width="{t["w"] * PX + PX}" height="{t["h"] * PX + PX}" '
-               f'fill="none" stroke="#3a3328" stroke-width="3"/>')
+    wall = t.get("wall") or [[t["x"] * PX, t["y"] * PX], [(t["x"] + t["w"] + 1) * PX, t["y"] * PX],
+                             [(t["x"] + t["w"] + 1) * PX, (t["y"] + t["h"] + 1) * PX], [t["x"] * PX, (t["y"] + t["h"] + 1) * PX]]
+    out.append(f'<polygon points="{" ".join(f"{x},{y}" for x, y in wall)}" fill="none" '
+               f'stroke="#3a3328" stroke-width="3" stroke-linejoin="round"/>')
     # 坊：被河削角的照形狀畫
     fills = {"ward": "rgba(250,246,236,0.8)", "market": "rgba(214,170,120,0.85)", "water": "none",
              "open": "rgba(170,185,150,0.45)"}
@@ -248,21 +230,10 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
     # 標籤：先佔城門與大街，再擺地點，坊名最後找空角落；擺不下就縮小
     boxes = _Boxes()
     texts = []
+    main_names = {mm["name"] for mm in m["mains"]}
     for pid in m["places"]:
         x, y = m["places"][pid]["xy"]
         boxes.add((x * PX, y * PX, 10, 10))
-    for mm in m["mains"]:
-        if mm["dir"] == "h":
-            x, y = t["x"] + 1, t["y"] + mm["index"] * t["pitch"]
-            box = (x * PX + 6, y * PX - 15, len(mm["name"]) * 13, 14)
-            texts.append(f'<text x="{x * PX + 6}" y="{y * PX - 3}" font-size="12" font-weight="bold" fill="#4a4032" '
-                         f'stroke="#f4efe3" stroke-width="3" paint-order="stroke">{escape(mm["name"])}</text>')
-        else:
-            x, y = t["x"] + mm["index"] * t["pitch"], t["y"] + t["h"] - 5
-            box = (x * PX + 8, y * PX - 12, len(mm["name"]) * 13, 14)
-            texts.append(f'<text x="{x * PX + 8}" y="{y * PX}" font-size="12" font-weight="bold" fill="#4a4032" '
-                         f'stroke="#f4efe3" stroke-width="3" paint-order="stroke">{escape(mm["name"])}</text>')
-        boxes.add(box)
     for g in m["gates"]:
         x, y = nodes[g["node"]]["xy"] if g["node"] else g["xy"]
         out.append(f'<rect x="{x * PX - 3}" y="{y * PX - 3}" width="16" height="16" fill="#8a3b2a"/>')
@@ -285,12 +256,15 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
         X, Y = x * PX + 5, y * PX + 5
         out.append(f'<circle cx="{X}" cy="{Y}" r="4" fill="#b03a2e"/>')
         label = names.get(pid, pid)
+        if label in main_names:
+            continue  # 地點就在這條大街上，街名已經寫了
         pick, size = None, 12
-        for size in (12, 10):
+        for size in (12, 10, 9):
             w = len(label) * size + 2
             for dx, dy, anchor in ((7, 4, "start"), (-7, 4, "end"), (0, -8, "middle"), (0, 17, "middle"),
                                    (7, -9, "start"), (7, 17, "start"), (-7, -9, "end"), (-7, 17, "end"),
-                                   (0, -20, "middle"), (0, 29, "middle")):
+                                   (0, -20, "middle"), (0, 29, "middle"), (16, 4, "start"), (-16, 4, "end"),
+                                   (14, -16, "start"), (-14, -16, "end"), (14, 24, "start"), (-14, 24, "end")):
                 bx = X + dx if anchor == "start" else (X + dx - w if anchor == "end" else X - w // 2)
                 box = (bx, Y + dy - size, w, size + 2)
                 if boxes.fits(box):
@@ -299,10 +273,34 @@ def render(m: dict, names: dict | None = None, title: str = "") -> str:
                     break
             if pick:
                 break
-        if pick is None:
+        forced = pick is None
+        if forced:
             pick, size = (7, 4, "start"), 9
+            boxes.add((X + 7, Y + 4 - 9, len(label) * 9 + 2, 11))
         texts.append(f'<text x="{X + pick[0]}" y="{Y + pick[1]}" text-anchor="{pick[2]}" font-size="{size}" fill="#221c14" '
-                     f'stroke="#f4efe3" stroke-width="3" paint-order="stroke">{escape(label)}</text>')
+                     + ('data-forced="1" ' if forced else '') + f'stroke="#f4efe3" stroke-width="3" paint-order="stroke">{escape(label)}</text>')
+    # 大街名：沿街找一段空處（兩側都試），不跟城門、地點擠在一起
+    for mm in m["mains"]:
+        L = len(mm["name"]) * 13
+        spots = []
+        if mm["dir"] == "h":
+            y = (t["y"] + mm["index"] * t["pitch"]) * PX
+            for cx in sorted(range(1, t["w"] - 2), key=lambda c: (abs(c - t["w"] // 3), c)):
+                x = (t["x"] + cx) * PX
+                spots += [(x, y - 16, x, y - 4), (x, y + 13, x, y + 25)]
+        else:
+            x = (t["x"] + mm["index"] * t["pitch"]) * PX
+            for cy in sorted(range(1, t["h"] - 2), key=lambda c: (abs(c - 2 * t["h"] // 3), c)):
+                y = (t["y"] + cy) * PX
+                spots += [(x + 13, y - 12, x + 13, y), (x - L - 3, y - 12, x - L - 3, y)]
+        pick = next((sp for sp in spots if boxes.fits((sp[0], sp[1], L, 14))), None)
+        forced = pick is None
+        if forced:
+            pick = spots[0]
+        boxes.add((pick[0], pick[1], L, 14))
+        texts.append(f'<text x="{pick[2]}" y="{pick[3]}" font-size="12" font-weight="bold" fill="#4a4032" '
+                     + ('data-forced="1" ' if forced else '')
+                     + f'stroke="#f4efe3" stroke-width="3" paint-order="stroke">{escape(mm["name"])}</text>')
     for b in m["blocks"]:
         if not b["name"]:
             continue
