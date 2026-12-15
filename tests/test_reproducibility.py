@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "3b1e747ef6a6abef"      # 2026-12-15 逐支合併 #77 時查出：「四處看看」上一回看到的樣子（含神情的寫法）存在 player 的 last_look，改神情措辭就會改世界雜湊。搬到 World.text（措辭的記性），世界狀態少了這個欄位；世界規則沒變；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "8faa550c0c02cac2"      # 2026-12-15 逐支合併：#85 告訴選單不列對方講給你聽的事：世界規則沒變，只是腳本玩家挑的選項清單變短，挑到的動作不同；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler"):

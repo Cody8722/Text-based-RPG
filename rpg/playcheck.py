@@ -46,6 +46,7 @@
   要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
   同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
   說出口的話（引號裡）和「告訴」的選項不報「第幾日」。
+- R6 告訴選單只列消息（第三、四輪試玩）：「告訴」的選項不能是對方講給你聽的事（你知道的每一段都是從他那裡聽來的）。
 - R3 閒話的口氣對得上（第二輪試玩）：說話的人自己就是消息的主角，卻用閒話的口氣講（「你聽說了沒？我……」、
   壓低聲音講自己生病、「行商我進鎮了」）；對白裡漏出全形括號標記（「（報仇）」）；說「我親眼看見」卻用問句結尾；
   被害人說自己的遭遇是從街上聽來的（「滿街都在說……是你揍了我？」）。結尾語搭不搭只能靠試玩。
@@ -79,11 +80,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "L1", "I1", "I2", "S1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
-                "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "L1": "借還與足跡記得對",
-                "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作", "S1": "當街的場面接得順"}
+                "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
+                "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
+                "S1": "當街的場面接得順"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -405,6 +407,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _check_tell(run, w, v, beats, aid)
             # ---- R4
             _check_gone(run, w, aid)
+            # ---- R6
+            _check_tell_menu(run, w, v)
             # ---- R5
             _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
             # ---- L1
@@ -860,7 +864,9 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
         both = [w.facts[f] for f in p["knows"] if f in w.npcs[nid]["knows"] and f in w.facts]
         # 說話的那天：玩家聽到的那天（動作做到過了半夜，畫面出來時已經換日）
         today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
-        allowed = {_when_word(today, _root_day(w, x)) for x in both + learned[nid]}
+        # 談話跨過半夜時，這一步聽到的幾件事可能分屬兩天（前一句在前一天說的）：每一天都算
+        days = {p["knows"][f["id"]]["day"] for f in learned[nid]}
+        allowed = {_when_word(d, _root_day(w, x)) for d in days for x in both + learned[nid]}
         # 只看講到這些事的句子（句子裡有事情裡的人）：「今天又出來轉轉？」這種招呼不算
         refs = {r for f in learned[nid] for r in f["roles"].values()}
         who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
@@ -928,6 +934,23 @@ def _check_gone(run: Run, w, aid: str):
             if what:
                 run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
                 break
+
+
+# ---------------------------------------------------------------- R6：告訴選單只列消息
+def _check_tell_menu(run: Run, w, v):
+    """R6：「告訴」的選項只列對方還不知道（照玩家的記憶）的消息。"""
+    from . import speech
+
+    p = w.player
+    nid = p.get("talking_to")
+    if not nid:
+        return
+    for a in v["actions"]:
+        if not a["id"].startswith("tell:") or a["id"][5:] not in w.facts:
+            continue
+        story = speech.story_facts(w, "player", speech.story_key(w.facts[a["id"][5:]]))
+        if story and all(p["knows"][f["id"]].get("src") == nid for f in story):
+            run.flag("R6", "把對方講給你聽的事列成「告訴他」", label=a["label"], to=w.npcs[nid]["call"], day=w.day)
 
 
 def _owed_to_player(w) -> dict:
