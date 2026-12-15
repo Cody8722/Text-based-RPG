@@ -1306,6 +1306,14 @@ def drifters(w: World):
         spawn_drifter(w)
 
 
+MARK_PARTS = ("臉上", "疤")    # 同一處寫兩種特徵就打架（臉上的新疤配上滿臉雀斑、新疤配舊疤）
+
+
+def mark_clash(look: str, mark: str) -> bool:
+    """外貌特徵跟身分本來的樣子寫到同一處：一個人臉上不會同時是「新疤」又「長滿雀斑」。"""
+    return any(part in look and part in mark for part in MARK_PARTS)
+
+
 def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     w.drifter_seq += 1
     nid = f"d{w.drifter_seq}"
@@ -1320,7 +1328,13 @@ def spawn_drifter(w: World, role_index: int | None = None) -> str | None:
     # 外貌：身分的樣子＋一個自己的特徵（盡量跟同身分的人不一樣）
     seen = {m.get("appearance", "") for m in w.npcs.values() if m.get("role") == role}
     marks = [mk for mk in DRIFTER_MARKS if not any(mk in a for a in seen)] or DRIFTER_MARKS
-    look = f"{look}{w.rng.choice(marks)}。"
+    mark = w.rng.choice(marks)
+    # 不跟身分本來的樣子打架：身分已經寫了臉上的疤，就不再配「臉上長滿雀斑」「眉毛上有一道舊疤」。
+    # 擲骰照舊（同一份清單、同一次 choice），抽到打架的就往後順延到第一個不打架的：外貌只是外貌，不該改動世界的骰子序列
+    if mark_clash(look, mark):
+        i = marks.index(mark)
+        mark = next((m for m in marks[i + 1:] + marks[:i] if not mark_clash(look, m)), mark)
+    look = f"{look}{mark}。"
     base = {"kind": 5, "greed": 5, "temper": 5, "courage": 5, "honesty": 5, "gossip": 4, "pride": 5, "vice": 3}
     base.update(traits)
     for k in base:

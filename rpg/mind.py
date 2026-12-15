@@ -168,10 +168,15 @@ def describe(noticed: dict, domains=()) -> str:
     bits = []
     if "size" in noticed:
         bits.append(DESCRIBE["size"].get(noticed["size"], ""))
+    feel = []                    # 摸得出來的：軟硬、冷熱。兩樣都有就說「又軟又溫熱的」，不疊成「軟的溫熱的」
     if "hardness" in noticed:
-        bits.append(next(w for v, w in DESCRIBE["hardness"] if noticed["hardness"] >= v) + "的")
-    if "warmth" in noticed:
-        bits.append(DESCRIBE["warmth"].get(noticed["warmth"], "") + "的")
+        feel.append(next(w for v, w in DESCRIBE["hardness"] if noticed["hardness"] >= v))
+    if "warmth" in noticed and DESCRIBE["warmth"].get(noticed["warmth"]):
+        feel.append(DESCRIBE["warmth"][noticed["warmth"]])
+    if len(feel) >= 2:
+        bits.append("又" + "又".join(feel) + "的")
+    elif feel:
+        bits.append(feel[0] + "的")
     form = DESCRIBE["form"].get(noticed.get("form"), "東西")
     extra = []
     if "energy" in noticed and noticed["energy"]:

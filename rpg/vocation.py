@@ -44,6 +44,15 @@ STALL = {
     "trade": ("在市集替攤販吆喝、幫人估貨抽成", "替人看貨、喊價，抽了幾成佣錢", 3, 50),
     "engineering": ("在市集擺攤替人修補家什", "補了兩口鍋、修了一把斷了柄的鋤頭", 3, 50),
 }
+# 只來了一位客人的時候：做了多少事照實寫（第三輪試玩：收 12 文和收 3 文寫的是同一句「替人寫了幾封家書」）
+STALL_ONE = {
+    "lore": "等了半天，只替一個人寫了封家書",
+    "medicine_trad": "只有一個人上門，號了脈、開了張方子",
+    "herbal": "只賣出去一小包藥草",
+    "medicine_modern": "只有一個人上門，看了看傷口、問了問病情",
+    "trade": "只替一個攤販喊了一回價，抽了點佣錢",
+    "engineering": "只補了一口鍋",
+}
 # 擺攤的敘事框：一天可能擺兩趟，同一句天天出現會很膩，輪著用（措辭用文字專用亂數，不動世界）
 STALL_DONE = ["你{label}，一個時辰下來，{done}，收了{pay}文。",
               "你{label}，{done}，一個時辰過去，攢下{pay}文。",
@@ -162,7 +171,8 @@ def do_stall(w, domain: str):
     color = market.stall_color(w, domain, odds) + ("帶來的藥草賣光了，後來的客人只好空手走。" if sold_out else "")
     if pay:
         w.add_money("player", pay)
-        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done, pay=pay) + color)
+        done_now = STALL_ONE.get(domain, done) if customers == 1 else done     # 做了多少事照實寫
+        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done_now, pay=pay) + color)
         line = market.add_rep(w, market.family(domain), 1)
         if line:
             sim.beat(w, "action", market.REP_LINES[line])

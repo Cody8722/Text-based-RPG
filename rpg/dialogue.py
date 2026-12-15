@@ -258,27 +258,38 @@ def talk_actions(w, nid) -> list[dict]:
         for jid in known_jailed(w):
             if p["money"] >= 50:
                 out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "money"))
+        # 指認：一樁案子只列一次（同一筆失竊的幾份報失算一樁），只列最近的幾樁、每樁幾個人
+        # （第三輪試玩：一次跳出 19 個指認選項）。說過的人不再列成可按的選項，一樁案子只留一行提醒。
+        crimes = {}
         for fid in p["knows"]:
             f = w.facts.get(fid)
             if f and f["type"] == "theft_report":
                 case = next((c for c in w.cases.values() if c["crime"] in (fid, f["data"].get("crime")) and c["status"] == "open"), None)
                 if case is None and f["roles"]["victim"] != "player":
                     continue
-                said = accuse.player_claims(w, accuse.crime_of(f))
-                for ref in people_of_interest(w, "zhao")[:6]:
-                    if ref == f["roles"]["victim"]:
-                        continue
-                    who = T.known_label(w, ref, heard)
-                    if ref in said:   # 同一樁案子同一個人，說過就不能再說一次
-                        out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
-                    else:
-                        out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
+                crimes[accuse.crime_of(f)] = fid          # 同一樁案子留最後聽到的那份報失
+        recent = sorted(crimes.values(), key=lambda x: (w.facts[x]["day"], w.facts[x].get("period", 0)), reverse=True)
+        people = people_of_interest(w, "zhao")
+        for fid in recent[:ACCUSE_CASES]:
+            f = w.facts[fid]
+            said = accuse.player_claims(w, accuse.crime_of(f))
+            told = [ref for ref in said if ref in w.npcs][:1]
+            for ref in told:   # 同一樁案子同一個人，說過就不能再說一次
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accused:{fid}:{ref}", f"偷{w.name(f['roles']['victim'])}錢的是{who}——你已經跟捕頭說過了", "accuse", hint="info"))
+            for ref in [r for r in people if r != f["roles"]["victim"] and r not in said][:ACCUSE_PEOPLE]:
+                who = T.known_label(w, ref, heard)
+                out.append(act(f"accuse:{fid}:{ref}", f"跟捕頭說：偷{w.name(f['roles']['victim'])}錢的，八成是{who}", "accuse"))
     if nid == "banxian" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("fortune", "請半仙算一卦（5文）", "role"))
     if nid == "zhang" and n["status"] == "normal" and p["money"] >= 5:
         out.append(act("alms", "給他五文錢買點吃的", "role"))
     out.append(act("end_talk", "結束談話", "talk"))
     return out
+
+
+ACCUSE_CASES = 2      # 跟捕頭指認：最多列最近幾樁案子
+ACCUSE_PEOPLE = 4     # 每樁案子最多列幾個人（最近聽說的事裡的人在前）
 
 
 # 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
@@ -512,10 +523,17 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+def worth_telling(w, nid, opts: list) -> list:
+    """同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
+    不然會把同一筆失竊先說成甲拿的、再說成乙拿的（走樣版本的故事鍵各自不同）。"""
+    heard = {w.root_fact(x)["id"] for x, k in w.player["knows"].items() if k.get("src") == nid and x in w.facts}
+    return [(fid, wt) for fid, wt in opts if w.root_fact(fid)["id"] not in heard]
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic, types)
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player", topic, types))
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -1205,12 +1223,12 @@ def h_alms(w, nid, _):
     w.adjust_opinion(nid, "player", 15)
     say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'thanks')}")
     # 瞎眼張的規矩：一口飯換一句話——他會挑一件你還不知道的事說（連平常不外傳的也可能）
-    opts = behaviors.shareable(w, nid, "player")
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
     if not opts:
         n = w.npcs[nid]
         saved = n["opinions"].get("player", 0)
         n["opinions"]["player"] = max(saved, 60)
-        opts = behaviors.shareable(w, nid, "player")
+        opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
         n["opinions"]["player"] = saved
     fid = w.pick_weighted(opts)
     if fid:
