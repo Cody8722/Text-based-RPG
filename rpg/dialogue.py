@@ -523,10 +523,17 @@ def outlook_line(w, nid) -> str | None:
     return speech.pick(w, f"{nid}:outlook", OUTLOOK_LINES[recent[-1]["why"]], optional=True, keep=30)
 
 
+def worth_telling(w, nid, opts: list) -> list:
+    """同一件事（追到原本那件事），這個人已經跟玩家講過某個版本了，就不再講一遍——
+    不然會把同一筆失竊先說成甲拿的、再說成乙拿的（走樣版本的故事鍵各自不同）。"""
+    heard = {w.root_fact(x)["id"] for x, k in w.player["knows"].items() if k.get("src") == nid and x in w.facts}
+    return [(fid, wt) for fid, wt in opts if w.root_fact(fid)["id"] not in heard]
+
+
 def share_one(w, nid, topic, lead=False, types=None) -> bool:
     """nid 挑一件玩家還不知道的事告訴他——以「故事」為單位：
     玩家已經聽過的故事，權重大降（只有新進展才值得再提）；講的時候把同一個故事裡能說的一起說完。"""
-    opts = behaviors.shareable(w, nid, "player", topic, types)
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player", topic, types))
     if not opts:
         return False
     known = {speech.story_key(w.facts[f]) for f in w.player["knows"] if f in w.facts}
@@ -1216,12 +1223,12 @@ def h_alms(w, nid, _):
     w.adjust_opinion(nid, "player", 15)
     say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'thanks')}")
     # 瞎眼張的規矩：一口飯換一句話——他會挑一件你還不知道的事說（連平常不外傳的也可能）
-    opts = behaviors.shareable(w, nid, "player")
+    opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
     if not opts:
         n = w.npcs[nid]
         saved = n["opinions"].get("player", 0)
         n["opinions"]["player"] = max(saved, 60)
-        opts = behaviors.shareable(w, nid, "player")
+        opts = worth_telling(w, nid, behaviors.shareable(w, nid, "player"))
         n["opinions"]["player"] = saved
     fid = w.pick_weighted(opts)
     if fid:
