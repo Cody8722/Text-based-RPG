@@ -714,7 +714,7 @@ def start_shock(w, sh: dict):
     elif kind == "levy":
         for nid, n in w.npcs.items():
             if w.free(nid) and not n.get("traveler") and n["money"] >= 20:
-                w.add_money(nid, -min(30, n["money"] // 10))
+                w.add_money(nid, -min(30, n["money"] // 10), why="levy")
                 w.stress(nid, 8)
     elif kind == "refugees":
         for _ in range(w.rng.randint(1, 2)):
@@ -741,7 +741,7 @@ def during(w, sh: dict):
         # 會拳腳的人被鏢隊雇去押一段路，多了一份進帳
         for nid, n in w.npcs.items():
             if w.free(nid) and "martial" in mind.mind(n)["domains"] and not n.get("traveler"):
-                w.add_money(nid, 8)
+                w.add_money(nid, 8, why="convoy_npc")
 
 
 def end_shock(w, sh: dict):
@@ -757,7 +757,7 @@ def daily(w):
     """sim.day_start 在經濟結算之後呼叫：同行少掉的進帳、鎮外衝擊、賒帳、出身的壓力。"""
     for nid, r in rivals(w).items():
         if r.get("taken") and nid in w.npcs:
-            w.add_money(nid, -(r["taken"] // 2))
+            w.add_money(nid, -(r["taken"] // 2), why="rival_loss")
             r["taken"] = 0
     shocks_daily(w)
     tab_daily(w)
