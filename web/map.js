@@ -178,6 +178,15 @@
     // 河道已經是十分之一格的平滑曲線（1 單位＝十分之一格＝1 SVG 單位），寬度照每一點的河寬
     const pts = m.river.line, ws = m.river.w;
     const g = el("g", { "aria-hidden": "true", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" }, svg);
+    // 山溪：從山谷流進河，越往山裡越細
+    const sg = el("g", { stroke: "#4c636b", "stroke-opacity": 0.55, filter: "url(#brush)" }, g);
+    for (const st of m.decor.streams) {
+      const p = st.pts;
+      for (let k = 0; k + 1 < p.length; k += 2) {
+        const w = st.w * (1 - k / p.length) + 0.6;
+        el("path", { d: smoothPath(p.slice(k, k + 3)), "stroke-width": w.toFixed(1) }, sg);
+      }
+    }
     el("path", { d: smoothPath(pts), stroke: "#6d8790", "stroke-opacity": 0.2, "stroke-width": Math.max(...ws) + 18, filter: "url(#bleed)" }, g);
     // 分段畫出粗細；整組一起半透明，段與段接頭才不會疊出一顆顆深色
     const body = el("g", { opacity: 0.5 }, g);
@@ -326,7 +335,7 @@
       const sg = el("g", { transform: `translate(${X} ${Y})` }, lg);
       el("rect", { x: -9, y: -9, width: 18, height: 18, rx: 2.5, fill: "#a33a2a", "fill-opacity": g.to === "water" ? 0.7 : 0.9 }, sg);
       el("text", { x: 0, y: 5, "text-anchor": "middle", "font-size": 13, fill: "#fbf3e6", "font-weight": 700 }, sg).textContent = GATE_CHAR[g.to];
-      const word = GATE_WORD[g.to];
+      const word = g.name === "旁門" ? "" : (g.name || GATE_WORD[g.to]);
       if (word) {
         const dx = g.side === "W" ? -14 : 14, anchor = g.side === "W" ? "end" : "start";
         const dy = g.side === "N" ? -6 : (g.side === "S" ? 16 : 5);

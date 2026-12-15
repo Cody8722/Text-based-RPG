@@ -40,7 +40,7 @@ def project(m: dict) -> dict:
     gates = []
     for g in m["gates"]:
         xy = nodes[g["node"]]["xy"] if g["node"] else g["xy"]
-        gates.append({"xy": list(xy), "side": g["side"], "to": g["to"]})
+        gates.append({"xy": list(xy), "side": g["side"], "to": g["to"], "name": g["name"]})
     places = {}
     for pid in sorted(m["places"]):
         p = m["places"][pid]
@@ -57,12 +57,13 @@ def project(m: dict) -> dict:
     decor = mapdecor.decorate(m)
     for r in decor["roads"]:
         r.pop("cells", None)             # 找路用的粗格，畫圖用不到
+    river_w = decor.pop("river_w")       # 源頭那段收細的河寬（畫面用）
     return {
         "version": m["version"],
         "size": m["size"],
         "mountain": m["mountain"],
         "coarse": {"n": m["coarse"]["n"], "h": list(m["coarse"]["h"])},
-        "river": {"line": [list(p) for p in m["river"]["line"]], "w": list(m["river"]["w"])},   # 十分之一格
+        "river": {"line": [list(p) for p in m["river"]["line"]], "w": river_w},   # 十分之一格；源頭收細
         "town": {"x": t["x"], "y": t["y"], "w": t["w"], "h": t["h"],
                  "wall": [list(p) for p in t["wall"]]},   # 城牆外形，十分之一格
         "blocks": blocks,
