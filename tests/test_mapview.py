@@ -40,6 +40,10 @@ class Projection(unittest.TestCase):
         self.assertEqual(p["places"]["inn"]["name"], "孫記客棧")
         self.assertEqual(sorted(p["places"]), sorted(m["places"]))
         self.assertTrue(p["places"]["street"]["street"])
+        # 河道是十分之一格的曲線＋每點河寬；被河削角的坊給形狀
+        self.assertEqual(set(p["river"]), {"line", "w"})
+        self.assertEqual(len(p["river"]["line"]), len(p["river"]["w"]))
+        self.assertEqual([b["shape"] for b in p["blocks"]], [b.get("shape") for b in m["blocks"]])
 
 
 class Http(unittest.TestCase):

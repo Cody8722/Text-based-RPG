@@ -53,43 +53,64 @@
   function terrain(m) {
     const n = m.coarse.n, h = m.coarse.h, f = (m.size / n) * U;
     const lo = Math.min(...h), hi = Math.max(...h), span = Math.max(1, hi - lo);
-    // 粗高度格 → 一張小圖，分成幾層濃淡（墨的層次），交給瀏覽器平滑放大，再加暈染的毛邊
+    const at = (x, y) => h[Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))];
+    // 粗高度格 → 一張小圖：高處墨濃（六層），再加山影（光從西北來，背光的坡更濃），交給瀏覽器平滑放大、暈染毛邊
     const c = document.createElement("canvas");
     c.width = n;
     c.height = n;
     const ctx = c.getContext("2d");
     const img = ctx.createImageData(n, n);
-    for (let i = 0; i < n * n; i++) {
-      const band = Math.floor(((h[i] - lo) / span) * 6) / 6;          // 六層墨色
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const band = Math.floor(((h[i] - lo) / span) * 6) / 6;
+      const shade = ((at(x + 1, y) - at(x - 1, y)) + (at(x, y + 1) - at(x, y - 1))) / span;   // 正＝背光
       img.data[i * 4] = 52; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 36;
-      img.data[i * 4 + 3] = Math.round(10 + band * 95);
+      img.data[i * 4 + 3] = Math.max(0, Math.min(235, Math.round(8 + band * 100 + shade * 260)));
     }
     ctx.putImageData(img, 0, 0);
     const g = el("g", { "aria-hidden": "true", filter: "url(#wash)" }, svg);
     el("image", { href: c.toDataURL(), x: -f / 2, y: -f / 2, width: n * f + f, height: n * f + f,
                   preserveAspectRatio: "none", style: "image-rendering:auto" }, g);
-    // 遠山：粗格的局部高點，避開鎮的範圍
+    // 山：比四周高出一截的地方畫山形（近處的一層層疊上去），避開鎮的範圍
     const t = m.town, peaks = [];
-    for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
-      const v = h[y * n + x];
+    const rel = [];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let sum = 0;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) sum += at(x + i, y + j);
+      rel.push(h[y * n + x] - sum / 25);
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const v = h[y * n + x], r = rel[y * n + x];
+      if ((v - lo) / span < 0.42 || r <= 0) continue;
       let top = true;
-      for (let dy = -1; dy <= 1 && top; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if ((dx || dy) && h[(y + dy) * n + x + dx] > v) { top = false; break; }
+      for (let dy = -2; dy <= 2 && top; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const yy = y + dy, xx = x + dx;
+        if (yy < 0 || xx < 0 || yy >= n || xx >= n) continue;
+        if (rel[yy * n + xx] > r) { top = false; break; }
       }
       const px = (x + 0.5) * f, py = (y + 0.5) * f;
-      const inTown = px > t.x * U - 20 && px < (t.x + t.w) * U + 30 && py > t.y * U - 20 && py < (t.y + t.h) * U + 30;
-      if (top && !inTown && (v - lo) / span > 0.55) peaks.push([v, px, py]);
+      const inTown = px > t.x * U - 30 && px < (t.x + t.w) * U + 40 && py > t.y * U - 30 && py < (t.y + t.h) * U + 50;
+      if (top && !inTown) peaks.push([v, px, py]);
     }
-    peaks.sort((a, b) => b[0] - a[0]);
+    peaks.sort((a, b) => a[2] - b[2]);          // 遠的（上面的）先畫，近的蓋上去
     const mg = el("g", { filter: "url(#dry)", "aria-hidden": "true" }, svg);
-    for (const [v, px, py] of peaks.slice(0, 8)) {
-      const s = 26 + 46 * (v - lo) / span;
-      for (const [ox, k] of [[-s * 0.55, 0.65], [s * 0.5, 0.75], [0, 1]]) {
-        const w = s * k, x0 = px + ox, base = py + s * 0.35;
+    for (const [v, px, py] of peaks) {
+      const s = 18 + 40 * (v - lo) / span;
+      for (const [ox, k, dark] of [[-s * 0.55, 0.6, 0.5], [s * 0.5, 0.7, 0.6], [0, 1, 0.85]]) {
+        const w = s * k, x0 = px + ox, base = py + s * 0.35, top = base - w * 0.95;
+        // 山體：亮面淡、暗面濃
         el("path", {
-          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${base - w * 0.95} ` +
+          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${top} ` +
              `Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base} Z`,
-          fill: "url(#peak)",
+          fill: "#f3ecdc", "fill-opacity": 0.45,
+        }, mg);
+        el("path", {
+          d: `M${x0} ${top} Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base} L${x0 + w * 0.15} ${base} Q${x0 + w * 0.05} ${base - w * 0.5} ${x0} ${top} Z`,
+          fill: "url(#peak)", "fill-opacity": dark,
+        }, mg);
+        el("path", {
+          d: `M${x0 - w} ${base} Q${x0 - w * 0.35} ${base - w * 0.55} ${x0} ${top} Q${x0 + w * 0.3} ${base - w * 0.5} ${x0 + w} ${base}`,
+          fill: "none", stroke: "#2a241d", "stroke-opacity": 0.55 * dark + 0.2, "stroke-width": 1.3,
         }, mg);
       }
     }
@@ -109,49 +130,70 @@
   }
 
   function river(m) {
-    const line = m.river.line.map(([x, y]) => [cx(x), cy(y)]);
-    // 每 3 格取一點再畫平滑曲線，去掉格子的鋸齒
-    const pts = line.filter((_, i) => i % 3 === 0 || i === line.length - 1);
-    const acc = m.river.acc, top = Math.max(...acc);
+    // 河道已經是十分之一格的平滑曲線（1 單位＝十分之一格＝1 SVG 單位），寬度照每一點的河寬
+    const pts = m.river.line, ws = m.river.w;
     const g = el("g", { "aria-hidden": "true", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" }, svg);
-    el("path", { d: smoothPath(pts), stroke: "#6d8790", "stroke-opacity": 0.22, "stroke-width": 30, filter: "url(#bleed)" }, g);
-    // 水量大的地方粗：分段畫
-    const step = 6;
+    el("path", { d: smoothPath(pts), stroke: "#6d8790", "stroke-opacity": 0.2, "stroke-width": Math.max(...ws) + 18, filter: "url(#bleed)" }, g);
+    // 分段畫出粗細；整組一起半透明，段與段接頭才不會疊出一顆顆深色
+    const body = el("g", { opacity: 0.5 }, g);
+    const step = 4;
     for (let i = 0; i < pts.length - 1; i += step) {
       const seg = pts.slice(i, i + step + 1);
-      const k = Math.min(acc.length - 1, i * 3);
-      const w = 4 + 12 * Math.sqrt(acc[k] / top);
-      el("path", { d: smoothPath(seg), stroke: "#4c636b", "stroke-opacity": 0.55, "stroke-width": w.toFixed(1), filter: "url(#brush)" }, g);
+      const wk = ws.slice(i, i + step + 1);
+      const w = wk.reduce((a, b) => a + b, 0) / wk.length;
+      el("path", { d: smoothPath(seg), stroke: "#4c636b", "stroke-width": w.toFixed(1) }, body);
     }
+    // 兩岸的筆觸
+    el("path", { d: smoothPath(pts), stroke: "#2f4248", "stroke-opacity": 0.18, "stroke-width": 1.2, filter: "url(#brush)" }, g);
   }
   const cy = cx;
 
-  function wallSides(b) {
-    // 坊牆四面，坊門的地方留缺口
+  function outline(b) {
+    // 坊的外框（SVG 單位）：被河削角的照形狀，其他就是方框
+    if (b.shape) return b.shape.map(([x, y]) => [x, y]);
     const [x, y, w, h] = b.rect;
-    const L = x * U, T = y * U, R = (x + w) * U, B = (y + h) * U, gap = 12;
-    const sides = { N: [], S: [], W: [], E: [] };
-    for (const [gx, gy] of b.gates) {
-      if (gy < y) sides.N.push(cx(gx));
-      else if (gy >= y + h) sides.S.push(cx(gx));
-      else if (gx < x) sides.W.push(cy(gy));
-      else sides.E.push(cy(gy));
+    return [[x * U, y * U], [(x + w) * U, y * U], [(x + w) * U, (y + h) * U], [x * U, (y + h) * U]];
+  }
+
+  function wallSides(b) {
+    // 坊牆沿著外框畫，坊門的地方留缺口（坊門在牆外半格的街上，投影到最近的那面牆）
+    const poly = outline(b), gap = 12, segs = [];
+    const gates = b.gates.map(([gx, gy]) => [cx(gx), cy(gy)]);
+    for (let k = 0; k < poly.length; k++) {
+      const [x1, y1] = poly[k], [x2, y2] = poly[(k + 1) % poly.length];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 1) continue;
+      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      const cuts = [];
+      for (const [gx, gy] of gates) {
+        const t = (gx - x1) * ux + (gy - y1) * uy;
+        const d = Math.abs((gx - x1) * uy - (gy - y1) * ux);
+        if (t > 0 && t < len && d < 8) cuts.push(t);
+      }
+      let s = 0;
+      for (const c of cuts.sort((p, q) => p - q)) {
+        if (c - gap > s) segs.push([x1 + ux * s, y1 + uy * s, x1 + ux * (c - gap), y1 + uy * (c - gap)]);
+        s = c + gap;
+      }
+      if (len > s) segs.push([x1 + ux * s, y1 + uy * s, x2, y2]);
     }
-    const segs = [];
-    const run = (a0, a1, gaps, mk) => {
-      let s = a0;
-      for (const c of gaps.sort((p, q) => p - q)) { if (c - gap > s) segs.push(mk(s, c - gap)); s = c + gap; }
-      if (a1 > s) segs.push(mk(s, a1));
-    };
-    run(L, R, sides.N, (a, c) => [a, T, c, T]);
-    run(L, R, sides.S, (a, c) => [a, B, c, B]);
-    run(T, B, sides.W, (a, c) => [L, a, L, c]);
-    run(T, B, sides.E, (a, c) => [R, a, R, c]);
     return segs;
   }
 
+  function inside(poly, x, y) {
+    let inn = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inn = !inn;
+    }
+    return inn;
+  }
+
+  let wardNames = [];
+
   function town(m) {
     const t = m.town;
+    wardNames = [];
     // 街：坊與坊之間的空隙；大街粗一點
     const sg = el("g", { "stroke-linecap": "round", filter: "url(#brush)" }, svg);
     for (const s of m.streets) {
@@ -179,8 +221,8 @@
         continue;
       }
       const market = b.kind === "market";
-      el("rect", { x: x * U, y: y * U, width: w * U, height: h * U, fill: market ? "#b0623c" : "#fbf7ee",
-                   "fill-opacity": market ? 0.13 : 0.5 }, bg);
+      el("polygon", { points: outline(b).map((p) => p.join(",")).join(" "), fill: market ? "#b0623c" : "#fbf7ee",
+                      "fill-opacity": market ? 0.13 : 0.5 }, bg);
       const wg = el("g", { stroke: market ? "#7a3322" : "#2a241d", "stroke-opacity": market ? 0.75 : 0.62,
                            "stroke-width": 1.7, "stroke-linecap": "round", filter: "url(#brush)" }, bg);
       for (const [x1, y1, x2, y2] of wallSides(b)) el("line", { x1, y1, x2, y2 }, wg);
@@ -188,10 +230,7 @@
         el("text", { x: (x + w / 2) * U, y: (y + h / 2) * U + 11, "text-anchor": "middle", class: "big-char",
                      "font-size": 32, fill: "#7a3322", "fill-opacity": 0.22 }, bg).textContent = "市";
       }
-      if (b.name) {
-        const tx = el("text", { x: x * U + 5, y: y * U + 14, "font-size": 10.5, fill: "#5d544a", "fill-opacity": 0.8 }, bg);
-        tx.textContent = b.name;
-      }
+      if (b.name) wardNames.push(b);
     }
     // 城牆，城門留缺口
     const L = t.x * U, T = t.y * U, R = (t.x + t.w + 1) * U, B = (t.y + t.h + 1) * U;
@@ -228,9 +267,6 @@
     const boxes = [];
     const fits = (b) => !boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
     const lg = el("g", { class: "labels" }, svg);
-    for (const b of m.blocks) {
-      if (b.name && (b.kind === "ward" || b.kind === "market")) boxes.push({ x: b.rect[0] * U + 4, y: b.rect[1] * U + 3, w: b.name.length * 11, h: 13 });
-    }
     for (const id of Object.keys(m.places)) {
       const p = m.places[id];
       boxes.push({ x: cx(p.xy[0]) - 4, y: cy(p.xy[1]) - 4, w: 8, h: 8 });
@@ -271,7 +307,7 @@
       el("circle", { cx: X, cy: Y, r: 3.4, fill: "#a33a2a", "fill-opacity": 0.85 }, g);
       const w = p.name.length * 12.5 + 4, h = 15;
       const tries = [[7, 4, "start"], [-7, 4, "end"], [0, -8, "middle"], [0, 17, "middle"],
-                     [7, -9, "start"], [7, 17, "start"], [-7, -9, "end"], [-7, 17, "end"]];
+                     [7, -9, "start"], [7, 17, "start"], [-7, -9, "end"], [-7, 17, "end"], [0, -20, "middle"], [0, 29, "middle"]];
       let pick = null;
       for (const tr of tries) {
         const bx = tr[2] === "start" ? X + tr[0] : tr[2] === "end" ? X + tr[0] - w : X - w / 2;
@@ -281,6 +317,22 @@
       const small = !pick;
       pick = pick || [0, 15, "middle"];        // 真的擺不下：縮小字放在點的正下方
       el("text", { x: X + pick[0], y: Y + pick[1], "text-anchor": pick[2], "font-size": small ? 10 : 12, fill: "#2a241d", class: "halo" }, g).textContent = p.name;
+    }
+    // 坊名最後擺：四個角找一個在坊裡、又沒被地點名字佔掉的
+    for (const b of wardNames) {
+      const [x, y, w, h] = b.rect, poly = outline(b), L = b.name.length * 10.5 + 2;
+      const corners = [[x * U + 5, y * U + 14], [(x + w) * U - L - 3, y * U + 14],
+                       [x * U + 5, (y + h) * U - 5], [(x + w) * U - L - 3, (y + h) * U - 5]];
+      for (const [tx, ty] of corners) {
+        const box = { x: tx - 1, y: ty - 11, w: L, h: 13 };
+        const ok = [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]
+          .every(([px, py]) => inside(poly, px, py));
+        if (ok && fits(box)) {
+          boxes.push(box);
+          el("text", { x: tx, y: ty, "font-size": 10.5, fill: "#5d544a", "fill-opacity": 0.8 }, lg).textContent = b.name;
+          break;
+        }
+      }
     }
   }
 

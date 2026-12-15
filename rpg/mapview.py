@@ -26,6 +26,7 @@ def project(m: dict) -> dict:
     blocks = []
     for b in m["blocks"]:
         blocks.append({"rect": list(b["rect"]), "kind": b["kind"], "name": b["name"], "cut": b["cut"],
+                       "shape": [list(p) for p in b["shape"]] if b.get("shape") else None,
                        "gates": [list(nodes[g]["xy"]) for g in b["gates"]]})
     streets = []
     main_lines = {(mm["dir"], t["y"] + mm["index"] * t["pitch"] if mm["dir"] == "h" else t["x"] + mm["index"] * t["pitch"])
@@ -58,7 +59,7 @@ def project(m: dict) -> dict:
         "size": m["size"],
         "mountain": m["mountain"],
         "coarse": {"n": m["coarse"]["n"], "h": list(m["coarse"]["h"])},
-        "river": {"line": [list(p) for p in m["river"]["line"]], "acc": list(m["river"]["acc"])},
+        "river": {"line": [list(p) for p in m["river"]["line"]], "w": list(m["river"]["w"])},   # 十分之一格
         "town": {"x": t["x"], "y": t["y"], "w": t["w"], "h": t["h"]},
         "blocks": blocks,
         "streets": streets,
