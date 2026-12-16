@@ -633,7 +633,10 @@ def check_collapse(w: World):
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
-def do_move(w: World, dest: str, gated: bool = False):
+def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str | None = None):
+    """走到 dest。gated：已經在坊門前過了門（說情成了、翻過牆）；before：門前那一刻的事已經說完、
+    敲門翻牆還要花的格數——先讓這段工夫過去，再照「出發那一刻」的世界看這段路（撞不撞上巡夜）。
+    goal：自動走路時真正要去的地方（dest 只是路上的下一站）；在坊門前停下來時，說的是要去哪裡，不是中間那一站。"""
     opens = LOCATIONS[dest].get("open")
     if opens and w.period not in opens:
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
@@ -642,13 +645,23 @@ def do_move(w: World, dest: str, gated: bool = False):
     if not gated and night.gate_shut(w) and night.crosses_gate(w, p["location"], dest):
         # 深夜坊門關了：走到門前才知道，要不要過、怎麼過由玩家決定（說情、翻牆、回頭，都是擲骰）
         w.pending = {"kind": "ward_gate", "dest": dest, "place": p["location"]}
+        aim = goal or dest
+        if aim != dest:
+            w.pending["goal"] = aim
+        head = f"要往{LOCATIONS[aim]['name']}去"
+        if aim != dest:
+            head += f"，下一段先到{LOCATIONS[dest]['name']}"
         # 同一夜第一次碰上才整句交代；再走到門前只短短一句、輪著說（措辭的記性，放 World.text）
         if w.text.get("gate_night") == w.day:
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，" + speech.pick(w, "_gate_again", GATE_AGAIN))
+            sim.beat(w, "action", f"{head}，" + speech.pick(w, "_gate_again", GATE_AGAIN))
         else:
             w.text["gate_night"] = w.day
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
+            sim.beat(w, "action", f"{head}，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
         return
+    if before:
+        sim.advance(w, before)
+        if w.pending:             # 門前那段工夫裡眼前出了事：先顧眼前
+            return
     if night.curfew(w):
         curfew_patrol(w, dest)
     ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
@@ -686,7 +699,7 @@ def curfew_patrol(w: World, dest: str):
     if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, place=loc):
         return
     guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
-    who = T.seen_name(w, guard)
+    who = T.seen_noun(w, guard)          # 接在「巡夜的」後面
     errand = night.errand(w, "player", dest)
     if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
         sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。")
@@ -697,39 +710,43 @@ def curfew_patrol(w: World, dest: str):
 
 
 def resolve_ward_gate(w: World, pd: dict, choice: str):
+    """在關著的坊門前選了說情、翻牆或回頭。
+
+    先後順序：門前那一刻（深夜、門關著、夜禁中）就決定過不過得去、會不會被巡夜撞見（擲骰、罰錢都在這一刻），
+    說完這一刻發生的事，才讓敲門、翻牆、走路的工夫往前推。往前推的時候跨過了天亮，換日的那幾句自然排在後面，
+    清晨的總結裡的錢數也已經是罰過之後的。不要先推時間再擲骰：推完可能已經天亮、門開了、巡夜也收了。"""
     dest = pd["dest"]
     p = w.player
     if p["location"] != pd.get("place"):
         return
     if choice == "plead":
-        sim.advance(w, GATE_TICKS["plead"])
-        if w.pending:
-            return
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
         if w.roll_logged("ward_plead", pct, place=p["location"]):
             sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
-            do_move(w, dest, gated=True)
+            do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
+            routes.passed(w, dest)
         else:
             sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
+            sim.advance(w, GATE_TICKS["plead"])
     elif choice == "climb":
-        sim.advance(w, GATE_TICKS["climb"])
-        if w.pending:
-            return
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
             w.hurt("player", 3)
             sim.beat(w, "action", "你攀著牆頭往上爬，腳下一滑摔了下來，蹭破了一塊皮。")
+            sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
         if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
             guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
             got = night.fine(w, "player", guard)
-            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_name(w, guard)}。"
+            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
                      + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
         else:
             sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
-        do_move(w, dest, gated=True)
+        do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
+        routes.passed(w, dest)
     else:
+        routes.stop(w)             # 掉頭回去：這趟就不走了
         sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
 
 
@@ -876,7 +893,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), np=T.seen_noun(w, t), s=body), fid)
             return
 
 
@@ -1618,7 +1635,8 @@ LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡�
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]
 LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
-OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
+# {n}：能單獨站著的叫法（不認識的人是「一個某某」）；{np}：接在修飾語後面的叫法（只接身分，見 text.seen_noun）
+OVERHEAR = ["隔壁桌的{np}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
 # 偷東西的文字照「當下在場的人」挑（第五輪試玩：老闆不在仍寫「趁他轉身招呼客人」、店裡只有老闆一人卻「幾隻手把你架了出去」）。
 # 每一句標著它需要的場面：owner_busy＝主人在、旁邊還有客人；crowd＝旁邊至少兩個人；someone＝旁邊有人；alone＝四下沒人；None＝都行。

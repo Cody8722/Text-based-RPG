@@ -55,6 +55,30 @@ class KnownTests(unittest.TestCase):
             self.assertIn(x, kp)
         self.assertNotIn("mansion", kp)
 
+    def test_start_known_places_all_reachable(self):
+        """第六輪：認得長街、市集（或出身熟的地方），就認得從鎮口過去的路；開局每個認得的地方都走得到。
+        地圖上鎮口跟長街不一定相鄰——中間那站也在認得的路上。"""
+        for s in range(1, 41):
+            for bg in routes.BACKGROUND_KNOWN:
+                w = new_world(s, bg)
+                reach = {t["place"] for t in routes.walk_targets(w)}
+                for x in routes.known_places(w):
+                    if x != w.player["location"]:
+                        self.assertIn(x, reach, (s, bg, x))
+
+    def test_told_ways_follow_the_map(self):
+        """認得的路就是鎮口到那裡最短、能路過的走法：不穿過人家宅子、賭坊，也不另外多認得別處；不碰世界。"""
+        for s in range(1, 21):
+            w = new_world(s, "scholar")
+            h = w.state_hash()
+            ways = set(routes.told_ways(w))
+            want = {"gate"}
+            for x in routes.told_places(w):
+                want |= {x} | set(townmap.route(w, "gate", x))
+            self.assertEqual(ways, want)
+            self.assertTrue(all(townmap.passable(x) for x in ways - set(routes.told_places(w))))
+            self.assertEqual(w.state_hash(), h)
+
     def test_visited_becomes_known(self):
         w = new_world(42, "peddler")
         nb = [x for x in townmap.neighbors(w, w.player["location"]) if x not in routes.known_places(w)][0]
@@ -115,6 +139,59 @@ class KnownTests(unittest.TestCase):
         w = new_world(42, "peddler", map_version=0)
         self.assertEqual(routes.walk_targets(w), [])
         self.assertIsNone(view.build(w, [])["walk"])
+
+
+class NightGateRouteTests(unittest.TestCase):
+    """第六輪試玩第 2 項：深夜坊門關著，推薦路線把要過的關門算進去；「避開人多」不會比「最快」多敲門。"""
+
+    def nights(self, n=30):
+        for s in range(1, n + 1):
+            for bg in ("peddler", "scholar", "escort"):
+                w = new_world(s, bg)
+                while w.period != 5:
+                    sim.advance(w, 1)
+                    w.pending = None
+                for loc in w.map["places"]:          # 量路線：當作哪裡都去過（中途站最多）
+                    w.player.setdefault("visits", {})[loc] = [w.clock - 1, True]
+                yield w
+
+    def test_avoid_not_more_gates_than_fast(self):
+        worse = total = 0
+        for w in self.nights():
+            src = w.player["location"]
+            for dest in routes.known_places(w):
+                if dest == src:
+                    continue
+                g = {}
+                for k in ("fast", "avoid"):
+                    h = routes._shortest(w, src, dest, k)
+                    if h:
+                        g[k] = routes.shut_gates(w, src, h)
+                if len(g) == 2:
+                    total += 1
+                    worse += g["avoid"] > g["fast"]
+        self.assertGreater(total, 100)
+        self.assertLess(worse / total, 0.01, (worse, total))
+
+    def test_plans_report_shut_gates_only_at_night(self):
+        w = new_world(3, "peddler")
+        for t in routes.walk_targets(w):
+            for pl in t["plans"]:
+                self.assertEqual(pl["gates"], 0, "白天坊門開著")
+        found = False
+        for w in self.nights(6):
+            for t in routes.walk_targets(w):
+                for pl in t["plans"]:
+                    self.assertEqual(pl["gates"], routes.shut_gates(w, w.player["location"], pl["hops"]))
+                    found = found or pl["gates"] > 0
+        self.assertTrue(found)
+
+    def test_gate_cost_uses_only_what_the_map_shows(self):
+        """算坊門只看兩個地方在不在同一個坊（玩家地圖上畫得出來）跟時辰，不碰亂數。"""
+        w = next(self.nights(1))
+        state = w.rng.getstate()
+        routes.walk_targets(w)
+        self.assertEqual(w.rng.getstate(), state)
 
 
 class WalkTests(unittest.TestCase):
@@ -239,6 +316,76 @@ class HttpTests(unittest.TestCase):
                            capture_output=True, text=True, timeout=120)
         out = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
         self.assertTrue(out.get("ok"), f"{out}\n{r.stderr[-1500:]}")
+
+
+class WalkGateTests(unittest.TestCase):
+    """第六輪試玩第 9 項：自動走路被關著的坊門擋住，說的是這趟要去的地方；過了門可以接著走，掉頭就不走了。"""
+
+    def gate_walk(self):
+        from rpg import night
+
+        out = []
+        for s in range(1, 60):
+            w = new_world(s, "peddler")
+            while w.period != 5:
+                sim.advance(w, 1)
+                w.pending = None
+            for t in routes.walk_targets(w):
+                for pl in t["plans"]:
+                    hops, src = pl["hops"], w.player["location"]
+                    legs = list(zip([src] + hops, hops))
+                    i = next((k for k, (a, b) in enumerate(legs) if night.crosses_gate(w, a, b)), None)
+                    if i is not None and i < len(hops) - 1:
+                        out.append((s, f"{t['id']}:{pl['kind']}", t["place"], hops[i]))
+                        break
+                if len(out) >= 6:
+                    return out
+        return out
+
+    def walk_to_gate(self, s, aid):
+        w = new_world(s, "peddler")
+        while w.period != 5:
+            sim.advance(w, 1)
+            w.pending = None
+        beats = P.perform(w, aid)
+        while not w.pending and w.player.get("walk"):
+            beats = P.perform(w, "walk_on")
+        return w, beats
+
+    def test_gate_names_the_destination(self):
+        cases = self.gate_walk()
+        self.assertTrue(cases)
+        hit = 0
+        for s, aid, goal, hop in cases:
+            w, beats = self.walk_to_gate(s, aid)
+            if (w.pending or {}).get("kind") != "ward_gate" or w.pending["dest"] != hop:
+                continue                       # 半路碰上了別的事
+            hit += 1
+            line = [b["text"] for b in beats if b["kind"] == "action"][-1]
+            self.assertIn(f"要往{LOCATIONS[goal]['name']}去", line)
+            self.assertIn(LOCATIONS[hop]["name"], line)
+            self.assertEqual(w.player["walk"]["dest"], goal, "停在坊門前，這趟還沒放棄")
+            P.perform(w, "pend:leave")
+            self.assertNotIn("walk", w.player, "掉頭回去就不走了")
+        self.assertGreater(hit, 0)
+
+    def test_walk_goes_on_after_the_gate(self):
+        passed = 0
+        for s, aid, goal, hop in self.gate_walk():
+            for k in range(12):
+                w, _ = self.walk_to_gate(s, aid)
+                if (w.pending or {}).get("kind") != "ward_gate" or w.pending["dest"] != hop:
+                    break
+                for _ in range(k):
+                    w.rng.random()
+                P.perform(w, "pend:plead")
+                if w.player["location"] == hop and not w.pending:
+                    passed += 1
+                    ids = [a["id"] for a in P.available_actions(w)]
+                    self.assertIn("walk_on", ids)
+                    self.assertEqual(w.player["walk"]["hops"][-1], goal)
+                    break
+        self.assertGreater(passed, 0)
 
 
 if __name__ == "__main__":
