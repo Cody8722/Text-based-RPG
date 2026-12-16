@@ -149,6 +149,7 @@ def place_npcs(w: World):
     """每個時辰照行程表把人放到該去的地方。有地圖時是沿街走過去，走不完就停在路上（townmap.walk_npc）。"""
     from . import night, townmap, trails
 
+    trails.sync_places(w)         # 玩家的動作、眼前的事把人叫走了：先記下去向
     for n in w.npcs.values():
         target = npc_location(w, n, w.period)
         if n["status"] == "normal":
@@ -211,6 +212,7 @@ def period_tick(w: World):
 
     bonds.period_hook(w)
     dun_hook(w)
+    trails.sync_places(w)            # 這個時辰各人做完自己的事：換了地方的記下去向（不碰亂數）
     ambient(w)
 
 

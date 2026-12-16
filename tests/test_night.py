@@ -190,5 +190,129 @@ class CurfewTests(unittest.TestCase):
         self.assertLess(moved[5], moved[4])
 
 
+def last_tick_of_night(w):
+    """把時間推到深夜的最後一格：下一格就天亮。"""
+    deep_night(w)
+    while (w.clock + 1) % TICKS_PER_DAY:
+        sim.advance(w, 1)
+        w.pending = None
+
+
+class GateAtDawnTests(unittest.TestCase):
+    """第六輪試玩：深夜在坊門前說情、翻牆，敲門翻牆的工夫跨過了天亮。
+    門前那一刻（深夜）就決定過不過得去、會不會被巡夜撞見；說完了才讓時間往前推，換日的句子排在後面。"""
+
+    def cases(self):
+        out = []
+        for s in range(1, 40):
+            w = new_world(s, "scholar")
+            last_tick_of_night(w)
+            here, q = gate_pair(w)
+            if q:
+                out.append((s, here, q))
+            if len(out) >= 8:
+                break
+        self.assertTrue(out)
+        return out
+
+    def play(self, s, here, q, choice):
+        w = new_world(s, "scholar")
+        last_tick_of_night(w)
+        w.player["location"] = here
+        w.player["money"] = 60
+        player_mod.perform(w, f"move:{q}")
+        self.assertEqual((w.pending or {}).get("kind"), "ward_gate", s)
+        mark = len(w.flags.get("_roll_log", []))
+        day = w.day
+        beats = player_mod.perform(w, f"pend:{choice}")
+        return w, beats, w.flags.get("_roll_log", [])[mark:], day
+
+    def check(self, w, beats, rolls, day):
+        for r in rolls:
+            if r["tag"] in ("ward_plead", "ward_climb", "ward_climb_seen"):
+                self.assertIn(r["period"], night.GATE_SHUT, r)
+                self.assertEqual(r["day"], day, r)
+        dawn = next((i for i, b in enumerate(beats) if b["kind"] == "day"), None)
+        self.assertIsNotNone(dawn, "這一步應該跨過天亮")
+        for b in beats[dawn + 1:]:
+            if b["kind"] == "action":
+                self.assertFalse(any(x in b["text"] for x in ("巡夜", "夜禁", "不肯開", "放你過去", "翻過牆頭")), b["text"])
+        for f in w.facts.values():
+            if f["type"] == "curfew_fine" and f["roles"]["who"] == "player":
+                self.assertEqual(f["day"], day, "罰錢發生在深夜，不在清晨")
+
+    def test_plead_decided_before_dawn(self):
+        for s, here, q in self.cases():
+            self.check(*self.play(s, here, q, "plead"))
+
+    def test_climb_decided_before_dawn(self):
+        for s, here, q in self.cases():
+            for k in range(6):          # 換幾次亂數，翻牆成敗、被不被看見都碰得到
+                w, beats, rolls, day = self.play(s, here, q, "climb") if k == 0 else self.play_alt(s, here, q, k)
+                self.check(w, beats, rolls, day)
+
+    def play_alt(self, s, here, q, k):
+        w = new_world(s, "scholar")
+        last_tick_of_night(w)
+        w.player["location"] = here
+        w.player["money"] = 60
+        player_mod.perform(w, f"move:{q}")
+        for _ in range(k):
+            w.rng.random()
+        mark = len(w.flags.get("_roll_log", []))
+        day = w.day
+        beats = player_mod.perform(w, "pend:climb")
+        return w, beats, w.flags.get("_roll_log", [])[mark:], day
+
+    def test_fine_before_dawn_summary(self):
+        """翻牆被巡夜撞見罰了錢：罰錢那句在天亮之前，清晨之後說的錢數已經是罰過的。"""
+        seen = 0
+        for s, here, q in self.cases():
+            for k in range(30):
+                w, beats, rolls, day = self.play_alt(s, here, q, k)
+                if any(r["tag"] == "ward_climb_seen" and r["hit"] for r in rolls):
+                    seen += 1
+                    dawn = next(i for i, b in enumerate(beats) if b["kind"] == "day")
+                    fine_at = next(i for i, b in enumerate(beats) if "巡夜" in b["text"])
+                    self.assertLess(fine_at, dawn)
+        self.assertGreater(seen, 0)
+
+
+class PatrolCallTests(unittest.TestCase):
+    """第六輪試玩第 12 項：沒認得的巡夜的人叫身分（「巡夜的衙役」），不是「巡夜的一個巡檢所捕頭」。"""
+
+    def test_stranger_guard_called_by_role(self):
+        from rpg.content import text as T
+
+        w = new_world(8, "scholar")
+        for g in night.PATROL:
+            if g in w.player["met"]:
+                w.player["met"].remove(g)
+            self.assertEqual(T.seen_noun(w, g), w.npcs[g]["role"])
+            self.assertNotIn("一個", T.seen_noun(w, g))
+
+    def test_curfew_lines_read_right(self):
+        seen = 0
+        for s in range(1, 40):
+            w = new_world(s, "scholar")
+            deep_night(w)
+            here = w.player["location"]
+            q = next((q for q in townmap.neighbors(w, here) if not night.crosses_gate(w, here, q)
+                      and not LOCATIONS[q].get("open")), None)
+            if not q:
+                continue
+            for k in range(20):
+                w2 = new_world(s, "scholar")
+                deep_night(w2)
+                for _ in range(k):
+                    w2.rng.random()
+                beats = player_mod.perform(w2, f"move:{q}")
+                for b in beats:
+                    if "巡夜的" in b["text"]:
+                        seen += 1
+                        self.assertNotIn("巡夜的一個", b["text"])
+        self.assertGreater(seen, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

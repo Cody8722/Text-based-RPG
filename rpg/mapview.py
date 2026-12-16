@@ -118,7 +118,7 @@ def player_map(w) -> dict:
     for t in routes.walk_targets(w):
         targets.append({"id": t["id"], "place": t["place"], "name": t["name"],
                         "plans": [{"kind": pl["kind"], "name": pl["name"], "time": player_mod.time_label(pl["ticks"]), "via": pl["via"],
-                                   "busy_skipped": pl.get("busy_skipped", []),
+                                   "busy_skipped": pl.get("busy_skipped", []), "gates": pl.get("gates", 0),
                                    "path": path_xy(pl["hops"])} for pl in t["plans"]]})
     full["here"] = here
     full["targets"] = targets
