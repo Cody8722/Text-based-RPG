@@ -1325,9 +1325,9 @@ def shape_outcome(w, before_facts: set, beats, start_loc: str) -> str:
         return "選項：動手打"
     if got:
         return got
-    labels = [a["label"] for a in P.available_actions(w) if a.get("group") == "clarify"]
-    if any("買" in x or "要一" in x or "吃" in x for x in labels):
-        return "買賣"
+    picks = [a["id"] for a in P.available_actions(w) if a.get("group") == "clarify"]
+    if any(x in ("buy_med", "buy_tools", "drink") or x.startswith(("eat", "drink")) for x in picks):
+        return "買賣"     # 對上了跟這個人（或這裡）原本就有的買賣
     if "無從講起" in text:
         return "無從講起"
     if "對不上" in text:
