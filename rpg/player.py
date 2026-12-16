@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, trails, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, outcomes, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -166,7 +166,7 @@ def time_label(ticks) -> str | None:
         return None
     if ticks >= TICKS_PER_PERIOD:
         n = round(ticks / TICKS_PER_PERIOD)
-        return "一個時辰" if n == 1 else f"{'兩三四五'[min(n, 5) - 2]}個時辰"
+        return f"{T.cn_count(n)}個時辰"
     return {1: "片刻", 2: "小半個時辰", 3: "半個時辰"}.get(ticks, "大半個時辰")
 
 
@@ -470,7 +470,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     elif kind == "look":
         do_look(w)
     elif kind == "wait":
-        sim.beat(w, "action", speech.pick(w, "_wait", WAIT_TEXT))
+        # 等的時候看見什麼，照眼前的樣子寫（沒人就不寫「看著來來往往的人」）
+        st = scenery.state(w, w.player["location"])
+        sim.beat(w, "action", speech.pick(w, "_wait", scenery.choose(WAIT_TEXT, st)))
         sim.advance(w, COST["wait"])
     elif kind == "work_dock":
         do_work_dock(w)
@@ -571,6 +573,7 @@ def after_action(w: World):
     market.maybe_alms(w)
     privshop.notice_player(w)
     check_collapse(w)
+    trails.sync_places(w)          # 玩家眼前把人叫走、帶走的：在場的人看得到往哪去（不碰亂數）
 
 
 def spread_town_news(w: World):
@@ -632,7 +635,10 @@ def check_collapse(w: World):
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
-def do_move(w: World, dest: str, gated: bool = False):
+def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str | None = None):
+    """走到 dest。gated：已經在坊門前過了門（說情成了、翻過牆）；before：門前那一刻的事已經說完、
+    敲門翻牆還要花的格數——先讓這段工夫過去，再照「出發那一刻」的世界看這段路（撞不撞上巡夜）。
+    goal：自動走路時真正要去的地方（dest 只是路上的下一站）；在坊門前停下來時，說的是要去哪裡，不是中間那一站。"""
     opens = LOCATIONS[dest].get("open")
     if opens and w.period not in opens:
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
@@ -641,13 +647,23 @@ def do_move(w: World, dest: str, gated: bool = False):
     if not gated and night.gate_shut(w) and night.crosses_gate(w, p["location"], dest):
         # 深夜坊門關了：走到門前才知道，要不要過、怎麼過由玩家決定（說情、翻牆、回頭，都是擲骰）
         w.pending = {"kind": "ward_gate", "dest": dest, "place": p["location"]}
+        aim = goal or dest
+        if aim != dest:
+            w.pending["goal"] = aim
+        head = f"要往{LOCATIONS[aim]['name']}去"
+        if aim != dest:
+            head += f"，下一段先到{LOCATIONS[dest]['name']}"
         # 同一夜第一次碰上才整句交代；再走到門前只短短一句、輪著說（措辭的記性，放 World.text）
         if w.text.get("gate_night") == w.day:
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，" + speech.pick(w, "_gate_again", GATE_AGAIN))
+            sim.beat(w, "action", f"{head}，" + speech.pick(w, "_gate_again", GATE_AGAIN))
         else:
             w.text["gate_night"] = w.day
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
+            sim.beat(w, "action", f"{head}，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
         return
+    if before:
+        sim.advance(w, before)
+        if w.pending:             # 門前那段工夫裡眼前出了事：先顧眼前
+            return
     if night.curfew(w):
         curfew_patrol(w, dest)
     ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
@@ -662,8 +678,8 @@ def do_move(w: World, dest: str, gated: bool = False):
     is_night = w.period in NIGHT_PERIODS
     last = visits.get(dest)
     if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != is_night:
-        desc = LOCATIONS[dest]["night" if is_night else "day"]
-        touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather))
+        desc = scenery.describe(w, dest)          # 在場人數、開沒開由此刻的狀態決定（第六輪試玩第 6 項）
+        touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather, scenery.state(w, dest)))
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
@@ -685,7 +701,7 @@ def curfew_patrol(w: World, dest: str):
     if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, place=loc):
         return
     guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
-    who = T.seen_name(w, guard)
+    who = T.seen_noun(w, guard)          # 接在「巡夜的」後面
     errand = night.errand(w, "player", dest)
     if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
         sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。")
@@ -696,39 +712,44 @@ def curfew_patrol(w: World, dest: str):
 
 
 def resolve_ward_gate(w: World, pd: dict, choice: str):
+    """在關著的坊門前選了說情、翻牆或回頭。
+
+    先後順序：門前那一刻（深夜、門關著、夜禁中）就決定過不過得去、會不會被巡夜撞見（擲骰、罰錢都在這一刻），
+    說完這一刻發生的事，才讓敲門、翻牆、走路的工夫往前推。往前推的時候跨過了天亮，換日的那幾句自然排在後面，
+    清晨的總結裡的錢數也已經是罰過之後的。不要先推時間再擲骰：推完可能已經天亮、門開了、巡夜也收了。"""
     dest = pd["dest"]
     p = w.player
     if p["location"] != pd.get("place"):
         return
     if choice == "plead":
-        sim.advance(w, GATE_TICKS["plead"])
-        if w.pending:
-            return
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
-        if w.roll_logged("ward_plead", pct, place=p["location"]):
-            sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
-            do_move(w, dest, gated=True)
+        ok = w.roll_logged("ward_plead", pct, place=p["location"])
+        # 結果句照當下的狀態組：今晚第幾回、以前敲過沒、鎮上認不認得你、是不是急事（第六輪試玩第 7 項）
+        sim.beat(w, "action", outcomes.plead_text(w, ok, p["location"], dest))
+        if ok:
+            do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
+            routes.passed(w, dest)
         else:
-            sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
+            sim.advance(w, GATE_TICKS["plead"])
     elif choice == "climb":
-        sim.advance(w, GATE_TICKS["climb"])
-        if w.pending:
-            return
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
             w.hurt("player", 3)
-            sim.beat(w, "action", "你攀著牆頭往上爬，腳下一滑摔了下來，蹭破了一塊皮。")
+            sim.beat(w, "action", outcomes.climb_fall_text(w, p["location"], prowess(w), 3))
+            sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
         if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
             guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
             got = night.fine(w, "player", guard)
-            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_name(w, guard)}。"
+            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
                      + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
         else:
-            sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
-        do_move(w, dest, gated=True)
+            sim.beat(w, "action", outcomes.climb_ok_text(w, p["location"], dest))
+        do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
+        routes.passed(w, dest)
     else:
+        routes.stop(w)             # 掉頭回去：這趟就不走了
         sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
 
 
@@ -875,7 +896,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), np=T.seen_noun(w, t), s=body), fid)
             return
 
 
@@ -919,7 +940,6 @@ def trace_actions(w: World) -> list[dict]:
 
 TRAIL_HIT = ["旁邊一個人想了想：「那陣子？倒是看見{who}從這一帶匆匆走過，頭也不回。」",
              "{asker}壓低聲音說，那時候瞧見{who}在這附近晃，沒多久就不見了。"]
-TRAIL_MISS = ["你問了幾個人，都說沒留意。", "問了一圈，大家不是搖頭就是擺手，說那時候人多，誰記得。"]
 
 
 def do_trailask(w: World, fid: str):
@@ -934,14 +954,13 @@ def do_trailask(w: World, fid: str):
         asker = next((T.seen_name(w, x) for x in w.present_npcs(loc) if x != thief), "一個路人")
         sim.beat(w, "action", T.fill(speech.pick(w, "_trail_hit", TRAIL_HIT), who=T.seen_name(w, thief), asker=asker), sid)
     else:
-        sim.beat(w, "action", speech.pick(w, "_trail_miss", TRAIL_MISS))
+        # 沒問到的那句照當下的狀態組：眼前有沒有人可以問、這裡還剩多少痕跡、事情過了幾天（第 7 項）
+        sim.beat(w, "action", outcomes.trail_miss_text(w, loc, round(pct * 100), w.day - tr["day"], len(tr["asked"]),
+                                                       exclude=(tr["who"],)))
     sim.advance(w, COST["look"])
 
 
-TRACE_HIT = "有人說，剛才是看見{who}打這兒過，{where}。"
-TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。",
-              "問了兩三個人，都搖頭，說沒留意{who}。", "有人說好像見過{who}，再細問又說記不清了。",
-              "旁邊的人各忙各的，誰也說不上{who}來沒來過。"]
+TRACE_LOST = ["有人說是見過{who}打這兒過，可往哪邊去就沒留意了。", "旁人記得{who}來過，走的時候往哪去，誰也說不上來。"]
 
 
 def do_trace(w: World, nid: str):
@@ -951,12 +970,18 @@ def do_trace(w: World, nid: str):
     who = T.known_label(w, nid)
     pct = trails.strength(w, "scent", loc, nid) / 100
     if w.roll_logged("trace", pct, place=loc, who=nid):
-        n = w.npcs[nid]
-        there = n.get("location") or townmap.nearest_place(w, n.get("road"))
-        where = "往" + LOCATIONS[there]["name"] + "那邊去了" if there and there != loc else "沒走遠"
-        sim.beat(w, "action", T.fill(TRACE_HIT, who=who, where=where))
+        # 這裡的人看得到的是他離開這裡（或從門前走過）時往哪去——他的下一站，不是他現在在哪
+        rec = trails.heading_from(w, nid, loc)
+        if rec and rec[1] in LOCATIONS:
+            when = "剛才" if w.clock - rec[0] <= TICKS_PER_PERIOD else ("早些時候" if rec[0] // TICKS_PER_DAY == w.clock // TICKS_PER_DAY else "前些時候")
+            where = "往" + LOCATIONS[rec[1]]["name"] + "那邊去了"
+            sim.beat(w, "action", outcomes.trace_hit_text(w, loc, nid, who, where, when=when))
+        else:
+            sim.beat(w, "action", T.fill(speech.pick(w, "_trace_lost", TRACE_LOST), who=who))
     else:
-        sim.beat(w, "action", T.fill(speech.pick(w, "_trace_miss", TRACE_MISS), who=who))
+        times = sum(1 for r in w.flags.get("_roll_log", []) if r.get("tag") == "trace" and r.get("place") == loc
+                    and r.get("who") == nid)
+        sim.beat(w, "action", outcomes.trace_miss_text(w, loc, nid, who, round(pct * 100), times))
     sim.advance(w, COST["look"])
 
 
@@ -1606,14 +1631,19 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
 HUNGER = ["你的肚子餓得咕咕叫。身上的錢已經不夠吃一頓飯了。", "又是餓著肚子的一天，走路都有點發飄。",
           "餓了好幾天，眼前一陣一陣發黑。再這樣下去撐不了多久。", "你已經記不得上一頓飽飯是什麼時候了，手腳都在發軟。"]
-WAIT_TEXT = ["你找了個地方站著，看著來來往往的人。", "你倚著牆，看了好一會兒人來人往。", "你找了塊石階坐下，讓時間慢慢過去。",
-             "你什麼也沒做，只是聽著周圍的聲音。", "你靠在簷下，數著過往的人。"]
+WAIT_TEXT = [scenery.when("你找了個地方站著，看著來來往往的人。", lo=scenery.BUSY),
+             scenery.when("你倚著牆，看了好一會兒人來人往。", lo=scenery.BUSY),
+             scenery.when("你靠在簷下，數著過往的人，前後也沒幾個。", lo=scenery.FEW, hi=scenery.FEW),
+             scenery.when("你找了個角落待著，四下一個人也沒有，只有風聲。", hi=scenery.EMPTY, night=False),
+             scenery.when("你縮在暗處等著，四下黑漆漆的，一點人聲也沒有。", hi=scenery.EMPTY, night=True),
+             "你找了塊石階坐下，讓時間慢慢過去。", "你什麼也沒做，只是聽著周圍的聲音。"]
 LEAVE_TEXT = ["{n}說還有事要忙，先走了。", "{n}看了看天色，匆匆走了。", "{n}朝你點點頭，轉身走開了。", "{n}被人叫走了。"]
 LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡的人。"]
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]
 LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
-OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
+# {n}：能單獨站著的叫法（不認識的人是「一個某某」）；{np}：接在修飾語後面的叫法（只接身分，見 text.seen_noun）
+OVERHEAR = ["隔壁桌的{np}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
 # 偷東西的文字照「當下在場的人」挑（第五輪試玩：老闆不在仍寫「趁他轉身招呼客人」、店裡只有老闆一人卻「幾隻手把你架了出去」）。
 # 每一句標著它需要的場面：owner_busy＝主人在、旁邊還有客人；crowd＝旁邊至少兩個人；someone＝旁邊有人；alone＝四下沒人；None＝都行。

@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from ..scenery import FEW, when
 from .locations import LOCATIONS
 
 # 玩家視角：見聞錄這類「玩家自己記得的事」用玩家知道的叫法——聽過名字才叫名字，不然只說身分。
@@ -108,9 +109,30 @@ def seen_name(w, ref):
     return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
 
 
+def seen_noun(w, ref):
+    """接在修飾語後面（「巡夜的＿」「旁邊的＿」「背著小包袱的＿」）怎麼叫這個人：認識的叫名字，沒對上臉的只說身分。
+    跟 seen_name 的差別：seen_name 給不認識的人「一個某某」，那是能單獨站著的說法；放在「的」後面就成了
+    「巡夜的一個巡檢所捕頭」。修飾語已經把人指出來了，後面只接身分本身。"""
+    if ref == "player":
+        return "你"
+    n = w.npcs.get(ref) if ref else None
+    if not n:
+        return _n(w, ref)
+    return n["call"] if ref in w.player["met"] else n["role"]
+
+
 def of(name: str) -> str:
     """「某人的」：身分本身以「的」結尾（替人收帳的）就不再疊一個「的」。"""
     return name if name.endswith("的") else name + "的"
+
+
+END_MARKS = "。！？；，、"
+
+
+def bare(text: str) -> str:
+    """一件事的內容（事實 data 裡的 text）不帶句尾標點：句號一律由說出口、寫進見聞錄的那一層加。
+    舊存檔裡有些事實的內容自己帶了句號（鎮外衝擊結束那幾句），讀的時候也照這條收掉，才不會變成「。。」。"""
+    return (text or "").rstrip(END_MARKS)
 
 
 def fill(tpl: str, **kw) -> str:
@@ -154,8 +176,45 @@ def _loc(place):
     return LOCATIONS[place]["name"] if place in LOCATIONS else (place or "某處")
 
 
+# ---------------- 數字怎麼說（第六輪試玩第 11 項） ----------------
+# 畫面上的次數、天數、人數、時辰數一律用中文說，同一個函式產生，不再各處各寫一張只到十的小表
+# （原本小表查不到就退回阿拉伯數字，才會「來過兩次」「來過4次」混著出現）。錢數照舊是帳目寫法（阿拉伯數字）。
+_DIG = "零一二三四五六七八九"
+
+
+def cn_int(k: int) -> str:
+    """整數的中文寫法（第二天的「二」）：十一、二十、一百零五、一千二百。一萬以上照阿拉伯數字。"""
+    k = int(k)
+    if k < 0:
+        return "負" + cn_int(-k)
+    if k < 10:
+        return _DIG[k]
+    if k < 20:
+        return "十" + (_DIG[k - 10] if k % 10 else "")
+    if k < 100:
+        return _DIG[k // 10] + "十" + (_DIG[k % 10] if k % 10 else "")
+    if k < 10000:
+        unit, size = ("百", 100) if k < 1000 else ("千", 1000)
+        head, rest = divmod(k, size)
+        if not rest:
+            return _DIG[head] + unit
+        tail = cn_int(rest)
+        if rest < size // 10:
+            tail = "零" + tail
+        elif 10 <= rest < 20:
+            tail = "一" + tail
+        return _DIG[head] + unit + tail
+    return str(k)
+
+
+def cn_count(k: int) -> str:
+    """量詞前面的數（兩次、兩個人、兩百文）：二在量詞前說「兩」。"""
+    s = cn_int(k)
+    return "兩" + s[1:] if s.startswith("二") and (k == 2 or s[1:2] in ("百", "千")) else s
+
+
 def cn_num(k: int) -> str:
-    return "零一二三四五六七八九十"[k] if 0 <= k <= 10 else str(k)
+    return cn_count(k)
 
 
 # ---------------- 傳聞說重／說輕時，講的人順口帶上的那句 ----------------
@@ -283,6 +342,13 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
             return "你"     # 當面講到聽的人自己：叫「你」
         return seen_name(w, ref) if as_seen else _n(w, ref)
 
+    def gn(k):
+        """接在修飾語後面（「錢袋的＿」「巡夜的＿」）的叫法：親眼看到時不認識的人只接身分，不接「一個某某」。"""
+        ref = r.get(k)
+        if as_seen and ref and ref != speaker and ref != listener and ref != "player":
+            return seen_noun(w, ref)
+        return g(k)
+
     amt = d.get("amount")
     if t == "grudge":
         reason = _self_ref(w, d.get("reason", ""), speaker)
@@ -291,7 +357,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         extra = f"，還拿{d['secured']}作抵押" if d.get("secured") else ""
         guar = f"，{g('guarantor')}是保人" if r.get("guarantor") else ""
         span = d.get("due", f["day"]) - f["day"]
-        when = f"說好{span}天內還清" if span > 0 else "說好立刻就還"
+        when = f"說好{cn_count(span)}天內還清" if span > 0 else "說好立刻就還"
         return f"{g('borrower')}欠{g('lender')}{amt}文，{when}{extra}{guar}。"
     if t == "loan_repaid":
         return f"{g('borrower')}把欠{g('lender')}的錢還清了。"
@@ -320,7 +386,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
             return f"{g('thief')}摸了{g('victim')}的錢袋想跑，被{g('catcher')}當場攔了下來。"
         return f"{g('thief')}想偷{g('victim')}的錢，被當場撞破。"
     if t == "thief_stopped":
-        return f"{g('helper')}在{_loc(f['place'])}攔下了摸走{g('target')}錢袋的{g('attacker')}，錢都還了回去。"
+        return f"{g('helper')}在{_loc(f['place'])}攔下了摸走{g('target')}錢袋的{gn('attacker')}，錢都還了回去。"
     if t == "quarrel":
         tail = ""
         if r.get("mediator"):
@@ -372,9 +438,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "private_shop_fined":
         what = {"wine": "私酒", "gamble": "小賭局", "pawn": "私下放錢"}.get(d.get("kind"), "私下的買賣")
         tail = "，沒賣完的酒也被拎走了" if d.get("seized") else ""
-        return f"{g('who')}在家裡的{what}被巡檢所的{g('guard')}查到，罰了{d.get('amount', 0)}文，只好收了{tail}。"
+        return f"{g('who')}在家裡的{what}被上門巡查的{gn('guard')}查到，罰了{d.get('amount', 0)}文，只好收了{tail}。"
     if t == "curfew_fine":
-        return f"{g('who')}深夜在街上被巡夜的{g('guard')}攔下，罰了{d.get('amount', 0)}文。"
+        return f"{g('who')}深夜在街上被巡夜的{gn('guard')}攔下，罰了{d.get('amount', 0)}文。"
     if t == "fled":
         how = "搭船" if d.get("via") == "boat" else "趁天沒亮出了鎮口"
         return f"{g('who')}{how}離開了青石鎮，沒說要去哪。"
@@ -392,9 +458,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "trader":
         return "我這趟進鎮，帶來一批藥材和南貨。" if g('trader') == "我" else f"行商{g('trader')}進鎮了，帶來一批藥材和南貨。"
     if t == "news":
-        return f"{_self_ref(w, d.get('text', ''), speaker)}。"
+        return f"{_self_ref(w, bare(d.get('text', '')), speaker)}。"
     if t == "need":
-        return f"{g('who')}{d.get('text', '有難處')}。"
+        return f"{g('who')}{bare(d.get('text', '有難處'))}。"
     if t == "smuggling":
         return f"{g('boatman')}三更半夜替{g('boss')}運一些見不得光的貨。"
     if t == "hidden_savings":
@@ -411,7 +477,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"在{_loc(f['place'])}找到{d.get('what', '一點痕跡')}，看起來跟{g('suspect')}有關。"
     # ---- 說出口的話的後果（rpg/accuse.py、prying.py、promises.py）
     if t == "case_solved":
-        return f"偷{g('victim')}錢的{g('thief')}被抓了，贓款也從身上搜了出來。"
+        return f"偷{g('victim')}錢的{gn('thief')}被抓了，贓款也從身上搜了出來。"
     if t == "accusation_upheld":
         return f"{g('accuser')}當初跟捕頭指認{g('accused')}偷了{g('victim')}的錢，指認得沒錯。"
     if t == "false_accusation":
@@ -516,7 +582,9 @@ WITNESS = {
     "gamble_loss": ["{who}盯著碗裡的骰子，臉色一點一點灰下去。又輸了。"],
     "gamble_win": ["{who}一拍桌子跳起來：「開！開！老子贏了！」"],
     "fled": ["{who}揹著一個小包袱，頭也不回地走了。"],
-    "arrival": ["一個你沒見過的人走進來，四處打量——{who}，看樣子是{role}。"],
+    # 身分只從 {who} 一處說出來（sim.fmt 照認得規則：叫不出名字就是「一個某某」）；
+    # 不再另外接 {role}，否則叫不出名字時身分會說兩遍（第六輪試玩第 10 項）
+    "arrival": ["{who}走了進來，四處打量，是張你沒見過的生面孔。"],
     "death": ["{who}的屋子裡傳出壓抑的哭聲。人，走了。"],
     "property_seized": ["{lender}的人搬來一塊新招牌，把{property}原來的掛了下來。{debtor}站在一旁，一句話也沒說。"],
     "release": ["{who}從巡檢所的門裡走出來，瞇著眼睛看了看太陽。"],
@@ -686,8 +754,9 @@ PERIOD_OPENERS = [
 
 DAY_OPENERS = [
     "天亮了。雞叫了三遍，青石鎮慢慢醒過來。",
-    "新的一天。晨霧還沒散，街上已經有人在走動。",
-    "天剛濛濛亮，遠處傳來第一聲叫賣。",
+    when("新的一天。晨霧還沒散，街上已經有人在走動。", at="street", lo=FEW),
+    when("天剛濛濛亮，遠處傳來第一聲叫賣。", at="market", open=True),
+    "新的一天。晨霧還沒散，街上還是空的，只有幾聲狗叫。",
     "東邊的天泛起魚肚白，誰家的門板咿呀一聲卸了下來。",
     "又是一天。炊煙一縷一縷從屋頂升起來。",
     "天亮得很快。河上的霧散了，碼頭那邊傳來號子聲。",
@@ -696,8 +765,9 @@ DAY_OPENERS = [
 DAY_OPENERS_JAIL = ["小窗外的天色一點一點亮了。", "外頭的雞叫了，拘房裡還是一樣暗。", "一道灰白的光從高處的小窗斜斜照進來。"]
 DAY_OPENERS_RAIN = [
     "天亮了，下著小雨。青石板濕漉漉的，屋簷滴滴答答。",
-    "雨從半夜下到現在，天灰濛濛的，街上撐傘的人匆匆走過。",
-    "細雨裡，新的一天開始了。攤販們都往屋簷底下擠。",
+    when("雨從半夜下到現在，天灰濛濛的，街上撐傘的人匆匆走過。", at="street", lo=FEW),
+    "雨從半夜下到現在，天灰濛濛的，屋簷的水一串一串往下掉。",
+    when("細雨裡，新的一天開始了。攤販們都往屋簷底下擠。", at="market", open=True),
     "雨絲斜斜地飄著，連雞都叫得有氣無力。",
 ]
 
