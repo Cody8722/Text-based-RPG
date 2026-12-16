@@ -120,17 +120,18 @@ class ActionUnderstandingTests(unittest.TestCase):
                 llm_it = intent.validate_llm_intent(raw, cands, text)
                 rule_it, _ = intent.parse_rules(w, text, cands)
                 STATS["rules_reliable"] += intent.reliable(text, rule_it)   # 遊戲裡這句根本不會呼叫 LLM
+                # 2026-12-16 起遊戲裡讀不準只走規則加確認選項，不採用 LLM 的讀法；這裡只量模型讀得準不準，供日後參考
                 if llm_it:
                     STATS["intent_valid"] += 1
                     self.assertIn(llm_it["target"], {c["id"] for c in cands["targets"]} | {None})
                     if rule_it:
                         STATS["agree_verb"] += llm_it["verb"] == rule_it["verb"]
                         STATS["agree_target"] += llm_it["target"] == rule_it["target"]
-                    # 遊戲裡選中的意圖（詞表可靠時用詞表，否則用驗證過的 LLM 結果）去做 ＝ 把同一個意圖直接交給世界：
-                    # LLM 說的任何其他東西都不影響結果
+                # 遊戲裡選中的意圖（只看規則）去做 ＝ 把同一個意圖直接交給世界：LLM 說的任何東西都不影響結果
+                chosen, _ = intent.parse(World.from_dict(json.loads(snapshot)), text, llm=lambda *x: raw)
+                if chosen:
                     a = World.from_dict(json.loads(snapshot))
                     b = World.from_dict(json.loads(snapshot))
-                    chosen, _ = intent.parse(World.from_dict(json.loads(snapshot)), text, llm=lambda *x: raw)
                     player_mod.perform(a, "do", text, llm=lambda *a: raw)
                     b.feed = []
                     b.player["turn"] += 1

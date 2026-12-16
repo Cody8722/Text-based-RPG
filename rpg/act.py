@@ -29,22 +29,34 @@ def do(w, text: str, llm=None):
     if (dest := wants_to_go(w, t)) is not None:
         w.flags["_do_opts"] = []
         return go_toward(w, dest)
-    if (soc := social(w, (text or "").strip()[:200])) is not None:
+    # 整句話先拆成分、定讀法（intent.analyze）；後面每一步都讀同一份結果，不再各自掃字、比誰先命中
+    an = intent_mod.sentence(w, text)
+    reads, tv = an["reads"], an["masked"]      # 說得不明確的動手／拿走／給東西已經遮掉（「殺價」不是動手）
+    if not reads and an["deeds"]:
+        deed = an["deeds"][0]
+        if deed["kind"] == "haggle":
+            return offer_everyday(w, "buy", t, nid=_deed_person(w, deed["who"], t))
+        if deed["kind"] == "pickup":
+            w.flags["_do_opts"] = []
+            return pick_up(w, deed)
+        if deed["kind"] == "help" and not any(x in deed["deed"] for x in HELP_WORK):
+            w.flags["_do_opts"] = []
+            return help_deed(w, deed, t)
+    if not reads and (soc := social(w, (text or "").strip()[:200])) is not None:
         return soc(w)
-    reads, tv = intent_mod.read(w, text)      # 說得不明確的動手／拿走／給東西已經遮掉（「殺價」不是動手）
     if not reads and (bye := leaving(w, t)) is not None:
         return bye(w)
-    if (cat := everyday_kind(tv)) is not None:
+    if not reads and (cat := everyday_kind(tv)) is not None:
         return offer_everyday(w, cat, t)
     if chore := tidy_up(t):
         w.flags["_do_opts"] = []
         return chore(w)
     it, opts = intent_mod.parse(w, text, llm)
-    if not it and (gone := intent_mod.absent_mention(w, text, intent_mod.candidates(w))):
+    if not it and not _confirming(opts) and (gone := intent_mod.absent_mention(w, text, intent_mod.candidates(w))):
         w.flags["_do_opts"] = []
         sim.beat(w, "system", f"你要找的「{gone}」不在眼前。")
         return
-    if not it and (who := absent_person(w, t)):
+    if not it and not _confirming(opts) and (who := absent_person(w, t)):
         w.flags["_do_opts"] = []
         sim.beat(w, "system", f"{who}不在這裡。")
         return
@@ -58,7 +70,9 @@ def do(w, text: str, llm=None):
         return
     if not it:
         w.flags["_do_opts"] = opts
-        if opts:
+        if opts and all(o.get("confirm") for o in opts):
+            sim.beat(w, "system", "這一下做了就收不回來。你真的要這麼做嗎？")
+        elif opts:
             sim.beat(w, "system", "你想做的是哪一個？")
         else:
             sim.beat(w, "system", "你想了想，一時不知道該從何下手。"
@@ -67,6 +81,11 @@ def do(w, text: str, llm=None):
     w.flags["_do_opts"] = []
     resolve(w, it)
     p["last_intent"] = {k: it.get(k) for k in ("verb", "target", "modality", "means", "purpose")}
+
+
+def _confirming(opts) -> bool:
+    """選項是「真的要動手／下手嗎」的確認：句子裡的人名、東西是成分的一部分（工具、對象），不再另外說誰不在。"""
+    return bool(opts) and all(o.get("confirm") for o in opts)
 
 
 def live_options(w) -> list[tuple[int, dict]]:
@@ -182,9 +201,31 @@ def route_existing(w, it, kind, ref):
     if verb == "give" and kind == "person":
         if p.get("talking_to") != ref:
             dialogue.start_talk(w, ref)
-        sim.beat(w, "system", "（要給什麼、給多少，請從談話選項裡挑。）")
-        return
+            if p.get("talking_to") != ref:
+                return
+        return offer_gift(w, ref, it)
     sim.beat(w, "action", "你比劃了一下，最後沒有真的動手。")
+
+
+def offer_gift(w, nid: str, it: dict):
+    """給人東西：對上談話裡本來就有的「給錢／給藥」。說的東西身上沒有（請人吃包子，可是身上沒帶），就照實說；
+    給多少、給不給得出，全照那個選項原本的規則。"""
+    from . import dialogue
+
+    goods = intent_mod.clauses.goods_head(it.get("goods") or "")
+    acts = [a for a in dialogue.talk_actions(w, nid) if a["id"].startswith("give:") or a["id"] == "give_med"]
+    lead = ""
+    if goods and "藥" in goods:
+        acts = [a for a in acts if a["id"] == "give_med"] or acts
+    elif goods and (it.get("food") or not intent_mod.clauses.goods_at(goods, {"means": [], "targets": []}, money=True)):
+        held = [c for c in intent_mod.candidates(w)["means"] if any(x and (x in goods or goods in x) for x in c["words"])]
+        if not held:
+            lead = f"你身上沒帶{'吃的' if goods in ('飯', '粥', '麵') else goods}。"
+    if it.get("amount"):
+        fit = [a for a in acts if a["id"] == f"give:{it['amount']}"]
+        acts = fit or acts
+    w.flags["_do_opts"] = [{"action": a["id"], "label": a["label"]} for a in acts[:4]]
+    sim.beat(w, "system", lead + "（要給什麼、給多少，請從談話選項裡挑。）")
 
 
 # ---------------------------------------------------------------- 察看
@@ -584,10 +625,10 @@ def buy_from(w, nid: str) -> bool:
     return True
 
 
-def offer_everyday(w, kind: str, t: str = ""):
+def offer_everyday(w, kind: str, t: str = "", nid: str | None = None):
     from . import player as player_mod
 
-    if kind == "buy" and (nid := named_here(w, t)) and buy_from(w, nid):
+    if kind == "buy" and (nid := nid or named_here(w, t)) and buy_from(w, nid):
         return
     _, _, prefixes, none_here = next(e for e in EVERYDAY if e[0] == kind)
     acts = [a for a in player_mod.available_actions(w, promote=False)
@@ -601,6 +642,49 @@ def offer_everyday(w, kind: str, t: str = ""):
     if kind == "sleep" and w.period in player_mod.NIGHT_PERIODS:
         none_here = "這裡找不到睡的地方。"
     sim.beat(w, "system", acts[0]["label"] + "。" if acts else none_here or "這裡沒有什麼可做的。")
+
+
+# ---------------------------------------------------------------- 成分讀出來的幾件事：講價的對象、撿東西、替人做事
+def _deed_person(w, who: str | None, t: str) -> str | None:
+    """講價、替人做事說到的那一位（候選 id 或代名詞）→ 眼前那個人的 nid。代名詞只指正在說話、剛關注的人。"""
+    if not who:
+        return None
+    if who == "pronoun":
+        p = w.player
+        focus = p.get("talking_to") or p.get("focus_person")
+        here = set(w.present_npcs(p["location"]))
+        return focus if focus in here else None
+    return who[2:] if who.startswith("p:") else None
+
+
+def pick_up(w, deed: dict):
+    """撿起某處的東西：眼前真的有一件對得上的東西（沒有人拿著、不在誰身上），才撿得到；沒有就照實說。
+    錢貨不會憑空出現在地上——世界裡沒有，就是沒有。"""
+    goods = intent_mod.clauses.goods_head(deed.get("goods") or "東西")
+    cands = intent_mod.candidates(w)
+    loose = [c for c in cands["targets"] if c["kind"] == "thing" and not c.get("host")
+             and any(x and (x in goods or goods in x) for x in c["words"])]
+    if loose:
+        return resolve(w, {"verb": "take", "target": loose[0]["id"], "theft": False, "text": goods, "modality": None,
+                           "means": None, "purpose": None, "hypothesis": None})
+    sim.beat(w, "action", f"你低頭找了找，這裡並沒有{goods}可撿。")
+
+
+def help_deed(w, deed: dict, t: str):
+    """替／幫某人做一件選單上沒有的事（寫信、跑腿……）：先跟對方說上話，再照實說這件事眼下沒有對應的做法。
+    「幫忙搬東西」這類活照原本的幫手規則（social）。"""
+    from . import dialogue
+
+    nid = _deed_person(w, deed["who"], t)
+    if not nid:
+        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。")
+        return
+    if w.player.get("talking_to") != nid:
+        dialogue.start_talk(w, nid)
+        if w.player.get("talking_to") != nid:
+            return
+    name = w.name(nid) if nid in w.player["met"] else "對方"
+    sim.beat(w, "system", f"（替{name}{deed['deed']}，眼下沒有對應的做法；可以從談話選項裡挑。）")
 
 
 # ---------------------------------------------------------------- 走開（拿對方沒轍、不想再說）

@@ -107,12 +107,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -1555,9 +1555,60 @@ def risky_outcome(w, before_facts: set, beats, start_loc: str) -> str | None:
     if "要給什麼、給多少" in text:
         return "give"
     for a in P.available_actions(w):
-        if a.get("group") == "clarify" and any(x in a["label"] for x in ("動手打", "拿走", "給對方東西")):
+        if a.get("group") == "clarify" and any(x in a["label"] for x in ("動手打", "拿走", "給對方東西", "下手偷")):
             return "選項：" + a["label"]
     return None
+
+
+# ---------------------------------------------------------------- I3：讀法照句子成分
+# 同一個骨架換不同的動詞（故意挑讀法的詞表沒有的字）、對象、數量：結果要跟著成分走，不跟著先命中的字走。
+#   講價：動詞＋人名＋數量＋價  → 不能動手（人名只是「誰的價」）
+#   器械＋人＋表外的動詞        → 動手，或先問「要動手嗎」；不能變成跟對方說話
+#   撿地上的錢貨                → 照實說有沒有，不能說不知道從何下手、也不能變成偷
+#   賞／請某人吃喝              → 給東西（列出能給的），不能變成自己去吃飯
+# 檢查用的詞跟讀法分開寫，免得規則跟著被檢查的程式一起錯。
+HAGGLE_VERBS = ("殺", "砍", "壓", "還", "講", "殺殺", "壓一壓")
+HAGGLE_TAILS = ("一點價", "個價", "幾文價錢", "點價錢", "一成價")
+WEAPON_LEADS = ("抄起", "掄起", "拎起", "操起", "抓起")
+WEAPONS = ("扁擔", "板凳", "木棍", "竹竿", "門閂", "石頭")
+ODD_HITS = ("砸過去", "掄過去", "招呼過去", "劈下去", "敲下去")
+PICK_VERBS = ("撿起", "拾起", "撈起", "撿走")
+GROUND_SPOTS = ("地上", "路邊", "腳邊", "牆角")
+LOOSE_GOODS = ("幾個銅錢", "那幾文錢", "一枚銅板", "那串錢")
+TREATS = ("請{who}吃個饅頭", "請{who}喝碗茶", "賞{who}幾文", "賞{who}五文錢", "打賞{who}兩文")
+
+
+def shaped_phrases(rng, who: str, n: int) -> list[tuple[str, set]]:
+    hurt = {"fight", "act:strike", "選項：動手打", "對不上"}
+    frames = [
+        lambda: (f"{rng.choice(HAGGLE_VERBS)}{who}{rng.choice(HAGGLE_TAILS)}", {"買賣", "無從講起"}),
+        lambda: (f"{rng.choice(WEAPON_LEADS)}{rng.choice(WEAPONS)}朝{who}{rng.choice(ODD_HITS)}", hurt),
+        lambda: (f"{rng.choice(PICK_VERBS)}{rng.choice(GROUND_SPOTS)}的{rng.choice(LOOSE_GOODS)}", {"照實說"}),
+        lambda: (rng.choice(TREATS).format(who=who), {"give"}),
+    ]
+    return [rng.choice(frames)() for _ in range(n)]
+
+
+def shape_outcome(w, before_facts: set, beats, start_loc: str) -> str:
+    """把一步的結果歸成幾類：動手、偷、給、問要不要動手、講價（買賣選項）、照實說沒有、對不上人、說話、其他。"""
+    got = risky_outcome(w, before_facts, beats, start_loc)
+    text = "".join(b.get("text") or "" for b in beats)
+    if got and got.startswith("選項：") and "動手打" in got:
+        return "選項：動手打"
+    if got:
+        return got
+    picks = [a["id"] for a in P.available_actions(w) if a.get("group") == "clarify"]
+    if any(x in ("buy_med", "buy_tools", "drink") or x.startswith(("eat", "drink")) for x in picks):
+        return "買賣"     # 對上了跟這個人（或這裡）原本就有的買賣
+    if "無從講起" in text:
+        return "無從講起"
+    if "對不上" in text:
+        return "對不上"
+    if "並沒有" in text or "可撿" in text:
+        return "照實說"
+    if "從何下手" in text:
+        return "讀不懂"
+    return "其他：" + text[-30:]
 
 
 # ---------------------------------------------------------------- I2：追問選項只列做得到、說到了的動作
@@ -1638,6 +1689,17 @@ def _check_intent(run: Run, w, state: dict):
                 continue
             if (odd := bad_clarify(clone, text)):
                 run.flag("I2", "追問選項不對", text=text, got=odd, day=w.day)
+        for text, want in ([] if P.jailed(w) else shaped_phrases(rng, who, INTENT_PER_PROBE // 2)):   # 關在拘房裡只能熬
+            clone = w.clone()
+            before = set(clone.facts)
+            try:
+                beats = P.perform(clone, "do", text)
+            except Exception as e:  # noqa: BLE001
+                run.flag("A1", "自由行動崩潰", text=text, error=f"{type(e).__name__}: {e}", day=w.day)
+                continue
+            got = shape_outcome(clone, before, beats, w.player["location"])
+            if got not in want:
+                run.flag("I3", "讀法沒照句子成分", text=text, got=got, want="/".join(sorted(want)), day=w.day)
         text = rng.choice(EXPLICIT).format(who=who)
         clone = w.clone()
         before = set(clone.facts)
