@@ -40,7 +40,7 @@ TROUBLE_DAYS = 5            # 自己聽說幾天內在那裡出過事，就算�
 TROUBLE_TYPES = ("theft_report", "caught_stealing", "fight", "quarrel", "robbery", "beating", "curfew_fine",
                  "private_shop_fined")
 MEET_TALKS = 2              # 跟這個人說過幾次話以上，走路碰到就停下來
-PLAN_NAMES = {"fast": "最快的", "familiar": "熟路", "avoid": "避開人多眼雜的地方"}
+PLAN_NAMES = {"fast": "最快的", "familiar": "熟路（自己去過、大家常走的）", "avoid": "避開人多眼雜的地方"}
 
 
 def active(w) -> bool:
@@ -88,8 +88,11 @@ def _trouble(w) -> set[str]:
 
 def _cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict) -> float:
     t = townmap.move_ticks(w, a, b)
-    if kind == "familiar" and b in visits:
-        return t * FAMILIAR_SCALE
+    if kind == "familiar":
+        from . import trails
+
+        busy = trails.path_along(w, a, b) >= trails.FAMILIAR_PATH     # 大家常走的街（痕跡層的慣走路）
+        return t * (FAMILIAR_SCALE if b in visits else 1) * (0.8 if busy else 1)
     if kind == "avoid" and (b in AVOID_PLACES or b in trouble):
         return t + AVOID_EXTRA + (AVOID_NIGHT if w.period in NIGHT_PERIODS else 0)
     return t

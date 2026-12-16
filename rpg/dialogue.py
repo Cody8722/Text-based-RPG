@@ -320,7 +320,7 @@ ACCUSE_PEOPLE = 4     # 每樁案子最多列幾個人（最近聽說的事裡�
 
 
 # 前端收成子選單的群組（web/app.js 的 COLLAPSED）：首層只算一個入口
-SUBMENU_GROUPS = ("ask", "tell", "accuse", "money", "promise")
+SUBMENU_GROUPS = ("ask", "tell", "accuse", "money", "promise", "trace")
 FIRST_LAYER_MAX = 10
 
 

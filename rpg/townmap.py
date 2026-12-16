@@ -245,7 +245,11 @@ def walk_npc(w, n: dict, target: str | None):
         n.pop("road", None)
         return
     goal = door(w, target)
+    from . import trails
+
     if node_ticks(w, start, goal) <= TICKS_PER_PERIOD:
+        if start != goal:
+            trails.walked(w, n["id"], walk_path(w, start, goal))
         n["location"] = target
         n.pop("road", None)
         return
@@ -256,5 +260,15 @@ def walk_npc(w, n: dict, target: str | None):
         if node_ticks(w, start, node) > TICKS_PER_PERIOD:
             break
         stop = node
+    trails.walked(w, n["id"], walk_path(w, start, stop))
     n["location"] = None
     n["road"] = stop
+
+
+def nearest_place(w, node: str | None) -> str | None:
+    """路上某個街道節點最近的地點（走過去最快的那個門口）。"""
+    if version(w) == 0 or not node or node not in w.map["graph"]["nodes"]:
+        return None
+    dist, _ = _dijkstra(w, node)
+    best = sorted((dist.get(door(w, p), 1 << 60), p) for p in sorted(w.map["places"]))
+    return best[0][1] if best else None

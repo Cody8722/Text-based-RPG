@@ -360,10 +360,10 @@
   }
 
   // ---------------- actions ----------------
-  const ORDER = ["clarify", "pending", "talk", "role", "ask", "tell", "money", "promise", "accuse", "people", "here", "move", "self"];
+  const ORDER = ["clarify", "pending", "talk", "role", "ask", "tell", "money", "promise", "accuse", "people", "here", "trace", "move", "self"];
   const TITLES = { clarify: "你是想……？", pending: "此刻，你要怎麼做？", talk: "交談", ask: "打聽某人", tell: "說出你知道的事", money: "錢與東西", promise: "答應對方",
-    role: "其他", accuse: "向捕頭指認", people: "這裡的人", here: "此地", move: "前往", self: "自己" };
-  const COLLAPSED = new Set(["ask", "tell", "accuse", "money", "promise"]);
+    role: "其他", accuse: "向捕頭指認", people: "這裡的人", here: "此地", trace: "追查", move: "前往", self: "自己" };
+  const COLLAPSED = new Set(["ask", "tell", "accuse", "money", "promise", "trace"]);
   const ROLE_COLLAPSE = 3;   // 「其他」群組有這麼多個以上也收起來（rpg/dialogue.py 的 ROLE_COLLAPSE）
 
   function renderActions(v) {

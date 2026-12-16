@@ -232,6 +232,7 @@ SPOKEN = {
                "{guard}{when}把{suspect}抓進了拘房"],
     "release": ["{who}{when}從拘房放出來了", "{who}{when}出了巡檢所"],
     "bribe": ["{briber}塞了錢給{guard}，{prisoner}才從拘房出來的"],
+    "trail_seen": ["有人{when}看見{who}從那一帶匆匆走過"],
     "private_shop": ["{who}{when}在家裡偷偷做起買賣，沒報官", "聽說{who}在家裡私下開了個小攤子"],
     "private_shop_fined": ["{who}{when}在家裡私下做買賣，被{guard}查到罰了錢", "{when}{guard}巡到{who}家，把私下的買賣給收了，還罰了錢"],
     "curfew_fine": ["{who}{when}深夜在街上撞上{guard}巡夜，被罰了錢", "{when}{guard}巡夜，把在街上亂走的{who}攔下來罰了錢"],

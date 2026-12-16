@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from . import townmap
-from .world import TICKS_PER_DAY
+from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 
 # 正當收入的動作（依優先順序）；腳本玩家看到就做
@@ -28,6 +28,16 @@ def path_step(w, src: str, dst: str | None) -> str | None:
         return None
     path = townmap.route(w, src, dst)
     return path[0] if path else None
+
+
+def _gather_in_time(w, loc) -> bool:
+    """現在去鎮口上山採一趟、再走到市集，還趕得上擺最後一趟攤嗎？"""
+    from . import herbs, vocation
+
+    day0 = w.clock // TICKS_PER_DAY * TICKS_PER_DAY
+    close = day0 + (max(vocation.STALL_PERIODS) + 1) * TICKS_PER_PERIOD - COST["work"]
+    back = w.clock + (walk_ticks(w, loc, "gate") or 0) + herbs.GATHER_TICKS + (walk_ticks(w, "gate", "market") or 0)
+    return back <= close
 
 
 def walk_ticks(w, src: str, dst: str) -> int | None:
@@ -162,10 +172,12 @@ def choose(w, policy: str, state: dict) -> str:
             nxt = path_step(w, loc, "gate")
             if nxt and f"move:{nxt}" in ids:
                 return f"move:{nxt}"
-    if "gather" in kinds and herbs.count(w) < 4:
+    # 手上還有藥草、上山一趟回來市集已經收了：先把手上的賣掉（有了地圖，鎮口、市集可能隔得很遠）
+    late = herbs.count(w) and not _gather_in_time(w, loc)
+    if "gather" in kinds and herbs.count(w) < 4 and not late:
         return "gather"
     if herbal and herbs.has_tools(w) and herbs.count(w) < 4 and p.get("gathered_day") != w.day and \
-            w.period in herbs.GATHER_PERIODS:
+            w.period in herbs.GATHER_PERIODS and not late:
         nxt = path_step(w, loc, "gate")
         if nxt and f"move:{nxt}" in ids:
             return f"move:{nxt}"

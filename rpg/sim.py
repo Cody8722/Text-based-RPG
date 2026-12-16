@@ -147,12 +147,13 @@ def _npc_location(w: World, n: dict, period: int) -> str | None:
 
 def place_npcs(w: World):
     """每個時辰照行程表把人放到該去的地方。有地圖時是沿街走過去，走不完就停在路上（townmap.walk_npc）。"""
-    from . import night, townmap
+    from . import night, townmap, trails
 
     for n in w.npcs.values():
         target = npc_location(w, n, w.period)
         if n["status"] == "normal":
             here = n.get("location")
+            target = trails.avoid(w, n, target)               # 最近出過事的地方，閒逛的人擲骰繞開
             target = night.npc_night_target(w, n, target)    # 深夜出入坊門要敲門說情（有地圖才有）
             night.npc_patrol(w, n, here, target)              # 夜禁時在街上走可能撞上巡夜
             townmap.walk_npc(w, n, target)
@@ -185,6 +186,9 @@ def advance_to_next_dawn(w: World):
 
 
 def period_tick(w: World):
+    from . import trails
+
+    trails.decay(w)                  # 痕跡每個時辰變淡（整數、不碰亂數）
     place_npcs(w)
     run_scheduled(w)
     order = [i for i, n in w.npcs.items() if n["status"] == "normal"]
