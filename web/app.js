@@ -196,7 +196,7 @@
   }
   // ---------------- 地圖（第 6 支）：只有角色認得的街與地方；點地方、挑路線、自動走 ----------------
   let inkmap = null, mapData = null, routeLayer = null;
-  async function openMap() {
+  async function openMap(focusKey, focusPlace) {
     clearTimeout(S.walkTimer);
     $("#mapbox").hidden = false;
     try {
@@ -205,7 +205,12 @@
       if (!mapData) { $("#mapbox").hidden = true; return toast("這個存檔的鎮還沒有地圖"); }
       inkmap = inkmap || window.InkMap($("#mymap"));
       inkmap.draw(mapData);
-      inkmap.onTap((t) => { const g = t.closest && t.closest("[data-place]"); if (g) pickPlace(g.dataset.place); });
+      inkmap.onTap((t) => {
+        const g = t.closest && t.closest("[data-place]");
+        if (g) return pickPlace(g.dataset.place);
+        const pin = t.closest && t.closest("[data-pin]");
+        if (pin) showPin(pin.dataset.pin);
+      });
       const top = inkmap.layer("me");
       routeLayer = inkmap.layer("route");
       for (const [pid, p] of Object.entries(mapData.places)) {
@@ -222,6 +227,7 @@
         const t = inkmap.el("text", { x: X, y: Y - 10, "text-anchor": "middle", "font-size": 13, fill: "#a33a2a", class: "halo", "font-weight": 700 }, top);
         t.textContent = "你";
       }
+      drawPins(focusKey);     // 墨點蓋在地方上面：點墨點先說是什麼事，再給「往那裡去」
       const list = $("#mm-list");
       list.replaceChildren();
       for (const t of mapData.targets) {
@@ -231,7 +237,61 @@
         list.append(b);
       }
       $("#mm-plans").replaceChildren(el("p", "pick-note", mapData.targets.length ? "要往哪裡去？" : "這會兒走不了（先處理眼前的事）。"));
+      drawNeeds();
+      if (focusKey) showPin(focusKey, focusPlace);
     } catch (e) { toast(e.message); }
+  }
+  // 傳聞圖釘（第 8 支）：一團模糊的墨點，越舊越淡；只聽說過、沒去過的地方墨點大、位置也只是大概
+  function drawPins(focusKey) {
+    const svg = $("#mymap");
+    if (!svg.querySelector("#pinblur")) {
+      const d = svg.querySelector("defs") || inkmap.el("defs", {}, svg);
+      const f = inkmap.el("filter", { id: "pinblur", x: "-50%", y: "-50%", width: "200%", height: "200%" }, d);
+      inkmap.el("feGaussianBlur", { stdDeviation: 3 }, f);
+    }
+    const layer = inkmap.layer("pins");
+    for (const p of mapData.pins || []) {
+      const X = inkmap.cx(p.xy[0]), Y = inkmap.cy(p.xy[1]);
+      const g = inkmap.el("g", { class: "pin" + (p.alarm ? " alarm" : "") + (p.key === focusKey ? " focus" : ""), "data-pin": p.key }, layer);
+      inkmap.el("title", {}, g).textContent = `${dayLabel(p.day)}　${p.text}${p.known ? "" : "（只聽說在" + p.name + "一帶）"}`;
+      inkmap.el("circle", { cx: X, cy: Y, r: p.blur * 10, fill: p.alarm ? "#7a2a1f" : "#2b2622",
+                            "fill-opacity": (p.known ? 0.32 : 0.18) * p.ink, filter: "url(#pinblur)" }, g);
+      inkmap.el("circle", { cx: X, cy: Y, r: 2.4, fill: p.alarm ? "#7a2a1f" : "#2b2622", "fill-opacity": 0.8 * p.ink }, g);
+    }
+  }
+  function showPin(key, place) {
+    let p = (mapData.pins || []).find((x) => x.key === key);
+    if (!p) {   // 太舊或已經有下文的事圖上不插釘：只說在哪
+      const pl = place && mapData.places[place];
+      if (!place) return;
+      p = { key, place, name: pl ? pl.name : place, known: !!pl, day: 0, text: "這件事圖上沒插釘（太久以前，或已經有下文）" };
+    }
+    document.querySelectorAll("#mymap .pin").forEach((g) => g.classList.toggle("focus", g.dataset.pin === key));
+    const box = $("#mm-plans");
+    box.replaceChildren(el("h4", null, p.known ? p.name : `${p.name}一帶（只是聽說）`),
+                        el("p", "pin-text", p.day ? `${dayLabel(p.day)}　${p.text}` : p.text));
+    if (mapData.targets.some((t) => t.place === p.place)) {
+      const b = el("button", null, `往${p.name}去`);
+      b.onclick = () => pickPlace(p.place);
+      box.append(b);
+    }
+  }
+  // 自己的處境：欠誰的錢、誰欠你、藥鋪
+  function drawNeeds() {
+    const side = $("#mm-needs");
+    side.replaceChildren();
+    const needs = mapData.needs || [];
+    if (needs.length) side.append(el("h4", null, "自己的事"));
+    const layer = inkmap.layer("needs");
+    for (const n of needs) {
+      const b = el("button", "mm-need n-" + n.kind, `${n.name}：${n.text}`);
+      b.onclick = () => (mapData.targets.some((t) => t.place === n.place) ? pickPlace(n.place) : null);
+      side.append(b);
+      const X = inkmap.cx(n.xy[0]), Y = inkmap.cy(n.xy[1]);
+      const g = inkmap.el("g", { class: "need" }, layer);
+      inkmap.el("title", {}, g).textContent = `${n.name}：${n.text}`;
+      inkmap.el("rect", { x: X + 5, y: Y - 15, width: 9, height: 9, fill: "#a33a2a", "fill-opacity": 0.85, rx: 1.5 }, g);
+    }
   }
   function drawRoute(pl) {
     routeLayer.replaceChildren();
@@ -258,8 +318,13 @@
       box.append(card);
     });
     drawRoute(t.plans[0]);
+    const heard = (mapData.pins || []).filter((p) => p.place === pid && p.known);
+    if (heard.length) {
+      box.append(el("h5", null, "聽說這裡出過的事"));
+      for (const p of heard) box.append(el("p", "pin-text", `${dayLabel(p.day)}　${p.text}`));
+    }
   }
-  $("#map-btn").onclick = openMap;
+  $("#map-btn").onclick = () => openMap();
   $("#mm-close").onclick = () => { $("#mapbox").hidden = true; };
   $("#mm-in").onclick = () => inkmap && inkmap.zoomAt(1.4);
   $("#mm-out").onclick = () => inkmap && inkmap.zoomAt(1 / 1.4);
@@ -648,6 +713,16 @@
       if (j.unclear) d.append(el("div", "jnote jwho", j.unclear));
       if (j.verdict_note) d.append(el("div", "jnote", j.verdict_note));
       if (j.source_record) d.append(el("div", "jnote jsrc", j.source_record));
+      // 這件事提到的地方：點了打開地圖、找到這件事的釘（第 8 支）
+      if (j.places && j.places.length && S.view && S.view.has_map) {
+        const where = el("div", "jnote jplaces", "地方：");
+        for (const pl of j.places) {
+          const b = el("button", "jt jplace", pl.name);
+          b.onclick = () => openMap(j.key, pl.id);
+          where.append(b);
+        }
+        d.append(where);
+      }
       if (inGroup) d.classList.add("in-group");
       return d;
     }

@@ -81,7 +81,7 @@ def project(m: dict) -> dict:
 def player_map(w) -> dict:
     """遊戲裡角色自己的地圖：鎮的外形（城牆、坊、河、山）照畫，街與地點只畫角色認得的；
     附上角色現在在哪、自動走可以去的地方與推薦路線（畫在圖上的線）。不給街道圖的節點代號。"""
-    from . import player as player_mod, routes
+    from . import pins, player as player_mod, routes
 
     m = w.map
     full = project(m)
@@ -122,6 +122,8 @@ def player_map(w) -> dict:
     full["here"] = here
     full["targets"] = targets
     full["walk"] = routes.view(w)
+    full["pins"] = pins.rumor_pins(w)       # 傳聞圖釘（第 8 支）
+    full["needs"] = pins.needs(w)           # 自己的處境
     return full
 
 

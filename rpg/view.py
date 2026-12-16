@@ -80,6 +80,7 @@ def journal(w, limit: int = 400) -> list[dict]:
 
 
 def _journal(w, limit: int) -> list[dict]:
+    from . import pins
     marks = journal_marks(w)
     pos = learned_order(w)
     heard = T.heard_names(w)
@@ -107,6 +108,7 @@ def _journal(w, limit: int) -> list[dict]:
             **({"source_record": rec} if (rec := verdicts.source_record(w, info["src"])) else {}),
             "people": people,
             **({"unclear": unclear} if unclear else {}),
+            **({"places": pl} if (pl := pins.entry_places(w, facts)) else {}),   # 這件事提到的地方（第 8 支）
             "pin": bool(mk.get("pin")),
             "mark": mk.get("mark"),
             "group": None,
