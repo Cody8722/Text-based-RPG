@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, outcomes, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -723,18 +723,19 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         return
     if choice == "plead":
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
-        if w.roll_logged("ward_plead", pct, place=p["location"]):
-            sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
+        ok = w.roll_logged("ward_plead", pct, place=p["location"])
+        # 結果句照當下的狀態組：今晚第幾回、以前敲過沒、鎮上認不認得你、是不是急事（第六輪試玩第 7 項）
+        sim.beat(w, "action", outcomes.plead_text(w, ok, p["location"], dest))
+        if ok:
             do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
             routes.passed(w, dest)
         else:
-            sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
             sim.advance(w, GATE_TICKS["plead"])
     elif choice == "climb":
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
             w.hurt("player", 3)
-            sim.beat(w, "action", "你攀著牆頭往上爬，腳下一滑摔了下來，蹭破了一塊皮。")
+            sim.beat(w, "action", outcomes.climb_fall_text(w, p["location"], prowess(w), 3))
             sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
@@ -744,7 +745,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
                      + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
         else:
-            sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
+            sim.beat(w, "action", outcomes.climb_ok_text(w, p["location"], dest))
         do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
         routes.passed(w, dest)
     else:
@@ -939,7 +940,6 @@ def trace_actions(w: World) -> list[dict]:
 
 TRAIL_HIT = ["旁邊一個人想了想：「那陣子？倒是看見{who}從這一帶匆匆走過，頭也不回。」",
              "{asker}壓低聲音說，那時候瞧見{who}在這附近晃，沒多久就不見了。"]
-TRAIL_MISS = ["你問了幾個人，都說沒留意。", "問了一圈，大家不是搖頭就是擺手，說那時候人多，誰記得。"]
 
 
 def do_trailask(w: World, fid: str):
@@ -954,15 +954,13 @@ def do_trailask(w: World, fid: str):
         asker = next((T.seen_name(w, x) for x in w.present_npcs(loc) if x != thief), "一個路人")
         sim.beat(w, "action", T.fill(speech.pick(w, "_trail_hit", TRAIL_HIT), who=T.seen_name(w, thief), asker=asker), sid)
     else:
-        sim.beat(w, "action", speech.pick(w, "_trail_miss", TRAIL_MISS))
+        # 沒問到的那句照當下的狀態組：眼前有沒有人可以問、這裡還剩多少痕跡、事情過了幾天（第 7 項）
+        sim.beat(w, "action", outcomes.trail_miss_text(w, loc, round(pct * 100), w.day - tr["day"], len(tr["asked"]),
+                                                       exclude=(tr["who"],)))
     sim.advance(w, COST["look"])
 
 
-TRACE_HIT = "有人說，{when}是看見{who}打這兒過，往{where}那邊去了。"
 TRACE_LOST = ["有人說是見過{who}打這兒過，可往哪邊去就沒留意了。", "旁人記得{who}來過，走的時候往哪去，誰也說不上來。"]
-TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。",
-              "問了兩三個人，都搖頭，說沒留意{who}。", "有人說好像見過{who}，再細問又說記不清了。",
-              "旁邊的人各忙各的，誰也說不上{who}來沒來過。"]
 
 
 def do_trace(w: World, nid: str):
@@ -976,11 +974,14 @@ def do_trace(w: World, nid: str):
         rec = trails.heading_from(w, nid, loc)
         if rec and rec[1] in LOCATIONS:
             when = "剛才" if w.clock - rec[0] <= TICKS_PER_PERIOD else ("早些時候" if rec[0] // TICKS_PER_DAY == w.clock // TICKS_PER_DAY else "前些時候")
-            sim.beat(w, "action", T.fill(TRACE_HIT, who=who, when=when, where=LOCATIONS[rec[1]]["name"]))
+            where = "往" + LOCATIONS[rec[1]]["name"] + "那邊去了"
+            sim.beat(w, "action", outcomes.trace_hit_text(w, loc, nid, who, where, when=when))
         else:
             sim.beat(w, "action", T.fill(speech.pick(w, "_trace_lost", TRACE_LOST), who=who))
     else:
-        sim.beat(w, "action", T.fill(speech.pick(w, "_trace_miss", TRACE_MISS), who=who))
+        times = sum(1 for r in w.flags.get("_roll_log", []) if r.get("tag") == "trace" and r.get("place") == loc
+                    and r.get("who") == nid)
+        sim.beat(w, "action", outcomes.trace_miss_text(w, loc, nid, who, round(pct * 100), times))
     sim.advance(w, COST["look"])
 
 
