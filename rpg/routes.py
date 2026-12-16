@@ -7,7 +7,9 @@
 - 認得的地方：去過的、出身熟的（BACKGROUND_KNOWN），加上人人都知道的鎮口、長街、市集。
 - 認得的街：任兩個認得、又是相鄰（townmap.neighbors）的地方之間那段路上的街。
 - 推薦路線：只走認得的地方當中途站，給兩三條：最快的、熟路（走自己去得多的地方）、避開
-  （繞開巡夜常在的大街和衙門口；夜裡多繞一些；也繞開自己聽說最近出過事的地方）。一樣的只留一條。
+  （繞開巡夜常在的大街和衙門口；夜裡多繞一些；也繞開自己聽說最近出過事的地方；
+  還有角色自己記得「走到那裡的那個時辰人很多」的地方——只看 player["crowd"]，角色沒去過、沒看過的地方不算）。
+  一樣的只留一條。
 - 自動走：玩家選目的地（和一條路線），角色一段一段走過去；每一段走完看一次要不要停下來：
   到了、眼前出了事（分岔）、路上看到事情、碰到說過幾次話的人、夜禁開始了、走到關著的坊門前。
   停下來時可以「繼續往……走」或「就停在這裡」。正在走的路記在 player["walk"]（只在走路時有）。
@@ -22,6 +24,7 @@ import heapq
 
 from . import night, rapport, townmap
 from .content.locations import LOCATIONS, NIGHT_PERIODS
+from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 COMMON_KNOWN = ("gate", "street", "market")      # 進鎮的人都知道：鎮口、長街、市集
 BACKGROUND_KNOWN = {
@@ -39,6 +42,8 @@ AVOID_NIGHT = 2             # 夜裡再多算幾格
 TROUBLE_DAYS = 5            # 自己聽說幾天內在那裡出過事，就算要避開
 TROUBLE_TYPES = ("theft_report", "caught_stealing", "fight", "quarrel", "robbery", "beating", "curfew_fine",
                  "private_shop_fined")
+CROWD_BUSY = 5              # 角色記得那個時辰平均看到幾個人以上，就算「人很多」（跟地圖上「人很多」同一條線）
+CROWD_EXTRA = 3             # 避開：走到時記得人很多的地方，多算幾格
 MEET_TALKS = 2              # 跟這個人說過幾次話以上，走路碰到就停下來
 PLAN_NAMES = {"fast": "最快的", "familiar": "熟路（自己去過、大家常走的）", "avoid": "避開人多眼雜的地方"}
 
@@ -86,15 +91,32 @@ def _trouble(w) -> set[str]:
     return out
 
 
-def _cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict) -> float:
+def remembered_busy(w, loc: str, period: int) -> bool:
+    """角色記不記得 loc 在這個時辰人很多：只讀角色自己去過時看到的（player["crowd"]，pins.note_crowd 記的）。
+    沒在這個時辰去過、或根本沒去過，就是不知道——不算擠。"""
+    rec = (w.player.get("crowd") or {}).get(loc, {}).get(str(period))
+    return bool(rec and rec[0] and rec[1] / rec[0] >= CROWD_BUSY)
+
+
+def _period_at(w, ticks_later: int) -> int:
+    return ((w.clock + ticks_later) % TICKS_PER_DAY) // TICKS_PER_PERIOD
+
+
+def _cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict, arrive: int = 0) -> float:
+    """arrive：照這條路走，大約幾格以後走到 b（用來看走到時是哪個時辰）。"""
     t = townmap.move_ticks(w, a, b)
     if kind == "familiar":
         from . import trails
 
         busy = trails.path_along(w, a, b) >= trails.FAMILIAR_PATH     # 大家常走的街（痕跡層的慣走路）
         return t * (FAMILIAR_SCALE if b in visits else 1) * (0.8 if busy else 1)
-    if kind == "avoid" and (b in AVOID_PLACES or b in trouble):
-        return t + AVOID_EXTRA + (AVOID_NIGHT if w.period in NIGHT_PERIODS else 0)
+    if kind == "avoid":
+        extra = 0
+        if b in AVOID_PLACES or b in trouble:
+            extra += AVOID_EXTRA + (AVOID_NIGHT if w.period in NIGHT_PERIODS else 0)
+        if remembered_busy(w, b, _period_at(w, arrive + t)):
+            extra += CROWD_EXTRA
+        return t + extra
     return t
 
 
@@ -102,7 +124,7 @@ def _shortest(w, src: str, dest: str, kind: str) -> list[str] | None:
     hops = _known_hops(w)
     trouble = _trouble(w) if kind == "avoid" else set()
     visits = w.player.get("visits", {})
-    dist, prev = {src: 0.0}, {src: None}
+    dist, prev, when = {src: 0.0}, {src: None}, {src: 0}
     pq = [(0.0, src)]
     while pq:
         d, u = heapq.heappop(pq)
@@ -113,9 +135,10 @@ def _shortest(w, src: str, dest: str, kind: str) -> list[str] | None:
         for v in hops.get(u, ()):
             if v != dest and not townmap.passable(v):
                 continue                 # 不從人家宅子、賭坊裡穿過去
-            nd = d + _cost(w, kind, u, v, trouble, visits)
+            nd = d + _cost(w, kind, u, v, trouble, visits, when[u])
             if nd < dist.get(v, float("inf")) - 1e-9:
                 dist[v], prev[v] = nd, u
+                when[v] = when[u] + townmap.move_ticks(w, u, v)
                 heapq.heappush(pq, (nd, v))
     if dest not in prev:
         return None
@@ -138,9 +161,26 @@ def plans(w, dest: str) -> list[dict]:
             continue
         seen.add(tuple(hops))
         ticks = sum(townmap.move_ticks(w, a, b) for a, b in zip([src] + hops, hops))
-        out.append({"kind": kind, "name": PLAN_NAMES[kind], "hops": hops, "ticks": ticks,
-                    "via": [LOCATIONS[h]["name"] for h in hops[:-1]]})
+        plan = {"kind": kind, "name": PLAN_NAMES[kind], "hops": hops, "ticks": ticks,
+                "via": [LOCATIONS[h]["name"] for h in hops[:-1]]}
+        if kind == "avoid":
+            plan["busy_skipped"] = _busy_skipped(w, src, out[0]["hops"] if out else [], hops)
+        out.append(plan)
     return out
+
+
+def _busy_skipped(w, src: str, fast: list[str], hops: list[str]) -> list[str]:
+    """避開的路線比最快的那條少經過哪些「角色記得走到時人很多」的地方（給玩家看的理由；只用角色自己的記憶）。"""
+    def busy(route):
+        out, t, cur = [], 0, src
+        for h in route[:-1]:
+            t += townmap.move_ticks(w, cur, h)
+            cur = h
+            if remembered_busy(w, h, _period_at(w, t)):
+                out.append(h)
+        return out
+    mine = set(busy(hops))
+    return [LOCATIONS[h]["name"] for h in busy(fast) if h not in mine]
 
 
 def walk_targets(w) -> list[dict]:
