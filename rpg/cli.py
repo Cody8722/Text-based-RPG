@@ -7,7 +7,9 @@
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
   python -m rpg.cli herbs --seeds 100 --days 60 [--bg escort,scholar]   上山採藥：採到幾把、採錯率、熟練（只印數字）
   python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
-  econ、playcheck、scenes、flows、herbs 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  python -m rpg.cli mapgen --seed 7 [--svg 地圖.svg] [--log] [--json 地圖.json]   長一個鎮的地圖看看（不碰世界）
+  python -m rpg.cli mapgen --check 1000 [--first-seed 1]   硬條件、重抽次數、生成時間的統計
+  econ、playcheck、scenes、flows、herbs、mapgen 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -224,6 +226,71 @@ def cmd_flows(a):
             f.write(text + "\n")
 
 
+def cmd_mapgen(a):
+    import json
+    import time
+
+    from . import holdout, mapgen, mapsvg
+    from .content.locations import LOCATIONS
+    from .content.townplan import TOWN
+
+    seeds = range(a.first_seed, a.first_seed + a.check) if a.check else [a.seed]
+    try:
+        holdout.refuse("mapgen", seeds, a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    if a.check:
+        bad, tries, slow, reasons = [], {}, [], {}
+        t0 = time.perf_counter()
+        for s in seeds:
+            log = mapgen.Log()
+            t = time.perf_counter()
+            try:
+                m = mapgen.generate(s, TOWN, log=log)
+            except mapgen.MapGenError as e:
+                bad.append((s, str(e)))
+                continue
+            dt = time.perf_counter() - t
+            slow.append((dt, s))
+            tries[m["attempt"]] = tries.get(m["attempt"], 0) + 1
+            for line in log.lines:
+                if "重抽：" in line:
+                    why = "".join("N" if ch.isdigit() else ch for ch in line.split("重抽：")[1].split("，換")[0])
+                    reasons[why] = reasons.get(why, 0) + 1
+            problems = mapgen.check(m, TOWN)
+            if problems:
+                bad.append((s, "；".join(problems)))
+        total = time.perf_counter() - t0
+        slow.sort(reverse=True)
+        print(f"種子 {seeds[0]}..{seeds[-1]}：{len(seeds)} 張，不合格 {len(bad)}，總共 {total:.1f} 秒，"
+              f"平均 {total / len(seeds):.3f} 秒，最慢 {slow[0][0]:.3f} 秒（種子 {slow[0][1]}）")
+        print("重抽次數：" + "、".join(f"{k} 次 {v} 張" for k, v in sorted(tries.items())))
+        for why, c in sorted(reasons.items(), key=lambda kv: -kv[1]):
+            print(f"  重抽原因：{why} × {c}")
+        for s, why in bad[:20]:
+            print(f"  不合格：種子 {s}：{why}")
+        if bad:
+            sys.exit(1)
+        return
+    log = mapgen.Log()
+    m = mapgen.generate(a.seed, TOWN, log=log)
+    names = {k: v["name"] for k, v in LOCATIONS.items()}
+    print(f"種子 {a.seed}：重抽 {m['attempt']} 次，雜湊 {mapgen.map_hash(m)}")
+    print(f"坊 {sum(b['kind'] == 'ward' for b in m['blocks'])}、市 {len(m['market'])} 格、橋 {len(m['bridges'])} 座、"
+          f"城門 {sum(1 for g in m['gates'] if g['node'])} 個、街道圖 {len(m['graph']['nodes'])} 個節點 {len(m['graph']['edges'])} 條邊")
+    if a.log:
+        print("\n".join(log.lines))
+    if a.svg:
+        with open(a.svg, "w", encoding="utf-8") as f:
+            f.write(mapsvg.render(m, names, "青石鎮"))
+        print(f"寫好 {a.svg}")
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False, sort_keys=True)
+        print(f"寫好 {a.json}")
+
+
 def main(argv=None):
     from .config import load_dotenv
 
@@ -231,7 +298,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs}[a.cmd](a)
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -284,6 +351,14 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--out", default="", help="另外把報告寫成 Markdown 檔")
     f.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     f.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    mg = sub.add_parser("mapgen")
+    mg.add_argument("--seed", type=int, default=1)
+    mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")
+    mg.add_argument("--json", default="", help="另外把地圖存成 JSON")
+    mg.add_argument("--log", action="store_true", help="印出每一步的日誌（重抽了幾次、為什麼）")
+    mg.add_argument("--check", type=int, default=0, help="改成跑這麼多個種子，統計硬條件、重抽次數與生成時間")
+    mg.add_argument("--first-seed", type=int, default=1)
+    mg.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     return ap
 
 
