@@ -119,10 +119,6 @@ TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
 PEND_TICKS = {"comfort": 3, "accept": 4}
 GATE_TICKS = {"plead": 1, "climb": 2}     # 深夜在關著的坊門前：敲門說情、翻牆（night.py）
-GATE_SHUT = ["坊門已經上了閂，門縫裡透不出一點光。", "坊門早落了閂，門洞裡黑沉沉的。", "到了坊門前，兩扇門板合得嚴嚴的。",
-             "坊門關了，門上的鐵環冷冰冰的。"]
-GATE_AGAIN = ["坊門還閂著。", "又走到坊門前，門還是閂得死死的。", "坊門依舊緊閉，裡外都沒有動靜。",
-              "門閂一動也沒動過。", "還是那道關著的坊門。"]
 
 
 def action_ticks(aid: str, w: World | None = None):
@@ -653,12 +649,9 @@ def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str
         head = f"要往{LOCATIONS[aim]['name']}去"
         if aim != dest:
             head += f"，下一段先到{LOCATIONS[dest]['name']}"
-        # 同一夜第一次碰上才整句交代；再走到門前只短短一句、輪著說（措辭的記性，放 World.text）
-        if w.text.get("gate_night") == w.day:
-            sim.beat(w, "action", f"{head}，" + speech.pick(w, "_gate_again", GATE_AGAIN))
-        else:
-            w.text["gate_night"] = w.day
-            sim.beat(w, "action", f"{head}，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
+        # 門前的樣子照當下的狀態組：今晚第幾回到這門前、剛才敲過沒開、摔過沒有、下不下雨、
+        # 離天亮多久、眼前有誰、是不是去抓藥、鎮上認不認得你（outcomes.gate_shut_text）
+        sim.beat(w, "action", f"{head}，" + outcomes.gate_shut_text(w, p["location"], dest, aim))
         return
     if before:
         sim.advance(w, before)
@@ -750,13 +743,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         routes.passed(w, dest)
     else:
         routes.stop(w)             # 掉頭回去：這趟就不走了
-        sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
-
-
-# 在關著的坊門前轉身回去：同一句輪著說（措辭記性在 World.text，不進世界狀態）
-GATE_LEAVE = ["你在門前站了一會兒，轉身回去了。", "你望了望那道門，還是折了回去。",
-              "你沒再敲門，轉身往回走。", "門是過不去了，你只好原路回去。",
-              "你在門洞底下站了片刻，掉頭走了。"]
+        sim.beat(w, "action", outcomes.gate_leave_text(w, p["location"], pd.get("goal") or dest))
 
 
 def do_look(w: World):
