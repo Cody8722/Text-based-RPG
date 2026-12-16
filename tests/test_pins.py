@@ -19,9 +19,14 @@ from rpg.world import new_world
 from test_ui_e2e import NODE, has_playwright, node_env
 
 
-def hear(w, ftype, roles, place, day=None):
+# 世界給這幾類事的份量（照 behaviors／player 寫進去的值；圖釘只插份量夠的新鮮事）
+IMPORTANCE = {"theft": 4, "caught_stealing": 4, "fight": 3, "theft_report": 3}
+
+
+def hear(w, ftype, roles, place, day=None, importance=None, secrecy="public"):
     """讓玩家聽說一件事（直接記進玩家腦中）。"""
-    fid = w.add_fact(ftype, roles, place=place, data={"amount": 12}, known_by=["player"])
+    fid = w.add_fact(ftype, roles, place=place, data={"amount": 12}, known_by=["player"], secrecy=secrecy,
+                     importance=importance or IMPORTANCE.get(ftype, 2))
     if day is not None:
         w.facts[fid]["day"] = day
     return fid
@@ -88,6 +93,43 @@ class RumorPinTests(unittest.TestCase):
         a, _ = two_npcs(w)
         hear(w, "fight", {"attacker": "player", "victim": a}, "market")
         hear(w, "loan", {"lender": a, "borrower": "player"}, "inn")
+        self.assertEqual(pins.rumor_pins(w), [])
+
+    def test_everyday_matters_not_pinned_whatever_the_type(self):
+        """第六輪 15：例行的事（行商照常進鎮、某人自己賭輸、被請吃飯）不是新鮮事。
+        判斷看世界給的份量與是不是私事，不看種類：同一類事份量重了照樣插。"""
+        w = new_world(42, "peddler")
+        a, b = two_npcs(w)
+        for _ in range(3):      # 行商來了又走、走了又來
+            w.add_fact("trader", {"trader": a}, place="gate", importance=2, known_by=["player"])
+        w.add_fact("gamble_loss", {"who": b}, place="den", data={"amount": 20}, secrecy="private", importance=2,
+                   known_by=["player"])
+        w.add_fact("invited", {"host": a, "guest": "player"}, place="market", secrecy="private", importance=2,
+                   known_by=["player"])
+        w.add_fact("loan", {"lender": a, "borrower": b}, place="inn", secrecy="private", importance=3, known_by=["player"])
+        self.assertEqual(pins.rumor_pins(w), [])
+        hear(w, "trader", {"trader": a}, "gate", importance=3)      # 同一類事，份量夠了就是新鮮事
+        self.assertEqual([p["place"] for p in pins.rumor_pins(w)], ["gate"])
+
+    def test_same_fight_heard_again_is_one_pin(self):
+        """第六輪 16：同一件打人的事隔幾天又傳回來（換了說法、換了下手的人），只插一根，記著有幾種說法。"""
+        w = new_world(42, "peddler")
+        ids = sorted(w.npcs)
+        victim, doers = ids[0], ids[1:5]
+        for i, d in enumerate(doers):
+            hear(w, "fight", {"attacker": d, "victim": victim}, "tavern", day=w.day - 4 + i)
+        ps = [p for p in pins.rumor_pins(w) if p["place"] == "tavern"]
+        self.assertEqual(len(ps), 1)
+        self.assertEqual(ps[0]["versions"], 4)
+        groups = {e["group"] for e in view.journal(w) if e.get("places")}
+        self.assertEqual(groups, {ps[0]["key"]})            # 跟見聞錄的分組同一條規則
+
+    def test_own_fight_retold_with_someone_else_not_pinned(self):
+        """玩家自己打的架，傳回來變成別人打的：還是玩家自己的事，不插。"""
+        w = new_world(42, "peddler")
+        a, b = two_npcs(w)
+        hear(w, "fight", {"attacker": "player", "victim": a}, "market", day=w.day - 2)
+        hear(w, "fight", {"attacker": b, "victim": a}, "market")
         self.assertEqual(pins.rumor_pins(w), [])
 
     def test_old_town_has_no_pins(self):
@@ -175,7 +217,7 @@ class DisplayOnlyTests(unittest.TestCase):
         e = [e for e in view.journal(w) if e.get("places")][0]
         self.assertEqual(e["places"][0]["id"], "market")
         m = mapview.player_map(w)
-        self.assertIn(e["key"], [p["key"] for p in m["pins"]])     # 見聞錄那一條找得到它的釘
+        self.assertIn(e["group"], [p["key"] for p in m["pins"]])   # 見聞錄那一條（用它的 group）找得到它的釘
 
 
 class BrowserTests(unittest.TestCase):

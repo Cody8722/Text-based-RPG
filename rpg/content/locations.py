@@ -4,11 +4,14 @@
   name        顯示名稱
   neighbors   相鄰地點（移動一次花一個時辰）
   social      是否是會聚集人、會聊八卦的地方（影響傳聞流傳）
-  day / night 依時段的場景描述（給玩家看，也給說書人當氛圍）
+  day / night 依時段的場景描述（給玩家看，也給說書人當氛圍）：只寫不隨人變的那一截
+  life        照當下狀態接在 day / night 後面的那一截（在場人數、開沒開，scenery.describe 挑第一個成立的）
   ambient     背景路人／環境的零碎描寫（白天），隨機抽一句，讓地點有「活著」的感覺
   ambient_night  夜裡的零碎描寫
   open        哪些時段開門（None = 一直可以去）
 """
+
+from ..scenery import BUSY, EMPTY, FEW, PACKED, choose, when
 
 PERIODS = ["清晨", "上午", "午後", "傍晚", "入夜", "深夜"]
 NIGHT_PERIODS = {4, 5}
@@ -21,8 +24,15 @@ LOCATIONS = {
         "name": "長街",
         "neighbors": ["tavern", "market", "inn", "gate", "dojo", "pharmacy", "yamen", "alley", "mansion"],
         "social": False,
-        "day": "青石板鋪成的長街貫穿整個鎮子，兩旁是低矮的店鋪和斑駁的白牆，挑擔的、推車的、閒晃的人來來往往。",
-        "night": "長街上只剩幾盞燈籠還亮著，青石板被夜露打濕，腳步聲在兩側的牆之間來回彈。",
+        "day": "青石板鋪成的長街貫穿整個鎮子，兩旁是低矮的店鋪和斑駁的白牆",
+        "night": "長街上只剩幾盞燈籠還亮著，青石板被夜露打濕",
+        "life": [
+            when("，挑擔的、推車的、閒晃的人來來往往。", night=False, lo=BUSY),
+            when("，偶爾有人走過，腳步聲都聽得清清楚楚。", night=False, lo=FEW),
+            when("，這會兒街上空蕩蕩的，一個行人也沒有。", night=False),
+            when("，還有晚歸的人匆匆走過，腳步聲在兩側的牆之間來回彈。", night=True, lo=FEW),
+            when("，街上沒有別人，只有自己的腳步聲在兩側的牆之間來回彈。", night=True),
+        ],
         "ambient": [
             "一個挑夫歇在牆角，拿斗笠搧著風。",
             "兩個婦人挎著菜籃，邊走邊壓低聲音說著什麼。",
@@ -45,7 +55,13 @@ LOCATIONS = {
         "neighbors": ["street"],
         "social": True,
         "day": "酒館裡瀰漫著酒香與煙草味，木頭吧台被歲月磨得發亮，牆上掛著幾串乾辣椒和一盞昏黃的油燈。",
-        "night": "入夜後的酒館最熱鬧，划拳聲、碗碟碰撞聲和笑罵聲混成一團，油燈把每個人的影子拉得老長。",
+        "night": "天黑以後，酒館裡點起了一盞盞油燈",
+        "life": [
+            when("，划拳聲、碗碟碰撞聲和笑罵聲混成一團，油燈把每個人的影子拉得老長。", night=True, lo=BUSY),
+            when("，只坐了零星的客人，說話聲不大，燈影在牆上晃。", night=True, lo=FEW),
+            when("，桌椅都空著，一個客人也沒有，只聽得見燈芯偶爾爆一下。", night=True),
+            when("", night=False),
+        ],
         "ambient": [
             "角落那桌的客人為了一把花生殼吵了起來，又很快笑成一團。",
             "一個醉漢趴在桌上打呼，酒碗還捏在手裡。",
@@ -55,7 +71,7 @@ LOCATIONS = {
             "窗邊一個老客人自斟自飲，半天才動一下筷子。",
         ],
         "ambient_night": [
-            "划拳的那桌又輸了一個，被灌下一大碗，滿桌哄笑。",
+            when("划拳的那桌又輸了一個，被灌下一大碗，滿桌哄笑。", lo=BUSY),
             "一盞油燈的燈芯爆了一下，火光晃了晃。",
             "有人推開門走了，冷風跟著灌進來，又被厚門簾擋了回去。",
         ],
@@ -64,15 +80,27 @@ LOCATIONS = {
         "name": "市集",
         "neighbors": ["street", "dock"],
         "social": True,
-        "day": "攤位一個挨一個排開，竹籃裡堆滿乾貨雜貨，叫賣聲、討價還價聲此起彼落，空氣裡混著油鍋香和塵土味。",
-        "night": "市集收攤了，只剩空蕩蕩的木架和幾片被踩扁的菜葉，偶爾有野貓在攤位底下翻找吃的。",
+        "day": "一排排木架子搭成的攤位一個挨一個",
+        "night": "市集收攤了，只剩空蕩蕩的木架和幾片被踩扁的菜葉",
+        "life": [
+            when("，竹籃裡堆滿乾貨雜貨，叫賣聲、討價還價聲此起彼落，空氣裡混著油鍋香和塵土味。", night=False, open=True, lo=BUSY),
+            when("，竹籃裡堆著乾貨雜貨，零零落落有人在攤前挑揀。", night=False, open=True, lo=FEW),
+            when("，貨都擺出來了，這會兒卻不見一個人影。", night=False, open=True),
+            when("。天還早，市還沒開，有人已經在空架子之間走動。", night=False, open=False, lo=FEW),
+            when("。天還早，市還沒開，架子上空空的，地上還留著昨天的菜葉。", night=False, open=False),
+            when("，還有人在架子之間走動。", night=True, lo=FEW),
+            when("，偶爾有野貓在攤位底下翻找吃的。", night=True),
+        ],
         "ambient": [
-            "賣豆腐的漢子把最後一板豆腐吆喝著半價出清。",
-            "兩個大嬸為了一把蔥的價錢爭得面紅耳赤。",
-            "一個背著小孩的婦人在布攤前摸了又摸，最後還是沒買。",
-            "雞籠裡的雞突然一陣亂叫，羽毛飛了一地。",
-            "一個小販把剛出鍋的油餅擺上竹匾，熱氣直往上冒。",
-            "賣魚的攤子前圍了幾個人，看那尾還在甩尾巴的大魚。",
+            when("賣豆腐的漢子把最後一板豆腐吆喝著半價出清。", open=True),
+            when("兩個大嬸為了一把蔥的價錢爭得面紅耳赤。", open=True),
+            when("一個背著小孩的婦人在布攤前摸了又摸，最後還是沒買。", open=True),
+            when("雞籠裡的雞突然一陣亂叫，羽毛飛了一地。", open=True),
+            when("一個小販把剛出鍋的油餅擺上竹匾，熱氣直往上冒。", open=True),
+            when("賣魚的攤子前圍了幾個人，看那尾還在甩尾巴的大魚。", open=True, lo=FEW),
+            # 開市前（清晨）：還沒有買賣
+            when("一個攤販挑著兩筐菜來得早，把擔子靠在空架子邊，蹲著等開市。", open=False),
+            when("昨天沒掃乾淨的菜葉被晨風吹著，在空架子底下打轉。", open=False),
         ],
         "ambient_night": [
             "一陣風把空攤位上的油布吹得嘩啦作響。",
@@ -192,8 +220,19 @@ LOCATIONS = {
         "name": "土地廟",
         "neighbors": ["alley"],
         "social": True,
-        "day": "小小的土地廟香火不旺，供桌上擺著幾顆乾癟的橘子，廟簷下總有幾個無處可去的人坐著曬太陽。",
-        "night": "廟裡只剩一盞長明燈，供桌下蜷著幾個睡覺的人影，風一吹，香灰就飄起來。",
+        "day": "小小的土地廟香火不旺，供桌上擺著幾顆乾癟的橘子",
+        "night": "廟裡只剩一盞長明燈",
+        "life": [
+            when("，廟簷下擠著幾個無處可去的人在躲雨。", night=False, rain=True, lo=BUSY),
+            when("，廟簷下有人縮著身子躲雨。", night=False, rain=True, lo=FEW),
+            when("，廟簷下蜷著幾個剛醒的人，正揉著眼睛。", night=False, periods=(0,), lo=BUSY),
+            when("，廟簷下有人剛醒，正揉著眼睛。", night=False, periods=(0,), lo=FEW),
+            when("，廟簷下坐著幾個無處可去的人在曬太陽。", night=False, lo=BUSY),
+            when("，廟簷下有人坐著發呆。", night=False, lo=FEW),
+            when("，廟簷下空著，只有麻雀在地上啄食。", night=False),
+            when("，供桌下蜷著睡覺的人影，風一吹，香灰就飄起來。", night=True, lo=FEW),
+            when("，供桌下空空的，風一吹，香灰就飄起來。", night=True),
+        ],
         "ambient": [
             "一個老人對著土地公喃喃自語，說的好像是兒子的事。",
             "廟簷下的燕子窩裡傳出一陣細碎的叫聲。",
@@ -203,24 +242,33 @@ LOCATIONS = {
         ],
         "ambient_night": [
             "長明燈的火光晃了晃，神像的影子在牆上跟著動。",
-            "供桌下有人說了句夢話，又翻身睡去。",
+            when("供桌下有人說了句夢話，又翻身睡去。", lo=FEW),
         ],
     },
     "den": {
         "name": "後巷賭坊",
         "neighbors": ["alley"],
         "social": True,
-        "day": "賭坊白天關著門，門上沒有招牌，只有一盞沒點的紅燈籠，裡頭隱約有人在數錢。",
-        "night": "賭坊裡煙霧繚繞，骰子在碗裡嘩啦作響，有人拍桌狂笑，有人臉色鐵青地盯著自己空了的錢袋。",
+        "day": "賭坊的門上沒有招牌，只掛著一盞紅燈籠",
+        "night": "賭坊裡煙霧繚繞",
+        "life": [
+            when("，門關著，燈籠也沒點，裡頭隱約有人在數錢。", night=False, open=False),
+            when("，燈籠已經點上了，裡頭傳來骰子在碗裡打轉的聲音。", night=False, lo=FEW),
+            when("，燈籠點上了，裡頭卻還沒什麼動靜。", night=False),
+            when("，骰子在碗裡嘩啦作響，有人拍桌狂笑，有人臉色鐵青地盯著自己空了的錢袋。", night=True, lo=BUSY),
+            when("，只剩一桌還在擲骰子，莊家一邊收錢一邊打呵欠。", night=True, lo=FEW),
+            when("，骰盅倒扣在桌上，一個賭客也沒有。", night=True),
+        ],
         "ambient": [
-            "一個輸紅了眼的漢子被兩個人架著扔出門外。",
-            "莊家搖骰子的手很穩，嘴角掛著一點笑。",
-            "一個贏了錢的人把銅錢一枚一枚數進袋子，數得特別慢。",
+            when("一個輸紅了眼的漢子被兩個人架著扔出門外。", open=True, lo=FEW),
+            when("莊家搖骰子的手很穩，嘴角掛著一點笑。", open=True),
+            when("一個贏了錢的人把銅錢一枚一枚數進袋子，數得特別慢。", open=True, lo=FEW),
             "門口有人探頭探腦，看了一會兒又縮回去。",
         ],
         "ambient_night": [
-            "骰盅一開，一桌人同時叫了一聲，有人笑有人罵。",
-            "角落裡有人輸光了，呆呆地坐著不肯走。",
+            when("骰盅一開，一桌人同時叫了一聲，有人笑有人罵。", lo=BUSY),
+            when("角落裡有人輸光了，呆呆地坐著不肯走。", lo=FEW),
+            "莊家把骰盅擱在桌上，撥了撥燈芯。",
         ],
         "open": [3, 4, 5],
     },
@@ -228,10 +276,16 @@ LOCATIONS = {
         "name": "河埠頭",
         "neighbors": ["market", "gate"],
         "social": False,
-        "day": "河埠頭停著幾條烏篷船，苦力們赤著上身扛著麻包上上下下，河水帶著泥沙的顏色慢慢流過。",
+        "day": "河埠頭停著幾條烏篷船，河水帶著泥沙的顏色慢慢流過",
+        "life": [
+            when("。苦力們赤著上身扛著麻包，在石階上上上下下。", night=False, lo=BUSY),
+            when("。石階上有人在搬貨，一趟一趟地走。", night=False, lo=FEW),
+            when("。石階上空著，只有水一下一下拍著岸。", night=False),
+            when("", night=True),
+        ],
         "night": "河面上一片漆黑，只有一兩條船的船頭掛著小燈，水拍著石階，一下一下的。",
         "ambient": [
-            "一個苦力把麻包往地上一扔，蹲在石階上大口喘氣。",
+            when("一個苦力把麻包往地上一扔，蹲在石階上大口喘氣。", lo=FEW),
             "船家撐著竹篙，把船慢慢推離岸邊。",
             "幾隻水鳥落在船篷上，又被人聲驚飛。",
             "一條貨船靠了岸，船上的人扯著嗓子招呼人來卸貨。",
@@ -270,9 +324,10 @@ RAIN_PLACES = {"street", "market", "gate", "dock", "alley", "temple"}
 
 # 抵達時的地點描寫，後面接一句跟時辰、天氣有關的話：同一個地方，清晨跟傍晚來看起來不一樣
 SCENE_TOUCH = {
-    0: ["天才濛濛亮，四下還帶著一點涼意。", "晨霧還沒散，遠處的屋簷都是淡淡的。", "早起的人不多，說話聲都壓得低低的。"],
-    1: ["日頭爬上了屋簷，到處都忙了起來。", "上午的光線明晃晃的，照得人眯起眼。"],
-    2: ["午後的日頭曬得人發懶，連狗都趴著不動。", "過了晌午，人聲稍稍歇了一些。"],
+    0: ["天才濛濛亮，四下還帶著一點涼意。", "晨霧還沒散，遠處的屋簷都是淡淡的。",
+        when("早起的人不多，說話聲都壓得低低的。", lo=FEW)],
+    1: [when("日頭爬上了屋簷，到處都忙了起來。", lo=BUSY), "上午的光線明晃晃的，照得人眯起眼。"],
+    2: ["午後的日頭曬得人發懶，連狗都趴著不動。", when("過了晌午，人聲稍稍歇了一些。", lo=FEW)],
     3: ["夕陽斜斜地照過來，把影子拉得老長。", "炊煙從各家屋頂升起來，飄著飯菜香。"],
     4: ["天剛黑下來，各處陸續點上了燈。", "晚風起了，帶著一點河水的潮氣。"],
     5: ["夜已經很深了，四下靜得聽得見自己的腳步。", "月亮躲在雲後面，什麼都只剩個輪廓。"],
@@ -281,30 +336,55 @@ RAIN_TOUCH = ["雨還在下，滴滴答答落個不停。", "細雨把一切都�
 # 入夜反而熱鬧的地方：不能接「四下靜得聽得見腳步」這種冷清的句子（地點描寫才剛說這裡最熱鬧）
 LIVELY_NIGHT = {"tavern", "den", "mansion"}
 LIVELY_TOUCH = {
-    4: ["外頭天剛黑，這裡頭倒是越晚越有精神。", "街上陸續點起了燈，這裡的人聲一點也沒小下去。"],
-    5: ["外頭的街上早就沒了人聲，這裡頭卻還沒有要散的意思。", "夜已經很深了，屋裡的人倒像是才剛開始。"],
+    4: [when("外頭天剛黑，這裡頭倒是越晚越有精神。", lo=BUSY), when("街上陸續點起了燈，這裡的人聲一點也沒小下去。", lo=BUSY),
+        when("外頭天剛黑，這裡頭還沒熱鬧起來。", hi=FEW)],
+    5: [when("外頭的街上早就沒了人聲，這裡頭卻還沒有要散的意思。", lo=BUSY),
+        when("夜已經很深了，屋裡的人倒像是才剛開始。", lo=BUSY), when("夜已經很深了，屋裡冷冷清清的。", hi=FEW)],
+}
+
+# 吵架、扒手開場交代人多：照地方的樣子說（清晨的廟口不是「人擠人」），人不夠多就不說
+CROWD_PHRASE = {
+    "street": [when("人擠人的，", lo=PACKED, night=False)],
+    "market": [when("人擠人的，", lo=PACKED, open=True)],
+    "temple": [when("廟口聚著好些人，", lo=PACKED)],
+    "tavern": [when("酒館裡坐得滿滿的，", lo=PACKED)],
+    "den": [when("賭桌邊圍得水洩不通，", lo=PACKED)],
+    "alley": [when("巷子裡人進人出，", lo=PACKED)],
+    "dock": [when("石階上人來人往，", lo=PACKED, night=False)],
+    "_": [when("周圍人不少，", lo=PACKED)],
 }
 
 
-def scene_touch_pool(loc: str, period: int, weather: str | None) -> list[str]:
-    """抵達時接在地點描寫後面的那句時辰／天氣。室內熱鬧的地方，夜裡另用一組，免得跟地點描寫打架。"""
+def scene_touch_pool(loc: str, period: int, weather: str | None, st: dict | None = None) -> list[str]:
+    """抵達時接在地點描寫後面的那句時辰／天氣。室內熱鬧的地方，夜裡另用一組，免得跟地點描寫打架。
+    st：scenery.state 的結果；有給就只挑跟此刻人數對得上的句子。"""
     if loc in LIVELY_NIGHT and period in LIVELY_TOUCH:
-        return LIVELY_TOUCH[period]
-    return RAIN_TOUCH if weather == "雨" else SCENE_TOUCH[period]
+        pool = LIVELY_TOUCH[period]
+    else:
+        pool = RAIN_TOUCH if weather == "雨" else SCENE_TOUCH[period]
+    return _fit(pool, st)
 
 
-def ambient_pool(loc: str, night: bool, weather: str | None) -> list[str]:
-    """這個時候、這種天氣，這個地方會有的路人小事。夜裡只有夜裡的景象（收了攤的市集不會有人叫賣）。"""
+def _fit(pool, st):
+    if st is None:
+        return [x if isinstance(x, str) else x[0] for x in pool]
+    return choose(pool, st)
+
+
+def ambient_pool(loc: str, night: bool, weather: str | None, st: dict | None = None) -> list[str]:
+    """這個時候、這種天氣，這個地方會有的路人小事。夜裡只有夜裡的景象（收了攤的市集不會有人叫賣）。
+    st：scenery.state 的結果；有給就只挑跟此刻（開沒開、人多不多）對得上的句子。"""
     L = LOCATIONS[loc]
     pool = list(L.get("ambient_night", [])) if night else list(L.get("ambient", []))
     if weather == "雨" and loc in RAIN_PLACES:
         pool += RAIN_AMBIENT
-    return pool
+    return _fit(pool, st)
 
 
 def all_ambient(loc: str) -> list[str]:
     L = LOCATIONS.get(loc, {})
-    return list(L.get("ambient", [])) + list(L.get("ambient_night", [])) + (RAIN_AMBIENT if loc in RAIN_PLACES else [])
+    return _fit(list(L.get("ambient", [])) + list(L.get("ambient_night", [])) + (RAIN_AMBIENT if loc in RAIN_PLACES else []),
+                None)
 
 
 def location_name(loc_id: str) -> str:

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from . import speech
+from . import scenery, speech
 from .content import text as T
 
 # 當事人嚷出口的理由：依動手的人記著的那筆帳是什麼事（只說得出事情的樣子，說不出細節）
@@ -86,6 +86,9 @@ BYSTANDER = {
 NOBODY = "四下沒有別人，只有你看見了。"
 TIE = {2: "{v}是你的熟人。", 3: "{v}是你的朋友。", 4: "{v}跟你是知交。", 5: "{v}是你自己人。"}
 TIE_MET = "{v}你是見過的，只是談不上熟。"   # 寫成旁白的感覺，不像系統提示
+# 兩個人跟你的交情一樣：併成一句交代，不連著用同一句（第六輪試玩第 13 項）
+TIE_BOTH = {2: "{v}都是你的熟人。", 3: "{v}都是你的朋友。", 4: "{v}跟你都是知交。", 5: "{v}都是你自己人。"}
+TIE_BOTH_MET = "{v}你都見過，只是談不上熟。"
 
 
 def label(w, nid: str) -> str:
@@ -316,10 +319,24 @@ def watch_label(w, pd: dict) -> str:
 
 # ---------------------------------------------------------------- 當街的場面（street.py）
 def _tie(w, v: str, name: str) -> str:
-    lvl = tie_level(w, v)
-    if lvl is None:
-        return ""
-    return T.fill((TIE.get(min(5, lvl)) or TIE_MET), v=name)
+    return ties(w, [(v, name)])
+
+
+def ties(w, people: list[tuple[str, str]]) -> str:
+    """在場的人跟玩家的交情：照交情分組，同一組的人併成一句（「甲跟乙你都見過」），不一人一句同樣的話。
+    people：[(人, 這句裡怎麼叫他)]，照出場順序。"""
+    groups: dict[int, list[str]] = {}
+    for nid, name in people:
+        lvl = tie_level(w, nid)
+        if lvl is not None:
+            groups.setdefault(min(5, lvl) if lvl >= 2 else 0, []).append(name)
+    out = []
+    for lvl, names in groups.items():
+        if len(names) == 1:
+            out.append(T.fill(TIE.get(lvl) or TIE_MET, v=names[0]))
+        else:
+            out.append(T.fill(TIE_BOTH.get(lvl) or TIE_BOTH_MET, v="跟".join(names)))
+    return "".join(out)
 
 
 QUARREL_SHOUT = {
@@ -330,21 +347,18 @@ QUARREL_SHOUT = {
 }
 QUARREL_HEAD = ["{a}跟{b}不知怎麼就嗆了起來，{a2}嗓門一下子拔高：{shout}{b2}也不甘示弱，臉漲得通紅。",
                 "{a}一把推開{b}，指著對方的鼻子嚷：{shout}{b2}梗著脖子頂了回去，兩個人越吵越兇。"]
-CROWDED = "人擠人的，"
 
 
 def quarrel_text(w, pd: dict) -> str:
-    from . import street
 
     names, refs = cast(w, pd["place"], {"a": pd["attacker"], "b": pd["victim"]})
     (a1, a2), (b1, b2) = names["a"], names["b"]
     cause = pd.get("cause") or "jostle"
     shout = speech.pick(w, f"_quarrel:{cause}", QUARREL_SHOUT.get(cause, QUARREL_SHOUT["jostle"]))
     head = T.fill(speech.pick(w, "_quarrel", QUARREL_HEAD), a=a1, a2=a2, b=b1, b2=b2, shout=shout)
-    if street.crowd(w, pd["place"]) >= street.CROWD:
-        head = CROWDED + head
-    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs, "quarrel") + _tie(w, pd["attacker"], a2) + \
-        _tie(w, pd["victim"], b2)
+    head = scenery.crowd_phrase(w, pd["place"]) + head     # 人多不多、怎麼說，照此刻這個地方的樣子（第 13 項）
+    return head + bystanders(w, pd["place"], (pd["attacker"], pd["victim"]), names, refs, "quarrel") + \
+        ties(w, [(pd["attacker"], a2), (pd["victim"], b2)])
 
 
 def open_quarrel(w, pd: dict):

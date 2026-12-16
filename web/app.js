@@ -261,10 +261,10 @@
   }
   function showPin(key, place) {
     let p = (mapData.pins || []).find((x) => x.key === key);
-    if (!p) {   // 太舊或已經有下文的事圖上不插釘：只說在哪
+    if (!p) {   // 太舊、已經有下文、自己的事或平常的小事，圖上不插釘：只說在哪
       const pl = place && mapData.places[place];
       if (!place) return;
-      p = { key, place, name: pl ? pl.name : place, known: !!pl, day: 0, text: "這件事圖上沒插釘（太久以前，或已經有下文）" };
+      p = { key, place, name: pl ? pl.name : place, known: !!pl, day: 0, text: "這件事圖上沒插釘（太久以前、已經有下文，或只是平常的事）" };
     }
     document.querySelectorAll("#mymap .pin").forEach((g) => g.classList.toggle("focus", g.dataset.pin === key));
     const box = $("#mm-plans");
@@ -311,6 +311,7 @@
       const card = el("div", "mm-plan" + (i === 0 ? " on" : ""));
       card.append(el("b", null, `${pl.name}　約${pl.time || "片刻"}`),
                   el("p", "via", pl.via.length ? `經過${pl.via.join("、")}` : "直接過去"));
+      if (pl.gates) card.append(el("p", "via", `夜裡坊門關著，路上要過${pl.gates}道門`));
       if ((pl.busy_skipped || []).length) card.append(el("p", "via", `繞開你記得這時候人很多的${pl.busy_skipped.join("、")}`));
       const go = el("button", null, "走過去");
       go.onclick = () => { $("#mapbox").hidden = true; act(`${t.id}:${pl.kind}`); };
@@ -725,7 +726,7 @@
         const where = el("div", "jnote jplaces", "地方：");
         for (const pl of j.places) {
           const b = el("button", "jt jplace", pl.name);
-          b.onclick = () => openMap(j.key, pl.id);
+          b.onclick = () => openMap(j.group || j.key, pl.id);   // 同一件事的幾種說法共用一根釘（釘的 key＝這一組的 group）
           where.append(b);
         }
         d.append(where);

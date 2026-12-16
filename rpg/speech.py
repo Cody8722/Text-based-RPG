@@ -330,7 +330,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
                      if f["type"] == "property_seized" else T._self_ref(w, d.get("property", "產業"), speaker)),
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
-        "text": d.get("text", "有難處"),
+        "text": T.bare(d.get("text", "有難處")),
         "what": d.get("what", "一點痕跡"),
     })
     vals["hurt"] = vals.get("victim") if vals.get("victim") in ("我", "你") else "人"
@@ -429,6 +429,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     arrests = [f for f in facts if f["type"] == "arrest"]
     solved = [f for f in facts if f["type"] == "case_solved"]
     outs = [f for f in facts if f["type"] in ("release", "bribe")]
+    stops = [f for f in facts if f["type"] == "thief_stopped"]
     parts = []
     if len(steals) == 1:
         parts.append(spoken(w, steals[0], timed=timed, owner=owner, speaker=speaker, listener=listener))
@@ -504,7 +505,12 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             parts.append(f"{n(solved[-1]['roles'].get('victim'))}的錢也從身上搜回來了")
         else:
             parts.append(spoken(w, solved[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
-    return "；".join(p for p in parts if p)
+    if stops and not caught:
+        # 扒手被旁人攔下（street.py）：知道當場逮住那一條的，上面已經說了是誰攔的；只知道「有人攔下了賊」的照這一條說
+        parts.append(spoken(w, stops[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
+    out = "；".join(p for p in parts if p)
+    # 這個故事裡的事上面都沒說到（不認得的類型）：照最新一條的事實句說，一件事的說法不會是空的
+    return out or spoken(w, facts[-1], timed=timed, owner=owner, speaker=speaker, listener=listener)
 
 
 DUNNING = {"debt_warning", "debt_threat", "debt_beating", "property_seized"}
@@ -807,6 +813,9 @@ VICTIM_OF_PLAYER = ["「你還敢站到我面前？」", "「手放在我看得�
 GUARD_AFTER = ["「出來了？這回的教訓，記住了。」", "「再讓我逮到一次，就不是關幾天的事了。」", "「我盯著你呢。」"]
 JAILER_AFTER = ["「喲，出來啦。裡頭的飯不好吃吧？」", "「別再進來了，我可懶得給你送飯。」"]
 KINDRED = ["「嘿，原來你也是同道中人。」", "「手藝不行啊，這麼容易就被逮。」", "「下回挑人少的時候。……我什麼都沒說。」"]
+THWARTED = ["「又是你。少管別人的閒事。」", "「上回的事，我可記著呢。」", "「別擋我的路。」"]
+# 玩家做的好事裡，被攔下、被勸住、被救走的人從誰手裡救走的那一方（玩家這件好事是衝著他來的）
+THWARTED_ROLES = ("attacker",)
 THANKED = ["「那天的事……謝謝你。」", "「你幫過我，我記著。」", "「上回多虧了你。」"]
 
 
@@ -844,7 +853,8 @@ def act_kind(n: dict, f: dict) -> str | None:
 
 
 def deed_kind(n: dict, f: dict) -> str | None:
-    """n 會怎麼看這件跟玩家有關的事：bad（玩家下的手）、good（玩家幫了人）、sorry（玩家吃了虧）；None＝不值得跟玩家提。"""
+    """n 會怎麼看這件跟玩家有關的事：bad（玩家下的手）、good（玩家幫了人）、sorry（玩家吃了虧）、
+    thwarted（玩家攔下、勸住的就是 n 自己）；None＝不值得跟玩家提。好壞照 n 在這件事裡站哪一邊算，不是照事情的種類。"""
     t, r = f["type"], f["roles"]
     if t in QUIET_TYPES:
         return None
@@ -857,6 +867,9 @@ def deed_kind(n: dict, f: dict) -> str | None:
             (t == "release" and r.get("who") == "player"):
         return "bad"
     if t in GOOD_TYPES:
+        # 好事是對被幫的人、旁人而言；被攔下、被勸住的那一方，在他自己這邊是玩家壞了他的事
+        if any(r.get(role) == n["id"] for role in THWARTED_ROLES):
+            return "thwarted"
         return "good"
     if t in SORRY_KIND and "player" in (r.get("victim"), r.get("debtor"), r.get("who")):
         return "sorry"
@@ -902,6 +915,9 @@ def deed_remark(w, nid) -> str | None:
             return f"{name}斜眼看你：{pick(w, nid, GUARD_AFTER)}"
         if arrested and nid == "xiaoli":
             return f"{name}咧嘴一笑：{pick(w, nid, JAILER_AFTER)}"
+    if kind == "thwarted":
+        # 被玩家攔下、勸住的人：不會反過來誇玩家講義氣
+        return f"{name}一見是你，臉就沉了下來：{pick(w, nid, THWARTED)}"
     if latest["type"] == "act" and latest["roles"].get("target") == nid:
         # 玩家的手是落在自己身上的：幫了就道謝，傷了就翻臉
         return f"{name}：{pick(w, nid, THANKED)}" if kind == "good" else \

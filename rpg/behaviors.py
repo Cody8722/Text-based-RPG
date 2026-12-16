@@ -775,7 +775,9 @@ def r_flee(w, n):
         if n["id"] in w.player["met"] and bonds.level(w, n["id"]) >= 1:
             sim.beat(w, "witness", f"{w.name(n['id'])}背著一個小包袱從你身邊經過，停下來看了你一眼：「……我走了。保重。」說完頭也不回地走了。")
         else:
-            who = w.name(n["id"]) if n["id"] in w.player["met"] else n["role"]
+            from .content import text as T
+
+            who = T.seen_noun(w, n["id"])
             sim.beat(w, "witness", f"一個背著小包袱的{who}低著頭從你身邊走過，頭也不回地出了鎮。")
     n["status"] = "fled"
     n["location"] = None

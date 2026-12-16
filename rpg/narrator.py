@@ -208,12 +208,14 @@ def scene_overlap(text: str, place: str) -> float:
     """輸出跟這個地點的完整描寫有多少重疊（0～1）。"""
     if place not in LOCATIONS:
         return 0.0
-    desc = ngrams(LOCATIONS[place]["day"]) | ngrams(LOCATIONS[place]["night"])
+    desc = scene_grams(place)
     return len(desc & ngrams(text)) / max(1, len(desc))
 
 
 def scene_grams(place: str) -> set[str]:
-    return ngrams(LOCATIONS[place]["day"]) | ngrams(LOCATIONS[place]["night"]) if place in LOCATIONS else set()
+    from .scenery import all_texts
+
+    return set().union(*(ngrams(x) for x in all_texts(place) if x)) if place in LOCATIONS else set()
 
 
 def ambient_grams(place: str) -> set[str]:
