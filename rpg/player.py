@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, trails, scene, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -108,7 +108,7 @@ def act_(aid, label, group, hint=None):
 
 # ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
-               "drink": COST["drink"], "gamble": COST["gamble"], "privwine": COST["drink"], "privbet": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
+               "drink": COST["drink"], "gamble": COST["gamble"], "privwine": COST["drink"], "privbet": COST["gamble"], "trailask": COST["look"], "trace": COST["look"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
@@ -279,6 +279,7 @@ def _available_actions(w: World) -> list[dict]:
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
     out += privshop_actions(w)
+    out += trace_actions(w)
     meal = market.meal_price(w)
     if p.get("hungry_days") and p["money"] >= meal and loc in EAT_PLACES and (
             loc != "market" or w.period not in NIGHT_PERIODS):
@@ -483,6 +484,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         market.convoy(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
+    elif kind == "trailask":
+        do_trailask(w, arg)
+    elif kind == "trace":
+        do_trace(w, arg)
     elif kind == "privwine":
         do_privwine(w)
     elif kind == "privbet":
@@ -637,6 +642,8 @@ def do_move(w: World, dest: str, gated: bool = False):
     if night.curfew(w):
         curfew_patrol(w, dest)
     ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
+    if townmap.version(w) >= 1 and p["location"] in w.map["places"]:
+        trails.walked(w, "player", townmap.walk_path(w, townmap.door(w, p["location"]), townmap.door(w, dest)))
     p["location"] = dest
     p["talking_to"] = None
     mark = len(w.feed)
@@ -871,6 +878,67 @@ def do_gamble(w: World, bet: int):
         sim.beat(w, "action", w.rng.choice([f"碗一掀，你輸了{bet}文。", f"莊家把你的{bet}文撥了過去，連看都沒看你一眼。"]))
     overhear(w, "den", 0.3)
     sim.advance(w, COST["gamble"])
+
+
+def trace_actions(w: World) -> list[dict]:
+    """痕跡層（第 7 支）：在這裡問問有沒有人看見是誰摸了你的錢；問問某個人剛才是不是往這邊走了。"""
+    p = w.player
+    loc = p["location"]
+    if not trails.active(w) or loc not in w.map.get("places", {}):
+        return []
+    out = []
+    for fid, tr in trails.player_trails(w):
+        if loc not in tr.get("asked", []):
+            out.append(act_(f"trailask:{fid}", f"問問這附近有沒有人看見，第{w.display_day(tr['day'])}日是誰摸了你的錢", "trace"))
+    asked = p.get("traced") or {}
+    here = set(w.present_npcs(loc))
+    for nid in p["met"]:
+        n = w.npcs.get(nid)
+        if not n or n["status"] != "normal" or nid in here or asked.get(nid) == [w.day, w.period, loc]:
+            continue
+        out.append(act_(f"trace:{nid}", f"打聽{T.known_label(w, nid)}剛才是不是打這兒經過", "trace"))
+    return out
+
+
+TRAIL_HIT = ["旁邊一個人想了想：「那陣子？倒是看見{who}從這一帶匆匆走過，頭也不回。」",
+             "{asker}壓低聲音說，那時候瞧見{who}在這附近晃，沒多久就不見了。"]
+TRAIL_MISS = ["你問了幾個人，都說沒留意。", "問了一圈，大家不是搖頭就是擺手，說那時候人多，誰記得。"]
+
+
+def do_trailask(w: World, fid: str):
+    tr = w.flags["_trails"]["trail"][fid]
+    loc = w.player["location"]
+    tr.setdefault("asked", []).append(loc)
+    pct = trails.strength(w, "trail", loc, fid) / 100
+    if w.roll_logged("trail_ask", pct, place=loc):
+        thief = tr["who"]
+        sid = w.add_fact("trail_seen", {"who": thief}, place=loc, data={}, causes=[fid], secrecy="private",
+                         importance=2, known_by=["player"])
+        asker = next((T.seen_name(w, x) for x in w.present_npcs(loc) if x != thief), "一個路人")
+        sim.beat(w, "action", speech.pick(w, "_trail_hit", TRAIL_HIT).format(who=T.seen_name(w, thief), asker=asker), sid)
+    else:
+        sim.beat(w, "action", speech.pick(w, "_trail_miss", TRAIL_MISS))
+    sim.advance(w, COST["look"])
+
+
+TRACE_HIT = "有人說，剛才是看見{who}打這兒過，{where}。"
+TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。"]
+
+
+def do_trace(w: World, nid: str):
+    p = w.player
+    loc = p["location"]
+    p.setdefault("traced", {})[nid] = [w.day, w.period, loc]
+    who = T.known_label(w, nid)
+    pct = trails.strength(w, "scent", loc, nid) / 100
+    if w.roll_logged("trace", pct, place=loc, who=nid):
+        n = w.npcs[nid]
+        there = n.get("location") or townmap.nearest_place(w, n.get("road"))
+        where = "往" + LOCATIONS[there]["name"] + "那邊去了" if there and there != loc else "沒走遠"
+        sim.beat(w, "action", TRACE_HIT.format(who=who, where=where))
+    else:
+        sim.beat(w, "action", speech.pick(w, "_trace_miss", TRACE_MISS).format(who=who))
+    sim.advance(w, COST["look"])
 
 
 def privshop_actions(w: World) -> list[dict]:

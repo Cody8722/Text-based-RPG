@@ -242,6 +242,10 @@ class World:
         if truth and log:
             self.event_log.append(fid)
             self.bump(f"event:{ftype}")
+        if truth and self.map.get("version", 0) >= 1:
+            from . import trails      # 痕跡層：出事的地方記警戒、偷到玩家身上的開線索（不碰亂數）
+
+            trails.on_fact(self, self.facts[fid])
         for w in witnesses:
             self.learn(w, fid, "witness")
         for k in known_by:

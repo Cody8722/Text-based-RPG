@@ -364,6 +364,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":
         return f"{g('briber')}塞錢給{g('guard')}，把{g('prisoner')}從拘房弄了出來。"
+    if t == "trail_seen":
+        return f"有人說，那陣子看見{g('who')}從那一帶匆匆走過。"
     if t == "private_shop":
         what = {"wine": "賣起私酒", "gamble": "擺了一桌小賭局", "pawn": "私下放錢給街坊應急"}.get(d.get("kind"), "偷偷做起買賣")
         return f"{g('who')}在家裡{what}，沒跟官府報過。"
