@@ -199,12 +199,12 @@ def trace_miss_text(w, loc: str, nid: str, who: str, strength: int, times_here: 
     return f"你{again}問了問，{ans}{tail}{others}。"
 
 
-def trace_hit_text(w, loc: str, nid: str, who: str, where: str) -> str:
-    """問到了：眼前有人就是那個人說的；沒人可問，是自己從路上的動靜看出來的。"""
+def trace_hit_text(w, loc: str, nid: str, who: str, where: str, when: str = "剛才") -> str:
+    """問到了：眼前有人就是那個人說的；沒人可問，是自己從路上的動靜看出來的。when 是他打這兒過的時候（痕跡層記下的離開時刻）。"""
     people = _asked_people(w, loc, (nid,))
     if people:
-        return f"{T.seen_name(w, people[0])}說，剛才是看見{who}打這兒過，{where}。"
-    return f"四下沒有人可以問，你看了看路上新踩的泥印，{who}剛才八成是打這兒過，{where}。"
+        return f"{T.seen_name(w, people[0])}說，{when}是看見{who}打這兒過，{where}。"
+    return f"四下沒有人可以問，你看了看路上的泥印，{who}{when}八成是打這兒過，{where}。"
 
 
 def _days(k: int) -> str:
