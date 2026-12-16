@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -108,7 +108,7 @@ def act_(aid, label, group, hint=None):
 
 # ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
-               "drink": COST["drink"], "gamble": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
+               "drink": COST["drink"], "gamble": COST["gamble"], "privwine": COST["drink"], "privbet": COST["gamble"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
@@ -273,6 +273,7 @@ def _available_actions(w: World) -> list[dict]:
         for bet in (10, 30):
             if p["money"] >= bet:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
+    out += privshop_actions(w)
     meal = market.meal_price(w)
     if p.get("hungry_days") and p["money"] >= meal and loc in EAT_PLACES and (
             loc != "market" or w.period not in NIGHT_PERIODS):
@@ -465,6 +466,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         market.convoy(w)
     elif kind == "gamble":
         do_gamble(w, int(arg))
+    elif kind == "privwine":
+        do_privwine(w)
+    elif kind == "privbet":
+        do_privbet(w, int(arg))
     elif kind == "rest_inn":
         do_sleep(w, inn=True)
     elif kind == "sleep_temple":
@@ -538,6 +543,7 @@ def after_action(w: World):
         p["last_seen"][nid] = {"day": w.day, "place": p["location"]}
     market.after_action(w)
     market.maybe_alms(w)
+    privshop.notice_player(w)
     check_collapse(w)
 
 
@@ -847,6 +853,48 @@ def do_gamble(w: World, bet: int):
             w.add_money("player", -bet, why="gamble_no_banker")
         sim.beat(w, "action", w.rng.choice([f"碗一掀，你輸了{bet}文。", f"莊家把你的{bet}文撥了過去，連看都沒看你一眼。"]))
     overhear(w, "den", 0.3)
+    sim.advance(w, COST["gamble"])
+
+
+def privshop_actions(w: World) -> list[dict]:
+    """人在開著的私店那裡、自己也知道有這家：喝一碗私酒，或湊一桌小賭。"""
+    p = w.player
+    s = privshop.at(w, p["location"])
+    if not s or s.get("fact") not in p["knows"] or s["who"] not in w.present_npcs(p["location"]):
+        return []
+    who = T.known_label(w, s["who"])
+    if s["kind"] == "wine" and s.get("stock") and p["money"] >= privshop.PLAYER_WINE:
+        return [act_("privwine", f"跟{who}要一碗私酒（{privshop.PLAYER_WINE}文）", "here")]
+    if s["kind"] == "gamble":
+        return [act_(f"privbet:{bet}", f"跟{who}的小賭局押{bet}文", "here") for bet in (5, 10) if p["money"] >= bet]
+    return []
+
+
+PRIV_WINE = ["{who}從床底下拎出一隻酒罈，舀了一碗給你，壓低聲音說別張揚。酒有點酸，但便宜。",
+             "{who}把門掩上一半，倒了一碗自家的酒給你。屋裡還有兩三個鄰居，說話都壓著嗓子。"]
+
+
+def do_privwine(w: World):
+    s = privshop.at(w, w.player["location"], "wine")
+    who = T.seen_name(w, s["who"])
+    w.transfer("player", s["who"], privshop.PLAYER_WINE, why="privshop_wine")
+    s["stock"] -= 1
+    w.adjust_opinion(s["who"], "player", 2)
+    sim.beat(w, "action", speech.pick(w, "_privwine", PRIV_WINE).format(who=who))
+    overhear(w, s["loc"], 0.5)
+    sim.advance(w, COST["drink"])
+
+
+def do_privbet(w: World, bet: int):
+    s = privshop.at(w, w.player["location"], "gamble")
+    who = T.seen_name(w, s["who"])
+    if w.roll_logged("privbet", privshop.GAMBLE_WIN_PCT):
+        got = w.transfer(s["who"], "player", bet, why="privshop_gamble")
+        sim.beat(w, "action", f"碗一掀，你押對了。{who}把{got}文推過來，嘴裡嘀咕了一句。")
+    else:
+        w.transfer("player", s["who"], bet, why="privshop_gamble")
+        sim.beat(w, "action", f"碗一掀，你輸了{bet}文。{who}把錢收進袖子裡。")
+    overhear(w, s["loc"], 0.3)
     sim.advance(w, COST["gamble"])
 
 

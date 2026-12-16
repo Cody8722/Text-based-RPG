@@ -90,9 +90,10 @@ class QuarrelTests(unittest.TestCase):
 
     def test_absent_player_hears_nothing_firsthand(self):
         w, a, b = self.setup_pair(player_here=False)
+        before = set(w.facts)
         street.r_quarrel(w, w.npcs[a])
         self.assertIsNone(w.pending)
-        q = [f for f in w.facts.values() if f["type"] == "quarrel"]
+        q = [f for f in w.facts.values() if f["type"] == "quarrel" and f["id"] not in before]
         self.assertEqual(len(q), 1)
         self.assertNotIn(q[0]["id"], w.player["knows"])
 

@@ -117,13 +117,17 @@ class BorrowTermsTests(unittest.TestCase):
         self.assertIn("跟錢三爺借五十文（四天後還65文，拖一天加2文）", labels)
 
     def test_stranger_explains_why_not_and_points_to_qian(self):
-        w = new_world(4, "scholar")
-        nid = adult(w)
-        talk_to(w, nid)
-        self.assertIn("ask_loan", ids(w))
-        w.feed.clear()
-        player_mod.perform(w, "ask_loan")
-        said = "".join(b["text"] for b in w.feed)
+        # 肯不肯借是擲骰（交情淺也有小機率肯借）：找一局回絕的來看說法
+        for seed in range(4, 40):
+            w = new_world(seed, "scholar")
+            nid = adult(w)
+            talk_to(w, nid)
+            self.assertIn("ask_loan", ids(w))
+            w.feed.clear()
+            player_mod.perform(w, "ask_loan")
+            said = "".join(b["text"] for b in w.feed)
+            if "三成利" in said:
+                break
         self.assertIn("熟", said)
         self.assertIn("三成利", said)
         self.assertNotIn("ask_loan", ids(w) if w.player.get("talking_to") == nid else [], "one ask per person per day")

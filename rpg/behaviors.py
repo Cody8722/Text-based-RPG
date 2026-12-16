@@ -257,6 +257,14 @@ def w_drink(w, n):
 
 
 def r_drink(w, n):
+    from . import privshop
+
+    shop = privshop.pick_for(w, n, "wine")      # 知道近處有人偷賣酒，擲骰改去那裡（便宜）
+    if shop:
+        privshop.serve_wine(w, n, shop)
+        w.stress(n["id"], -10)
+        n["drunk_until"] = w.clock + TICKS_PER_PERIOD * 3 // 2
+        return
     n["location"] = "tavern"
     owner = w.properties["tavern"]["owner"]
     cost = w.rng.randint(3, 6)
@@ -276,6 +284,12 @@ def w_gamble(w, n):
 
 
 def r_gamble(w, n):
+    from . import privshop
+
+    shop = privshop.pick_for(w, n, "gamble")    # 知道近處有小賭局，擲骰改去那裡（賭得小）
+    if shop:
+        privshop.bet_table(w, n, shop)
+        return
     n["location"] = "den"
     bet = min(n["money"], w.rng.randint(1, 4) * 10)
     if w.roll(42):
@@ -338,10 +352,14 @@ def r_borrow(w, n):
     if lender and not w.roll(lend_chance(w, lender, n["id"]) * scale):
         refused(w, lender, n, causes)
         lender = None
+    pawn = None if lender else _privshop().pawn_lender(w, n, amount)
     if lender:
         interest = 10 if lender == "su" else 0
         days = w.rng.randint(6, 10)
         place = n["location"]
+    elif pawn:                          # 自己坊裡有人私下放錢（私當），利錢比錢三爺低
+        lender, interest, days, place = pawn["who"], _privshop().PAWN_INTEREST, w.rng.randint(*_privshop().PAWN_DAYS), pawn["loc"]
+        n["location"] = place
     else:
         owns = any(p["owner"] == n["id"] for p in w.properties.values())
         # 錢三爺只借給還得起的人：有收入或有產業可以抵
@@ -364,7 +382,7 @@ def r_borrow(w, n):
                      secrecy="private", importance=3, causes=causes,
                      known_by=[n["id"], lender] + (["liu6"] if lender == "qian" else []))
     w.add_loan(lender, n["id"], amount, days, interest, secured=secured, cause=causes[0], fact_id=fid)
-    if lender != "qian":
+    if lender != "qian" and not pawn:
         w.adjust_opinion(n["id"], lender, 15)
         why = stance.last_reason(w.npcs[lender], "open", +1)
         if why and stance.lean(w.npcs[lender], "open") >= 2:
@@ -864,6 +882,12 @@ def _street():
     from . import street
 
     return street
+
+
+def _privshop():
+    from . import privshop
+
+    return privshop
 
 
 BEHAVIORS = {

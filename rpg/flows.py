@@ -86,6 +86,11 @@ LABELS = {
     "h_borrow": "玩家向放債的借錢",
     "h_repay_own": "玩家還債",
     "h_collect": "玩家討債",
+    "curfew_fine": "夜禁罰款（交給巡夜的）",
+    "privshop_stock": "私酒進貨（跟酒館東家買）",
+    "privshop_wine": "坊裡私酒",
+    "privshop_gamble": "坊裡小賭局",
+    "privshop_fine": "私店被罰（交給巡到的）",
     # 藥
     "trader": "行商進貨（藥鋪沒付錢）",
     "end_shock": "藥材短缺結束補貨（沒人付錢）",
@@ -96,7 +101,7 @@ LABELS = {
 
 # 影子物價：哪些店／攤、一開始照遊戲裡的實際價錢、哪幾類轉手算「做成一筆生意」
 SELLERS = {
-    "tavern": {"label": "酒館（一壺酒）", "base": "DRINK", "sales": {"r_drink", "do_drink", "pay_tab"}},
+    "tavern": {"label": "酒館（一壺酒）", "base": "DRINK", "sales": {"r_drink", "do_drink", "pay_tab", "privshop_stock"}},
     "inn": {"label": "客棧（一晚）", "base": "INN", "sales": {"do_sleep", "pay_tab"}},
     "pharmacy": {"label": "藥鋪（一帖藥）", "base": "MED", "sales": {"r_medicine", "h_buy_med", "h_doctor_self",
                                                                 "daily", "health_daily"}},

@@ -116,6 +116,11 @@ def npc_location(w: World, n: dict, period: int) -> str | None:
         if not night.market_open(w, period):
             # 開市前、收市後市裡只剩空架子：擺攤的回自己住的地方，其他人回家
             return bed(n) if n.get("home") == "market" else n["home"]
+    if loc is not None and n["status"] == "normal" and "_shops" in w.flags:
+        from . import privshop
+
+        if privshop.keeps_shop(w, n["id"], period):    # 在家裡偷開店的人，開店的時辰守在家裡
+            loc = n["home"]
     if loc is not None and loc == n.get("home") and loc in OPEN_AIR and (
             period == DEEP_NIGHT_PERIOD or n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
         return bed(n)
@@ -194,7 +199,11 @@ def period_tick(w: World):
         if street.maybe_collapse(w, nid):     # 在外頭撐不住、當街倒下（有成因才擲骰），就不再做別的事
             continue
         behaviors.maybe_act(w, nid)
-    from . import bonds
+    from . import bonds, privshop
+
+    privshop.drop_in(w)
+    privshop.patrol(w)
+    privshop.notice_player(w)
 
     bonds.period_hook(w)
     dun_hook(w)
@@ -284,6 +293,9 @@ def day_start(w: World):
     herbs.takeover(w)
 
     market.daily(w)
+    from . import privshop
+
+    privshop.daily(w)
     mischief(w)
     drifters(w)
     for n in w.npcs.values():
