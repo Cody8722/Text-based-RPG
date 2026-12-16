@@ -909,8 +909,12 @@ def _check_own_news(run: Run, w, beats, aid: str, knew: set):
         for key in {speech.story_key(f) for f in mine}:
             told = [f for f in learned[nid] if speech.story_key(f) == key]
             before = [w.facts[x] for x in knew if x in w.facts and speech.story_key(w.facts[x]) == key]
-            # 這回講的每一段都比玩家早就知道的還舊（同一天另起的一段，例如當場又指認了一回，不算）
-            if before and max(_root_day(w, f) for f in told) < max(_root_day(w, x) for x in before):
+            # 這回講的每一段都比玩家早就知道的還舊（同一天另起的一段，例如當場又指認了一回，不算），
+            # 而且每一段玩家本來就知道（任何一個版本）：「重講」是沒有新東西。玩家沒聽過的一段——
+            # 當面招認偷了玩家的錢、苦主把另一回失竊說成同一個人幹的——對玩家是新消息，不算重講
+            known_roots = {w.root_fact(x)["id"] for x in knew if x in w.facts}
+            if before and max(_root_day(w, f) for f in told) < max(_root_day(w, x) for x in before) and \
+                    all(w.root_fact(f["id"])["id"] in known_roots for f in told):
                 run.flag("R3", "人物重講玩家早就知道的自己的事", type=told[-1]["type"], **sample)
         for f in mine:
             dun = f["type"] in speech.DUNNING and any(f["roles"].get(r) == nid for r in speech.DUNNER_ROLES)
