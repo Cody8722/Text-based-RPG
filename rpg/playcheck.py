@@ -83,6 +83,8 @@
 - S2 場面描寫跟眼前對得上（第六輪試玩）：描寫說人很多（來來往往、人擠人、最熱鬧……），片段發生當下眼前卻沒有人；
   市還沒開或已經收了，卻寫叫賣、討價還價；不是白天的街市卻寫「人擠人」；同一段描寫換個人名把同一句話再說一遍。
   比對的是字眼與片段當下在場的人，不是程式裡的句子表。
+- R7 次數與天數寫法一致（第六輪試玩）：畫面上的次數、天數、人數、時辰數用中文（來過兩次、拖了十二天），
+  不跟阿拉伯數字混著寫。日期（第8日）與錢數（12文）不算。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -105,12 +107,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -474,6 +476,8 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             _check_own_news(run, w, beats, aid, before["knows"])
             # ---- R4
             _check_gone(run, w, aid)
+            # ---- R7
+            _check_counts(run, w, v, beats, aid, w.day != before["day"])
             # ---- R6
             _check_tell_menu(run, w, v)
             # ---- W1
@@ -637,6 +641,36 @@ def _check_calls(run: Run, w, t: str, roles: list[str], aid: str):
                     len(re.findall("(?<!一個)(?<!那個)(?<!另一個)" + re.escape(role), sent)) >= 1:
                 run.flag("R1", "同一句把不認識的人的身分說了兩遍", role=role, text=t[:160], action=aid, day=w.day)
                 return
+
+
+# R7：畫面上的次數、天數、人數、時辰數用中文說（「來過兩次」不跟「來過4次」混著）。
+# 日期（第8日）與錢數（12文）是另一種寫法，不在此列。
+ARABIC_COUNT = re.compile(r"(?<![第\d])\d+\s*(?:次|回|趟|遍|天|個人|個時辰)")
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for x in obj.values():
+            yield from _strings(x)
+    elif isinstance(obj, (list, tuple)):
+        for x in obj:
+            yield from _strings(x)
+
+
+def _check_counts(run: Run, w, v, beats, aid: str, new_day: bool):
+    from . import pins
+
+    texts = [b["text"] for b in beats] + [a.get("label", "") for a in v.get("actions", [])]
+    if new_day:      # 見聞錄、足跡、地圖上的人多人少：一天看一次
+        texts += list(_strings({k: x for k, x in v.items() if k not in ("beats", "actions")}))
+        texts += [line for lines in pins.crowd(w).values() for line in lines]
+    for t in texts:
+        m = ARABIC_COUNT.search(t)
+        if m:
+            run.flag("R7", "次數、天數用了阿拉伯數字", found=m.group(0), text=t[:160], action=aid, day=w.day)
+            return
 
 
 def _check_wording(run: Run, w, v, beats, aid: str):

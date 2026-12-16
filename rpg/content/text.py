@@ -176,8 +176,45 @@ def _loc(place):
     return LOCATIONS[place]["name"] if place in LOCATIONS else (place or "某處")
 
 
+# ---------------- 數字怎麼說（第六輪試玩第 11 項） ----------------
+# 畫面上的次數、天數、人數、時辰數一律用中文說，同一個函式產生，不再各處各寫一張只到十的小表
+# （原本小表查不到就退回阿拉伯數字，才會「來過兩次」「來過4次」混著出現）。錢數照舊是帳目寫法（阿拉伯數字）。
+_DIG = "零一二三四五六七八九"
+
+
+def cn_int(k: int) -> str:
+    """整數的中文寫法（第二天的「二」）：十一、二十、一百零五、一千二百。一萬以上照阿拉伯數字。"""
+    k = int(k)
+    if k < 0:
+        return "負" + cn_int(-k)
+    if k < 10:
+        return _DIG[k]
+    if k < 20:
+        return "十" + (_DIG[k - 10] if k % 10 else "")
+    if k < 100:
+        return _DIG[k // 10] + "十" + (_DIG[k % 10] if k % 10 else "")
+    if k < 10000:
+        unit, size = ("百", 100) if k < 1000 else ("千", 1000)
+        head, rest = divmod(k, size)
+        if not rest:
+            return _DIG[head] + unit
+        tail = cn_int(rest)
+        if rest < size // 10:
+            tail = "零" + tail
+        elif 10 <= rest < 20:
+            tail = "一" + tail
+        return _DIG[head] + unit + tail
+    return str(k)
+
+
+def cn_count(k: int) -> str:
+    """量詞前面的數（兩次、兩個人、兩百文）：二在量詞前說「兩」。"""
+    s = cn_int(k)
+    return "兩" + s[1:] if s.startswith("二") and (k == 2 or s[1:2] in ("百", "千")) else s
+
+
 def cn_num(k: int) -> str:
-    return "零一二三四五六七八九十"[k] if 0 <= k <= 10 else str(k)
+    return cn_count(k)
 
 
 # ---------------- 傳聞說重／說輕時，講的人順口帶上的那句 ----------------
@@ -320,7 +357,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         extra = f"，還拿{d['secured']}作抵押" if d.get("secured") else ""
         guar = f"，{g('guarantor')}是保人" if r.get("guarantor") else ""
         span = d.get("due", f["day"]) - f["day"]
-        when = f"說好{span}天內還清" if span > 0 else "說好立刻就還"
+        when = f"說好{cn_count(span)}天內還清" if span > 0 else "說好立刻就還"
         return f"{g('borrower')}欠{g('lender')}{amt}文，{when}{extra}{guar}。"
     if t == "loan_repaid":
         return f"{g('borrower')}把欠{g('lender')}的錢還清了。"

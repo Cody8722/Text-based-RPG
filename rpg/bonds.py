@@ -186,7 +186,7 @@ STAGE_NEWS = {
     3: ["不知從哪天起，街坊說起你，用的是「咱們鎮上的」。"],
     -1: ["這幾天，街坊看你的眼神多了幾分提防。"],
 }
-CN_NUM = {1: "一", 2: "兩", 3: "三", 4: "四", 5: "五", 6: "六", 7: "七", 8: "八", 9: "九", 10: "十"}
+CN_NUM = {k: T.cn_count(k) for k in range(1, 11)}   # 舊名字留著；新寫的一律用 T.cn_count
 GREET = {
     2: ["「又見面了。」", "「是你啊，今天又出來轉轉？」", "「喲，{bg}來啦。」"],
     3: ["「自家人，客氣什麼。」", "「喲，咱們鎮上的{bg}來了。」", "「來來，坐。」"],
@@ -248,7 +248,7 @@ def update_standing(w, announce: bool = True):
         pool = STAGE_NEWS[new] if new > old else STAGE_NEWS[-1]
         days = max(1, w.display_day(w.day) - 1)        # 抵達那天算第一天：第三天清晨是「來了兩天」
         sim.beat(w, "standing", T.fill(speech.pick(w, "_standing", pool), bg=SHORT_BG.get(p["background"], "外地人"),
-                                                                         days=CN_NUM.get(days, str(days))))
+                                                                         days=T.cn_count(days)))
 
 
 def player_called(w) -> str:
