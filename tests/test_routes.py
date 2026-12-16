@@ -241,5 +241,75 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(out.get("ok"), f"{out}\n{r.stderr[-1500:]}")
 
 
+class WalkGateTests(unittest.TestCase):
+    """第六輪試玩第 9 項：自動走路被關著的坊門擋住，說的是這趟要去的地方；過了門可以接著走，掉頭就不走了。"""
+
+    def gate_walk(self):
+        from rpg import night
+
+        out = []
+        for s in range(1, 60):
+            w = new_world(s, "peddler")
+            while w.period != 5:
+                sim.advance(w, 1)
+                w.pending = None
+            for t in routes.walk_targets(w):
+                for pl in t["plans"]:
+                    hops, src = pl["hops"], w.player["location"]
+                    legs = list(zip([src] + hops, hops))
+                    i = next((k for k, (a, b) in enumerate(legs) if night.crosses_gate(w, a, b)), None)
+                    if i is not None and i < len(hops) - 1:
+                        out.append((s, f"{t['id']}:{pl['kind']}", t["place"], hops[i]))
+                        break
+                if len(out) >= 6:
+                    return out
+        return out
+
+    def walk_to_gate(self, s, aid):
+        w = new_world(s, "peddler")
+        while w.period != 5:
+            sim.advance(w, 1)
+            w.pending = None
+        beats = P.perform(w, aid)
+        while not w.pending and w.player.get("walk"):
+            beats = P.perform(w, "walk_on")
+        return w, beats
+
+    def test_gate_names_the_destination(self):
+        cases = self.gate_walk()
+        self.assertTrue(cases)
+        hit = 0
+        for s, aid, goal, hop in cases:
+            w, beats = self.walk_to_gate(s, aid)
+            if (w.pending or {}).get("kind") != "ward_gate" or w.pending["dest"] != hop:
+                continue                       # 半路碰上了別的事
+            hit += 1
+            line = [b["text"] for b in beats if b["kind"] == "action"][-1]
+            self.assertIn(f"要往{LOCATIONS[goal]['name']}去", line)
+            self.assertIn(LOCATIONS[hop]["name"], line)
+            self.assertEqual(w.player["walk"]["dest"], goal, "停在坊門前，這趟還沒放棄")
+            P.perform(w, "pend:leave")
+            self.assertNotIn("walk", w.player, "掉頭回去就不走了")
+        self.assertGreater(hit, 0)
+
+    def test_walk_goes_on_after_the_gate(self):
+        passed = 0
+        for s, aid, goal, hop in self.gate_walk():
+            for k in range(12):
+                w, _ = self.walk_to_gate(s, aid)
+                if (w.pending or {}).get("kind") != "ward_gate" or w.pending["dest"] != hop:
+                    break
+                for _ in range(k):
+                    w.rng.random()
+                P.perform(w, "pend:plead")
+                if w.player["location"] == hop and not w.pending:
+                    passed += 1
+                    ids = [a["id"] for a in P.available_actions(w)]
+                    self.assertIn("walk_on", ids)
+                    self.assertEqual(w.player["walk"]["hops"][-1], goal)
+                    break
+        self.assertGreater(passed, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
