@@ -25,10 +25,11 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "605ae65e41bf9d5b"      # 第 8 支：角色記下去過時看到的人多人少（player["crowd"]，Cody 定存在角色身上）；第 7 支痕跡層（第 7 支：警戒讓閒逛的人擲骰繞開、追查擲骰）；第 5 支私店、第 4 支坊門夜禁、第 3 支地圖接進世界；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "cf90d14af992547e"      # 第六輪 8：鎮外衝擊結束那句存進事實時不再自帶句號（只差這兩條事實的文字，補回句號就是 605ae65e41bf9d5b）；第 8 支：角色記下去過時看到的人多人少（player["crowd"]，Cody 定存在角色身上）；第 7 支痕跡層（第 7 支：警戒讓閒逛的人擲骰繞開、追查擲骰）；第 5 支私店、第 4 支坊門夜禁、第 3 支地圖接進世界；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 # 沒有地圖的舊鎮（舊存檔、map_version=0）：不碰地圖的規則照舊。加地圖之前是 c4eb4f7ee803309d；
 # 第 3 支另外修了「睡得早，半夜才回來睡的人不算在身邊」（舊鎮也適用），所以換成這個。
-GOLDEN_OLD_TOWN = "18d8fcf2d23705db"
+# 第六輪 8：同上，鎮外衝擊結束那句不帶句號（補回就是 18d8fcf2d23705db）。
+GOLDEN_OLD_TOWN = "7265a7b14b552501"
 
 
 def scripted(seed: int = GOLDEN_SEED, steps: int = GOLDEN_STEPS, background: str = "peddler", map_version: int = 1):

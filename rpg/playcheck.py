@@ -37,7 +37,7 @@
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
-  同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
+  同一段字連著重複、「……起就躺在床上」少了起點；句尾標點連著兩個（「。。」，敘事、選項、見聞錄都看）；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
   稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），同一句旁白裡同一種不認識的人
@@ -405,6 +405,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
             _check_wording(run, w, v, beats, aid)
+            _check_double_stop(run, w, v, beats, aid)
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
@@ -656,6 +657,21 @@ MARKER = re.compile(r"（[^（）」]{1,8}）")
 EYE_ASK = re.compile(r"(?:我親眼看見的|當時我就在旁邊|那天我可就在旁邊|看得清清楚楚)[^。」]*？")
 HEARSAY_VICTIM = re.compile(r"(?:滿街都在說|我聽說了|都跟我講了|聽[^，。「」]{1,6}說)，[^。」]*?"
                             r"(?:揍了我|打了我|打傷了我|對我動了手|跟我動了手|把我打|偷走了我|順走了我)")
+
+
+DOUBLE_STOP = re.compile(r"[。；，、][。！？；，、]|[！？][。；，、]")   # 「！？」這種語氣連用不算
+
+
+def _check_double_stop(run: Run, w, v, beats, aid: str):
+    """R1：句尾標點連著兩個（「。。」「，。」）——事實的內容自己帶了標點，又被句子的那一層加一次。
+    看這一步的敘事、選項，換一天時看一次見聞錄（多件事合成一條的也算）。"""
+    texts = [("敘事", b["text"]) for b in beats] + [("選項", a["label"]) for a in v["actions"]]
+    if getattr(run, "_ds_day", None) != w.day:
+        run._ds_day = w.day
+        texts += [("見聞錄", e["text"]) for e in v.get("journal", [])]
+    for where, t in texts:
+        if DOUBLE_STOP.search(t.replace("……", "")):
+            run.flag("R1", "句尾標點重複（「。。」）", where=where, text=t[:160], action=aid, day=w.day)
 
 
 def _check_gossip_voice(run: Run, w, beats, aid: str):
