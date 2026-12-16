@@ -632,9 +632,10 @@ def check_collapse(w: World):
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
-def do_move(w: World, dest: str, gated: bool = False, before: int = 0):
+def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str | None = None):
     """走到 dest。gated：已經在坊門前過了門（說情成了、翻過牆）；before：門前那一刻的事已經說完、
-    敲門翻牆還要花的格數——先讓這段工夫過去，再照「出發那一刻」的世界看這段路（撞不撞上巡夜）。"""
+    敲門翻牆還要花的格數——先讓這段工夫過去，再照「出發那一刻」的世界看這段路（撞不撞上巡夜）。
+    goal：自動走路時真正要去的地方（dest 只是路上的下一站）；在坊門前停下來時，說的是要去哪裡，不是中間那一站。"""
     opens = LOCATIONS[dest].get("open")
     if opens and w.period not in opens:
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
@@ -643,12 +644,18 @@ def do_move(w: World, dest: str, gated: bool = False, before: int = 0):
     if not gated and night.gate_shut(w) and night.crosses_gate(w, p["location"], dest):
         # 深夜坊門關了：走到門前才知道，要不要過、怎麼過由玩家決定（說情、翻牆、回頭，都是擲骰）
         w.pending = {"kind": "ward_gate", "dest": dest, "place": p["location"]}
+        aim = goal or dest
+        if aim != dest:
+            w.pending["goal"] = aim
+        head = f"要往{LOCATIONS[aim]['name']}去"
+        if aim != dest:
+            head += f"，下一段先到{LOCATIONS[dest]['name']}"
         # 同一夜第一次碰上才整句交代；再走到門前只短短一句、輪著說（措辭的記性，放 World.text）
         if w.text.get("gate_night") == w.day:
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，" + speech.pick(w, "_gate_again", GATE_AGAIN))
+            sim.beat(w, "action", f"{head}，" + speech.pick(w, "_gate_again", GATE_AGAIN))
         else:
             w.text["gate_night"] = w.day
-            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
+            sim.beat(w, "action", f"{head}，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
         return
     if before:
         sim.advance(w, before)
@@ -716,6 +723,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         if w.roll_logged("ward_plead", pct, place=p["location"]):
             sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
             do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
+            routes.passed(w, dest)
         else:
             sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
             sim.advance(w, GATE_TICKS["plead"])
@@ -735,7 +743,9 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         else:
             sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
         do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
+        routes.passed(w, dest)
     else:
+        routes.stop(w)             # 掉頭回去：這趟就不走了
         sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
 
 

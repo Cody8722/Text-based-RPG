@@ -235,9 +235,12 @@ def step(w, hops: list[str] | None = None):
         return
     curfew_before = night.curfew(w)
     mark = len(w.feed)
-    P.do_move(w, nxt)
-    if p["location"] != nxt:            # 坊門關著、門沒開：沒走過去
-        p.pop("walk", None)
+    P.do_move(w, nxt, goal=wk["dest"])
+    if p["location"] != nxt:
+        if (w.pending or {}).get("kind") == "ward_gate":
+            wk["stop"] = "gate"          # 停在關著的坊門前：這趟還沒放棄，過了門可以接著走
+        else:
+            p.pop("walk", None)          # 門關著（店）之類的：走不過去
         return
     wk["hops"].pop(0)
     reason = _stop_reason(w, w.feed[mark:], curfew_before)
@@ -265,6 +268,19 @@ def _stop_reason(w, beats: list[dict], curfew_before: bool) -> str | None:
 
 def stop(w):
     w.player.pop("walk", None)
+
+
+def passed(w, dest: str):
+    """在坊門前說情、翻牆過去了，走到了 dest：自動走的那一站算走完了；到底了就不再走。"""
+    p = w.player
+    wk = p.get("walk")
+    if not wk or p.get("location") != dest or not wk.get("hops") or wk["hops"][0] != dest:
+        return
+    wk["hops"].pop(0)
+    if not wk["hops"]:
+        p.pop("walk", None)
+    else:
+        wk["stop"] = "gate"
 
 
 def walk_actions(w, act_) -> list[dict]:
