@@ -125,6 +125,15 @@ def of(name: str) -> str:
     return name if name.endswith("的") else name + "的"
 
 
+END_MARKS = "。！？；，、"
+
+
+def bare(text: str) -> str:
+    """一件事的內容（事實 data 裡的 text）不帶句尾標點：句號一律由說出口、寫進見聞錄的那一層加。
+    舊存檔裡有些事實的內容自己帶了句號（鎮外衝擊結束那幾句），讀的時候也照這條收掉，才不會變成「。。」。"""
+    return (text or "").rstrip(END_MARKS)
+
+
 def fill(tpl: str, **kw) -> str:
     """像 str.format 一樣把稱呼填進句型；填進去的稱呼以「的」結尾（替人收帳的）、句型接著又是「的」時，
     只留一個「的」（「替人收帳的的手」→「替人收帳的手」）。只看填進去的接縫，不動句型本身的字。"""
@@ -411,9 +420,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "trader":
         return "我這趟進鎮，帶來一批藥材和南貨。" if g('trader') == "我" else f"行商{g('trader')}進鎮了，帶來一批藥材和南貨。"
     if t == "news":
-        return f"{_self_ref(w, d.get('text', ''), speaker)}。"
+        return f"{_self_ref(w, bare(d.get('text', '')), speaker)}。"
     if t == "need":
-        return f"{g('who')}{d.get('text', '有難處')}。"
+        return f"{g('who')}{bare(d.get('text', '有難處'))}。"
     if t == "smuggling":
         return f"{g('boatman')}三更半夜替{g('boss')}運一些見不得光的貨。"
     if t == "hidden_savings":

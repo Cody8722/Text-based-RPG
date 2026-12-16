@@ -42,6 +42,7 @@
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
   稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），「巡夜的一個某某」（修飾語後面只接身分），同一句旁白裡同一種不認識的人
   第二次提到還叫「一個某某」（應該是「那個某某」；兩個不同的人應該是「另一個某某」）。
+  （第六輪 8）句尾標點連著兩個（「。。」，敘事、選項、見聞錄都看）。
 - R5 閒話的時間詞對得上（第三、四輪試玩）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
   要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
   同一個人同一天才講過這件事，就不能開頭說「上回跟你提的」「還記得我跟你說過」；
@@ -457,6 +458,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
             _check_wording(run, w, v, beats, aid)
+            _check_double_stop(run, w, v, beats, aid)
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
@@ -861,6 +863,21 @@ def _tell_party(w, nid, story) -> str | None:
     if story and all(dialogue.lived_through(w, nid, f) for f in story):
         return "lived_through"
     return None
+
+
+DOUBLE_STOP = re.compile(r"[。；，、][。！？；，、]|[！？][。；，、]")   # 「！？」這種語氣連用不算
+
+
+def _check_double_stop(run: Run, w, v, beats, aid: str):
+    """R1：句尾標點連著兩個（「。。」「，。」）——事實的內容自己帶了標點，又被句子的那一層加一次。
+    看這一步的敘事、選項，換一天時看一次見聞錄（多件事合成一條的也算）。"""
+    texts = [("敘事", b["text"]) for b in beats] + [("選項", a["label"]) for a in v["actions"]]
+    if getattr(run, "_ds_day", None) != w.day:
+        run._ds_day = w.day
+        texts += [("見聞錄", e["text"]) for e in v.get("journal", [])]
+    for where, t in texts:
+        if DOUBLE_STOP.search(t.replace("……", "")):
+            run.flag("R1", "句尾標點重複（「。。」）", where=where, text=t[:160], action=aid, day=w.day)
 
 
 def _check_tell(run: Run, w, v, beats, aid: str):

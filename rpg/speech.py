@@ -330,7 +330,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
                      if f["type"] == "property_seized" else T._self_ref(w, d.get("property", "產業"), speaker)),
         "reason": d.get("reason", ""),
         "role": d.get("role", "外地人"),
-        "text": d.get("text", "有難處"),
+        "text": T.bare(d.get("text", "有難處")),
         "what": d.get("what", "一點痕跡"),
     })
     vals["hurt"] = vals.get("victim") if vals.get("victim") in ("我", "你") else "人"
