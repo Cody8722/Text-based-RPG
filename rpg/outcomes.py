@@ -1,0 +1,211 @@
+"""結果句照當下的狀態組出來（第六輪試玩第 7 項）。
+
+原本坊門說情成功、說情不成、翻牆摔下、打聽痕跡沒問到，各只有一兩句固定的話，長局裡同一句重複十幾次。
+重複的根源是「同一種結果永遠套同一句」；這裡改成由當下的狀態決定句子的每一截：
+
+- 坊門說情：今晚在這道門前是第幾回敲、以前在這裡敲過幾回、鎮上認不認得你（bonds.stage，也就是說情的機率加成）、
+  是不是去請大夫抓藥（night.errand）、下不下雨、門是哪一坊的。
+- 翻牆：今晚第幾回爬、身手好不好（說到的就是擲骰用的那個數）、下不下雨（牆滑）、摔完身子剩多少。
+- 打聽痕跡（失竊那天、剛才有沒有人經過）：眼前有幾個人可以問、這裡的痕跡還剩多少（trails.strength，
+  就是擲骰用的那個數）、事情過了幾天、已經問過幾個地方。
+
+一樣的狀態寫出一樣的話；狀態變了（又敲了一回、換了個地方問、下雨了），話就跟著變。
+這一層只讀狀態、組句子：不擲骰、不碰 world.rng、不改世界狀態。次數從隱藏的擲骰紀錄（_roll_log）與玩家自己的紀錄數。
+"""
+
+from __future__ import annotations
+
+from .content import text as T
+
+CN = "一二三四五六七八九十"
+
+
+def _nth(k: int) -> str:
+    """第幾回：第二回。"""
+    return CN[k - 1] if 1 <= k <= 10 else "好幾"
+
+
+def _count(k: int) -> str:
+    """幾回：兩回。"""
+    return "兩" if k == 2 else _nth(k)
+
+
+def _rolls(w, tag: str, **match) -> list[dict]:
+    return [r for r in w.flags.get("_roll_log", []) if r.get("tag") == tag and all(r.get(k) == v for k, v in match.items())]
+
+
+def ward_name(w, here: str | None, dest: str | None) -> str:
+    """要過的是哪一坊的門：人在坊裡就是這一坊的門，從大街進坊就是那一坊的門。"""
+    from . import night
+
+    for loc in (here, dest):
+        b = night.block_of(w, loc)
+        if b:
+            blk = next((x for x in w.map.get("blocks", []) if x["id"] == b), None)
+            if blk and blk.get("name"):
+                return blk["name"]
+    return ""
+
+
+# ---------------------------------------------------------------- 坊門說情
+def plead_text(w, ok: bool, here: str, dest: str) -> str:
+    """說情的結果（擲骰已經擲完、記進 _roll_log 之後呼叫）。"""
+    from . import bonds, night
+
+    tonight = len(_rolls(w, "ward_plead", day=w.day, period=w.period, place=here))   # 含這一回
+    before = len(_rolls(w, "ward_plead", place=here)) - tonight                          # 以前的夜裡
+    stage = bonds.stage(w)
+    errand = night.errand(w, "player", dest)
+    rain = w.weather == "雨"
+    ward = ward_name(w, here, dest)
+    gate = f"{ward}的坊門" if ward else "坊門"
+
+    # 敲門的那一截：今晚第幾回、下不下雨
+    if tonight <= 1:
+        knock = f"你冒著雨敲{gate}" if rain else f"你上前敲{gate}"
+        knock += "，敲了好一陣" if before == 0 else "，這道門你不是頭一回敲了"
+    else:
+        knock = f"你第{_nth(tonight)}回去敲{gate}"
+    # 裡頭的人怎麼回：認不認得你、是不是急事、今晚是不是又來了
+    if ok:
+        if errand:
+            reply = "你說是急著去抓藥，裡頭的人沒再多問，把閂拉開一條縫放你過去。"
+        elif tonight > 1:
+            reply = "裡頭的人被吵得沒法子，罵了一句，到底還是把閂拉開了。"
+        elif stage >= 2:
+            reply = "裡頭的人一聽是你，嘟囔了一句「這麼晚」，就把閂拉開了。"
+        elif before:
+            reply = "裡頭的人聽出又是你這個外地人，嘆了口氣，把閂拉開一條縫。"
+        else:
+            reply = "裡頭的人隔著門盤問了半天你是哪來的，最後才嘀咕著把閂拉開一條縫。"
+    else:
+        if tonight > 1:
+            reply = "裡頭的人不耐煩了：「還敲？天亮再說！」再也沒了聲音。"
+        elif errand:
+            reply = "你說是急著去抓藥，裡頭的人猶豫了一下，還是說夜禁了不能開。"
+        elif stage >= 2:
+            reply = "裡頭的人認得你的聲音，還是隔著門板說：「夜禁了，誰來都一樣，天亮再走。」"
+        elif before:
+            reply = "裡頭的人一聽又是你，連話都懶得多說，就是不開。"
+        else:
+            reply = "裡頭的人隔著門板問你是哪來的，一聽是外地人，說什麼也不肯開。"
+    return knock + "。" + reply
+
+
+# ---------------------------------------------------------------- 翻牆
+def climb_fall_text(w, here: str, prowess: float, hurt: int) -> str:
+    """翻牆沒翻過去（擲骰之後、扣完身子之後呼叫）。"""
+    tonight = len(_rolls(w, "ward_climb", day=w.day, period=w.period, place=here))
+    falls = len([r for r in _rolls(w, "ward_climb") if not r.get("hit")])      # 含這一回
+    rain = w.weather == "雨"
+    hp = w.player["health"]
+    if rain:
+        how = "牆頭的磚被雨淋得又濕又滑，你手一滑"
+    elif prowess < 3:
+        how = "你攀著牆頭往上撐，胳膊使不上勁"
+    elif prowess < 6:
+        how = "你攀上了牆頭，跨腿的時候腳下一空"
+    else:
+        how = "你三兩下就攀上了牆頭，偏偏踩鬆了一塊磚"
+    if tonight > 1:
+        again = f"，今晚這已經是第{_nth(tonight)}回了"
+    elif falls > 1:
+        again = f"，翻牆你已經摔過{_count(falls - 1)}回，還是沒學乖" if falls <= 4 else "，這牆跟你八字不合"
+    else:
+        again = ""
+    if hp < 30:
+        land = "，重重摔在地上，眼前一陣發黑，半天爬不起來"
+    elif hurt >= 3:
+        land = "，摔了下來，蹭破了一塊皮"
+    else:
+        land = "，跌了下來，手掌擦得火辣辣的"
+    return how + land + again + "。"
+
+
+def climb_ok_text(w, here: str, dest: str) -> str:
+    """翻過去了、沒人看見。照下不下雨、牆那邊有沒有人、翻過幾回寫。"""
+    from .player import asleep
+
+    done = len([r for r in _rolls(w, "ward_climb") if r.get("hit")]) - 1       # 以前翻過去的
+    rain = w.weather == "雨"
+    awake = [x for x in w.present_npcs(dest) if not asleep(w, x) and not w.npcs[x].get("bedridden")]
+    if rain:
+        land = "雨聲把落地的動靜都蓋了過去"
+    elif awake:
+        land = "牆那邊還有人家亮著燈，你貼著牆根等了一會兒，沒人往外看"
+    else:
+        land = "落地時四下黑漆漆的，一點動靜也沒有"
+    if done >= 2:
+        return f"翻牆你已經熟門熟路，攀上牆頭一翻就過去了，{land}。"
+    if done == 1:
+        return f"你照上回的法子攀著牆頭翻了過去，{land}。"
+    return f"你攀著牆頭翻了過去，{land}。"
+
+
+# ---------------------------------------------------------------- 打聽沒問到
+def _asked_people(w, loc: str, exclude=()) -> list[str]:
+    from .player import asleep
+
+    return [x for x in w.present_npcs(loc) if x not in exclude and not w.npcs[x].get("bedridden") and not asleep(w, x)]
+
+
+def trail_miss_text(w, loc: str, strength: int, age: int, places_asked: int, exclude=()) -> str:
+    """問失竊那天有沒有人看見，沒問到。strength：這裡的痕跡（0～100），age：事情過了幾天。"""
+    from .content.locations import NIGHT_PERIODS
+
+    people = _asked_people(w, loc, exclude)
+    if not people:
+        head = "這個時辰四下沒有人，你在暗處站了一會兒" if w.period in NIGHT_PERIODS else "四下沒有人可以問，你在這附近轉了一圈"
+        return head + "，什麼也沒打聽到。"
+    many = len(people) > 2
+    who = (T.seen_name(w, people[0]) if len(people) == 1 else
+           f"{T.seen_name(w, people[0])}跟旁邊的人" if len(people) == 2 else f"你問了一圈，連{T.seen_name(w, people[0])}在內，大家")
+    where = "你又換了個地方問，" if places_asked > 1 else ""
+    if age >= 3:
+        verb, why = "說", f"那是{_days(age)}前的事了，誰還記得那天誰打這兒過"
+    elif strength <= 0:
+        verb, why = "說", "那一陣子這附近沒什麼人走動，沒人瞧見"
+    elif strength < 30:
+        verb, why = "想了半天，只說", "好像有人走過，是誰就說不上來了"
+    else:
+        verb, why = "說", "那時候確實有人來來去去，偏偏誰也沒留意是哪一個"
+    if many and verb == "說":
+        verb = "都說"
+    return f"{where}{who}{verb}{why}。"
+
+
+def trace_miss_text(w, loc: str, nid: str, who: str, strength: int, times_here: int) -> str:
+    """問某人剛才有沒有打這兒經過，沒問到。who：玩家怎麼叫這個人。回話的是眼前實際在的人，認不認得那個人說法不一樣。"""
+    people = _asked_people(w, loc, (nid,))
+    again = "又" if times_here > 1 else ""
+    if not people:
+        from .content.locations import LOCATIONS, NIGHT_PERIODS
+
+        place = LOCATIONS.get(loc, {}).get("name", "這裡")
+        when = "夜裡" if w.period in NIGHT_PERIODS else "這會兒"
+        return f"{place}{when}沒有人可以問，你{again}在路口張望了一會兒，看不出{who}有沒有打這兒經過。"
+    first = people[0]
+    ans = T.seen_name(w, first)
+    knows = nid in (w.npcs[first].get("opinions") or {})
+    if strength <= 0:
+        tail = f"說今天沒見著{who}打這兒過" if knows else f"說沒留意{who}有沒有打這兒過"
+        others = "，旁邊的人也跟著搖頭" if len(people) > 1 else ""
+    elif strength < 30:
+        tail = f"想了想，說好像見過{who}，再細問又說記不清是什麼時候了"
+        others = "，旁人也說不準" if len(people) > 1 else ""
+    else:
+        tail = f"說剛才是有人打這兒過去，沒看清是不是{who}"
+        others = "，旁人只顧著忙自己的" if len(people) > 1 else ""
+    return f"你{again}問了問，{ans}{tail}{others}。"
+
+
+def trace_hit_text(w, loc: str, nid: str, who: str, where: str) -> str:
+    """問到了：眼前有人就是那個人說的；沒人可問，是自己從路上的動靜看出來的。"""
+    people = _asked_people(w, loc, (nid,))
+    if people:
+        return f"{T.seen_name(w, people[0])}說，剛才是看見{who}打這兒過，{where}。"
+    return f"四下沒有人可以問，你看了看路上新踩的泥印，{who}剛才八成是打這兒過，{where}。"
+
+
+def _days(k: int) -> str:
+    return f"{_count(k)}天" if 1 <= k <= 10 else "好些天"
