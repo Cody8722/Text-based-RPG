@@ -173,7 +173,7 @@ class HelpDeedTests(unittest.TestCase):
 
 
 class ReliableTests(unittest.TestCase):
-    """可靠＝整句每個實詞都有著落；有沒著落的字，開著 LLM 就要問它，不能直接照詞表做。"""
+    """可靠＝整句每個實詞都有著落；有沒著落的字就不算讀準，只走規則加確認選項（開著 LLM 也不交給它）。"""
 
     def test_unaccounted_words_are_not_reliable(self):
         w = fresh("market", ["chenbo"], ["chenbo"])
@@ -187,15 +187,18 @@ class ReliableTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(intent.reliable(text, it, None, cands))
 
-    def test_unreliable_reading_goes_to_the_llm(self):
+    def test_unreliable_reading_never_goes_to_the_llm(self):
         w = fresh("market", ["chenbo"], ["chenbo"])
         asked = []
 
         def llm(system, user, schema):
             asked.append(user)
-            return {"verb": "talk", "target": "T1", "means": None, "modality": None, "purpose": None}
-        intent.parse(w, "跟陳伯下盤棋", llm)
-        self.assertTrue(asked)
+            return {"verb": "strike", "target": "T1", "means": None, "modality": "blunt", "purpose": "harm"}
+        for text in ("跟陳伯下盤棋", "掄陳伯一扁擔", "替陳伯抄一份帳"):
+            with self.subTest(text=text):
+                it, opts = intent.parse(w, text, llm)
+                self.assertEqual((it, opts), intent.parse_rules(w, text, intent.candidates(w)))
+        self.assertEqual(asked, [])
 
 
 class PlaycheckShapeTests(unittest.TestCase):

@@ -11,8 +11,8 @@
 
 理解的方式：
 - 詞表解析（parse_rules）：不需要 LLM。只認得意圖的形狀，認不出時回傳候選選項讓玩家點選，而不是猜。
-- 先用詞表；詞表能可靠確定的（reliable）就不呼叫 LLM。
-- LLM 解析（可選）：讓 LLM 從候選清單裡挑（schema 依這次的候選動態產生 enum）；輸出過白名單驗證（多出來的欄位、包括任何「結果」一律丟掉，
+- 只用規則（2026-12-16 Cody 決定）：讀不準的句子給確認或追問選項，不交給 LLM。reliable 只用來量讀法有沒有讀全。
+- LLM 解析（目前遊戲不走，留給 tests_llm 量測）：讓 LLM 從候選清單裡挑（schema 依這次的候選動態產生 enum）；輸出過白名單驗證（多出來的欄位、包括任何「結果」一律丟掉，
   target／means 必須是清單裡的 id）。驗證不過就退回詞表解析。這是 CLAUDE.md「模糊比對排除」原則的延伸：
   LLM 只能在伺服器給的精確選項之間選，不能發明對象。
 """
@@ -483,7 +483,7 @@ def clauses_of(t: str, cands: dict) -> list[dict]:
 
 
 def reliable(text: str, it: dict | None, tv: str | None = None, cands: dict | None = None) -> bool:
-    """詞表解析的結果可以直接用，不必再問 LLM：整句話每個實詞都有著落（是對象、錢貨、地點、虛詞，或認得的動作），
+    """詞表解析是不是把整句讀全了（遊戲不再因此呼叫 LLM；tests_llm 與測試拿來量讀法的覆蓋）：整句話每個實詞都有著落（是對象、錢貨、地點、虛詞，或認得的動作），
     而且只讀出一種動作、對象有著落（或這種動作不需要對象）。
     以前量的是「只命中一類字」，所以「殺某某一點價」讀成動手也被當成可靠；現在句子裡有沒著落的字，就不算可靠。"""
     if not it or it["verb"] == "other":
@@ -587,33 +587,13 @@ def validate_llm_intent(raw, cands: dict, text: str) -> dict | None:
 
 
 def parse(w, text: str, llm=None) -> tuple[dict | None, list[dict]]:
-    """llm：可選，(system, user, schema) -> dict。
-    先用詞表解析；詞表能可靠確定的就直接用（不呼叫 LLM）。開放式的說法才問 LLM，過不了白名單就回到詞表的結果／澄清選項。
-    動手、拿走、給東西不論誰讀出來，都要句子本身說得明確（readings）才成立：LLM 讀成動手、句子卻沒有明確的動手，就不採信。"""
-    cands = candidates(w)
-    raw = (text or "").strip()[:200]
-    it, opts = parse_rules(w, text, cands)
-    reads, tv = readings(normalize(raw), cands)
-    if not llm or reliable(raw, it, tv, cands):
-        return it, opts
-    try:
-        got = validate_llm_intent(llm(*llm_prompt(text, cands)), cands, raw)
-        if got and got["verb"] in RISKY:
-            r = next((r for r in reads if r["verb"] == got["verb"]), None)
-            if not r:
-                return it, opts        # 句子裡沒有明確的這種動作：不照 LLM 的讀法動手
-            if r.get("confirm"):
-                return None, confirm_options(w, r, cands, raw)   # 成分只到「像要」：照樣先問玩家
-            tgt = risky_target(w, r, cands, raw)
-            got.update(target=tgt["id"] if tgt else None, theft=r["theft"])
-            return (got, []) if tgt else (None, [])
-        if got and got["target"] is None and got["verb"] in NEEDS_TARGET:
-            return None, clarify(w, got, cands)   # 懂了想做什麼，但對象對不上：給選項，不猜
-        if got:
-            return got, []
-    except Exception:
-        pass
-    return it, opts
+    """玩家的一句話 → (意圖, 候選選項)。只走規則（句子成分讀法），不呼叫 LLM。
+
+    2026-12-16 Cody 決定：讀不準的句子一律只走規則加確認選項，開著 LLM 也不交給它。
+    讀得準的照規則做；像要動手、偷但說不準的給確認選項；其餘對不上的給追問選項或老實說。
+    llm 參數保留只為了相容呼叫端（遊戲照舊會傳進來），這裡不使用。
+    llm_prompt／validate_llm_intent 仍留著給 tests_llm 的真模型量測用，遊戲本身不走那條路。"""
+    return parse_rules(w, text, candidates(w))
 
 
 def same_concept(a: str | None, b: str | None) -> bool:

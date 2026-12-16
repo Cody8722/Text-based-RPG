@@ -304,19 +304,16 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(it or opts is not None)
 
     def test_an_unmatched_target_is_asked_not_guessed(self):
-        """實測：玩家的叫法對不上清單時，模型會挑第一項。「你自己」排在最後，而且沒提到自己就不收「自己」，改給選項。"""
+        """叫法對不上清單時不猜：讀不準一律只走規則（2026-12-16 起開著 LLM 也不交給它），不會落到玩家自己身上。"""
         w, tid = staged()
         cands = intent.candidates(w)
         code = intent.codes(cands)
-        tcodes = [k for k in code if k.startswith("T")]
-        self.assertNotEqual(code[tcodes[0]], "self")
-        self.assertEqual(code[tcodes[-1]], "self")
         self_code = next(k for k, v in code.items() if v == "self")
         it, opts = intent.parse(w, "利用超音波碎石術破壞金丹",
                                 llm=lambda *a: {"verb": "apply", "target": self_code, "means": None, "modality": "vibration"})
-        self.assertIsNone(it, "not executed on the player")
-        self.assertTrue(opts and all(o["target"] != "self" and o["verb"] == "apply" for o in opts))
-        it, _ = intent.parse(w, "我想用震波按摩我自己", llm=lambda *a: {"verb": "apply", "target": self_code, "modality": "vibration"})
+        self.assertFalse(it and it.get("target") == "self", "not executed on the player")
+        self.assertFalse(any(o.get("target") == "self" for o in opts))
+        it, _ = intent.parse(w, "我想用震波按摩我自己")
         self.assertEqual(it and it["target"], "self", "when the player does mean themselves, it stands")
 
     def test_plain_inputs_the_rules_understand_do_not_call_the_llm(self):
@@ -333,12 +330,12 @@ class ParserTests(unittest.TestCase):
                 it, _ = intent.parse(w, text, llm=llm)
                 self.assertTrue(it, "the rules understood it")
                 self.assertEqual(calls, [], "no LLM call for an input the rules handle reliably")
-        # 開放式的說法、一句話裡有兩種動作、指代不明：才交給 LLM
+        # 開放式的說法、一句話裡有兩種動作、指代不明：也只走規則加確認／選項，不交給 LLM
         for text in ("利用超音波碎石術破壞金丹", "我想對著月亮唱歌", "我想敲敲他的腰，聽聽裡面的聲音", "我想用震波把那顆東西打碎"):
             with self.subTest(text=text):
                 calls.clear()
                 intent.parse(w, text, llm=llm)
-                self.assertEqual(len(calls), 1, "open-ended input goes to the LLM once")
+                self.assertEqual(calls, [], "unreliable input is not handed to the LLM either")
 
 
 # ---------------------------------------------------------------- 8 存檔
