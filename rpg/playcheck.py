@@ -77,6 +77,9 @@
   隔幾天又傳回來的）插了兩根以上；釘的是玩家自己是當事人的事（連同別人傳走了樣、換了下手的人的版本）；
   釘的事份量輕或只是兩三個人之間的私事（行商照常進鎮、某人自己賭輸、被請吃飯、借錢）。玩家自己在見聞錄釘選的不算。
   「同一件事」用的是見聞錄的特徵（view.event_signature，只看玩家聽得到的），不讀傳聞指回哪一條。
+- S2 場面描寫跟眼前對得上（第六輪試玩）：描寫說人很多（來來往往、人擠人、最熱鬧……），片段發生當下眼前卻沒有人；
+  市還沒開或已經收了，卻寫叫賣、討價還價；不是白天的街市卻寫「人擠人」；同一段描寫換個人名把同一句話再說一遍。
+  比對的是字眼與片段當下在場的人，不是程式裡的句子表。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -99,12 +102,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -415,6 +418,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             # ---- S1
             _check_scene_follow(run, w, beats, aid, before.get("scene"))
             _check_onlookers(run, w, beats, aid, before.get("pending"))
+            _check_scenery(run, w, getattr(game, "last_beats", None) or [], aid)
             prose = "\n".join(b["text"] for b in beats)
             said = prose + "\n" + (act["label"] if act else "")      # 玩家按的按鈕本身也是交代（「給他10文」）
             # ---- A3
@@ -792,6 +796,59 @@ def _scene_before(w, aid: str):
     if not pd or pd.get("kind") not in scene.SCENE_KINDS or not aid.startswith("pend:"):
         return None
     return pd["kind"], [scene.again(w, pd[k]) for k in SCENE_PARTIES if pd.get(k)], pd.get("place")
+
+
+# S2：描寫裡說「人很多」的字眼，對照片段發生當下在場的人（beat 的 here）；說「叫賣」對照市開了沒。
+# 比對的是字眼，不是程式裡的句子表：句子怎麼改寫都一樣抓得到。
+CROWD_CLAIMS = ("來來往往", "人來人往", "過往的人", "人擠人", "水洩不通", "坐得滿滿", "最熱鬧", "叫賣聲、討價還價聲",
+                "苦力們赤著上身", "人聲一點也沒小下去", "越晚越有精神", "到處都忙了起來")
+MARKET_CLAIMS = ("叫賣", "討價還價", "吆喝著半價")
+SCENE_BEAT_KINDS = {"arrive", "action", "ambient", "witness"}
+
+
+def _check_scenery(run: Run, w, raw, aid: str):
+    from . import night
+    from .content.locations import LOCATIONS as L
+
+    loc = w.player.get("location")
+    for b in raw:
+        t = re.sub(r"「[^」]*」", "", b.get("text") or "")
+        if b.get("kind") in SCENE_BEAT_KINDS:
+            here = [x for x in b.get("here") or [] if x in w.npcs and not w.npcs[x].get("bedridden")]
+            claim = next((c for c in CROWD_CLAIMS if c in t), None)
+            if claim and not here:
+                run.flag("S2", "眼前沒有人，描寫卻說人很多", claim=claim, place=L.get(loc, {}).get("name", loc),
+                         period=w.period, text=t[:160], action=aid, day=w.day)
+            if "人擠人" in t and (loc not in ("street", "market") or w.period in NIGHT_PERIODS):
+                run.flag("S2", "不是白天的街市，卻寫「人擠人」", place=L.get(loc, {}).get("name", loc), period=w.period,
+                         text=t[:160], action=aid, day=w.day)
+            _check_same_intro(run, w, t, aid)
+        tick = b.get("tick")
+        period = (tick % TICKS_PER_DAY) // TICKS_PER_PERIOD if isinstance(tick, int) else w.period
+        market_beat = b.get("kind") == "day" or (b.get("kind") in SCENE_BEAT_KINDS and loc == "market")
+        claim = next((c for c in MARKET_CLAIMS if c in t), None)
+        if market_beat and claim and not night.market_open(w, period):
+            run.flag("S2", "市還沒開（或已經收了），描寫卻有買賣聲", claim=claim, period=period, text=t[:160],
+                     action=aid, day=w.day)
+
+
+def _check_same_intro(run: Run, w, t: str, aid: str):
+    """同一段描寫裡，換個人名把同一句話再說一遍（「甲你是見過的……乙你是見過的……」）。"""
+    names = sorted({n["call"] for n in w.npcs.values()} | {"一個" + n["role"] for n in w.npcs.values()} |
+                   {"那個" + n["role"] for n in w.npcs.values()} | {"另一個" + n["role"] for n in w.npcs.values()},
+                   key=len, reverse=True)
+    seen = Counter()
+    for sent in SENTENCE_END.split(t):
+        if len(sent) < 8:
+            continue
+        norm = sent
+        for nm in names:
+            norm = norm.replace(nm, "某")
+        if norm != sent:
+            seen[norm] += 1
+    dup = [k for k, c in seen.items() if c >= 2]
+    if dup:
+        run.flag("S2", "同一段裡換個人名連用同一句", sentence=dup[0][:60], text=t[:160], action=aid, day=w.day)
 
 
 def _check_scene_follow(run: Run, w, beats, aid: str, sc):
