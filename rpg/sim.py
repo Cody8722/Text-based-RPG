@@ -614,12 +614,12 @@ def _dun_deliver(w: World, ln: dict, sev: str, face: bool):
     ln["dunned_day"] = w.day
     w.adjust_opinion(lender, "player", -DUN_HIT[sev])
     pool = DUN_FACE if face else DUN_WORD
-    beat(w, "action", speech.pick(w, "_dun", pool[sev]).format(n=w.name(lender), amt=ln["due_amount"]))
+    beat(w, "action", T.fill(speech.pick(w, "_dun", pool[sev]), n=w.name(lender), amt=ln["due_amount"]))
     if face and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
         got, all_ = collector_take(w, ln, lender)
         if got:
             key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
-            beat(w, "action", speech.pick(w, "_dun_took", DUN_TOOK[key]).format(n=w.name(lender), got=got,
+            beat(w, "action", T.fill(speech.pick(w, "_dun_took", DUN_TOOK[key]), n=w.name(lender), got=got,
                                                                               left=w.money("player")))
 
 
@@ -784,7 +784,7 @@ def repaid_notice(w: World, ln: dict, fid: str | None = None):
     b = ln["borrower"]
     here = b in w.present_npcs(w.player["location"]) if w.player.get("location") else False
     pool = REPAID_HERE if here else REPAID_AWAY
-    beat(w, "action", speech.pick(w, "_repaid", pool).format(b=w.name(b), amt=ln["due_amount"]), fid)
+    beat(w, "action", T.fill(speech.pick(w, "_repaid", pool), b=w.name(b), amt=ln["due_amount"]), fid)
 
 
 PURSE_LIGHTER = ["你摸了摸腰間，錢袋輕了一些——少了{amt}文，不知道什麼時候被人摸走的。",
@@ -798,7 +798,7 @@ def purse_lighter(w: World, amt: int, asleep: bool = False):
     from . import speech
 
     if amt > 0:
-        beat(w, "action", speech.pick(w, "_purse", PURSE_LIGHTER_NIGHT if asleep else PURSE_LIGHTER).format(amt=amt))
+        beat(w, "action", T.fill(speech.pick(w, "_purse", PURSE_LIGHTER_NIGHT if asleep else PURSE_LIGHTER), amt=amt))
 
 
 def able(w: World, nid: str) -> bool:

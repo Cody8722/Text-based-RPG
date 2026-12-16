@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from . import mind, stance
 from .content.nature import CONCEPTS, SAME_THING
+from .content import text as T
 
 VISIBLE_TO_ALL = {"collapse", "bleed", "heat_wave"}
 
@@ -191,7 +192,7 @@ def render(w, f: dict, view: dict | None, speaker: str | None = None, listener: 
     # 沒有對象＝手落在動手的人自己身上（act.py 把對自己下手記成 host=None）
     host = _who(w, v.get("host"), speaker, listener) or ("自己" if v.get("actor") or v.get("actor_desc") else "某人")
     thing = v.get("thing_label")
-    thing_ref = f"{host}的{thing}" if thing else f"{host}的身子"
+    thing_ref = f"{T.of(host)}{thing}" if thing else f"{T.of(host)}身子"
     verb = v.get("verb")
     method = v.get("method") or "某種手法"
     if verb == "examine":
@@ -207,11 +208,11 @@ def render(w, f: dict, view: dict | None, speaker: str | None = None, listener: 
     tails = []
     # 同一句裡第二次提到同一個不認得的人：不再把「一個臥病的婦人」整串重說一遍，改叫「對方」
     again = "對方" if host.startswith("一個") or host.startswith("有人") else host
-    again_ref = f"{again}的{thing}" if thing else f"{again}的身子"
+    again_ref = f"{T.of(again)}{thing}" if thing else f"{T.of(again)}身子"
     for eff in v.get("effects", []):
         pool = EFFECT_TEXT.get(eff)
         if pool:
-            tails.append(pool[exag].format(thing=again_ref if thing else "那東西", host=again))
+            tails.append(T.fill(pool[exag], thing=again_ref if thing else "那東西", host=again))
     if any(e in ("thing_cracked", "thing_shattered") for e in v.get("effects", [])) and thing:
         head = f"{who}用{method}"
     return head + ("，" + "，".join(tails) if tails else "")

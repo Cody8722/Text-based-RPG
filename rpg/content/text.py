@@ -211,7 +211,7 @@ def because_tail(w, f: dict, speaker: str | None = None, listener: str = "player
     ref = f["roles"].get(role)
     x = "我" if speaker and ref == speaker else "那個外地人" if ref == "player" and listener != "player" else \
         "對方" if as_seen else _n(w, ref)       # 旁白裡這個人前面已經出現過了
-    return BECAUSE_TAIL[why].format(x=x)
+    return fill(BECAUSE_TAIL[why], x=x)
 
 
 # 打架事實裡記的原因（behaviors.r_fight 的 reason）→ 說出口的樣子；沒列的原因不說
@@ -450,7 +450,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "rescue":
         return f"{g('helper')}替{g('target')}擋下了{g('attacker')}。"
     if t == "tension":
-        return TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]).format(who=g("who"), a=g("a"), b=g("b"))
+        return fill(TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"))
     if t == "invited":
         return f"{g('host')}請{g('guest')}到家裡吃了頓飯。"
     if t == "vouch":

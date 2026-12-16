@@ -172,7 +172,7 @@ def do_stall(w, domain: str):
     if pay:
         w.add_money("player", pay)
         done_now = STALL_ONE.get(domain, done) if customers == 1 else done     # 做了多少事照實寫
-        sim.beat(w, "action", speech.pick(w, "_stall", STALL_DONE).format(label=label, done=done_now, pay=pay) + color)
+        sim.beat(w, "action", T.fill(speech.pick(w, "_stall", STALL_DONE), label=label, done=done_now, pay=pay) + color)
         line = market.add_rep(w, market.family(domain), 1)
         if line:
             sim.beat(w, "action", market.REP_LINES[line])

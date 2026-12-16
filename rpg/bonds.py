@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from . import limits, rapport, sim, speech
 from .content.locations import LOCATIONS
+from .content import text as T
 
 # ---------------------------------------------------------------- 交情的層次
 # (key, 叫法, 至少來往過幾天, 至少說過幾回話, 對你的態度至少多少)
@@ -246,14 +247,14 @@ def update_standing(w, announce: bool = True):
     if announce:
         pool = STAGE_NEWS[new] if new > old else STAGE_NEWS[-1]
         days = max(1, w.display_day(w.day) - 1)        # 抵達那天算第一天：第三天清晨是「來了兩天」
-        sim.beat(w, "standing", speech.pick(w, "_standing", pool).format(bg=SHORT_BG.get(p["background"], "外地人"),
+        sim.beat(w, "standing", T.fill(speech.pick(w, "_standing", pool), bg=SHORT_BG.get(p["background"], "外地人"),
                                                                          days=CN_NUM.get(days, str(days))))
 
 
 def player_called(w) -> str:
     """NPC 跟別人說起玩家時的叫法。"""
     p = w.player
-    return CALLED[stage(w)].format(bg=SHORT_BG.get(p.get("background"), "外地人"))
+    return T.fill(CALLED[stage(w)], bg=SHORT_BG.get(p.get("background"), "外地人"))
 
 
 def greeting(w, nid: str) -> str | None:
@@ -261,7 +262,7 @@ def greeting(w, nid: str) -> str | None:
     s = stage(w)
     if s < 2 or level(w, nid) < 1 or not speech.chance(w, f"_greet:{nid}", 50):
         return None
-    return speech.pick(w, nid, GREET[s]).format(bg=SHORT_BG.get(w.player["background"], "外地人"))
+    return T.fill(speech.pick(w, nid, GREET[s]), bg=SHORT_BG.get(w.player["background"], "外地人"))
 
 
 def private_trust(w, teller: str, listener: str) -> int:

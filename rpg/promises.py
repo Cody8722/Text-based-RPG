@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from . import sim, speech
+from .content import text as T
 
 KINDS = {
     "visit": {"label": "答應{n}明天再來看看", "what": "隔天再來探望", "days": 1},
@@ -59,7 +60,7 @@ def offers(w, nid: str) -> list[tuple[str, str]]:
     n = w.npcs[nid]
     if n["status"] != "normal" or open_to(w, nid) or not troubled(w, nid):
         return []
-    return [(f"promise:{k}", spec["label"].format(n=w.name(nid))) for k, spec in KINDS.items()]
+    return [(f"promise:{k}", T.fill(spec["label"], n=w.name(nid))) for k, spec in KINDS.items()]
 
 
 def make(w, nid: str, kind: str):
@@ -79,7 +80,7 @@ def make(w, nid: str, kind: str):
     book(w)[fid] = {"fact": fid, "to": nid, "kind": kind, "what": spec["what"], "made": w.day, "due": due,
                     "status": "open", "witnesses": witnesses, "present": present}
     w.adjust_opinion(nid, "player", 3)
-    _say(w, nid, speech.pick(w, nid, MADE).format(n=w.name(nid)))
+    _say(w, nid, T.fill(speech.pick(w, nid, MADE), n=w.name(nid)))
 
 
 def _settle(w, pr: dict, ok: bool):
@@ -101,7 +102,7 @@ def on_talk(w, nid: str):
     for pr in open_to(w, nid):
         if pr["kind"] == "visit" and pr["due"] == w.day:
             _settle(w, pr, True)
-            _say(w, nid, speech.pick(w, nid, KEPT_VISIT).format(n=w.name(nid)))
+            _say(w, nid, T.fill(speech.pick(w, nid, KEPT_VISIT), n=w.name(nid)))
 
 
 def on_deed(w, fid: str):
@@ -124,7 +125,7 @@ def on_deed(w, fid: str):
         if pr["status"] == "open" and pr["kind"] == "help" and (who == pr["to"] or who in w.family_of(pr["to"])):
             _settle(w, pr, True)
             if w.player.get("talking_to") == pr["to"] or w.npcs[pr["to"]]["location"] == w.player["location"]:
-                _say(w, pr["to"], speech.pick(w, pr["to"], KEPT_HELP).format(n=w.name(pr["to"])))
+                _say(w, pr["to"], T.fill(speech.pick(w, pr["to"], KEPT_HELP), n=w.name(pr["to"])))
 
 
 def daily(w):
@@ -200,7 +201,7 @@ def remark(w, nid: str) -> str | None:
             line = speech.pick(w, nid, BROKEN_FACE)
             if "說好的{what}" in line and what.startswith("說好的"):
                 what = what[3:]
-            return line.format(n=w.name(nid), what=what)
+            return T.fill(line, n=w.name(nid), what=what)
         if speech.chance(w, nid, 35 + n["traits"]["gossip"] * 4):
-            return speech.pick(w, nid, BROKEN_HEARD).format(n=w.name(nid), p=w.name(f["roles"].get("promisee")))
+            return T.fill(speech.pick(w, nid, BROKEN_HEARD), n=w.name(nid), p=w.name(f["roles"].get("promisee")))
     return None
