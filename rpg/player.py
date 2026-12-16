@@ -624,7 +624,7 @@ def check_collapse(w: World):
     w.add_money("player", -lost, why="collapse")
     p["talking_to"] = None
     w.pending = None
-    sim.beat(w, "system", "眼前一黑，你什麼都不知道了。")
+    sim.beat(w, "system", "眼前一黑，你什麼都不知道了。", tag={"what": "collapse"})
     sleep_through(w)
     p["location"] = "pharmacy"
     p["health"] = 35
@@ -651,7 +651,8 @@ def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str
             head += f"，下一段先到{LOCATIONS[dest]['name']}"
         # 門前的樣子照當下的狀態組：今晚第幾回到這門前、剛才敲過沒開、摔過沒有、下不下雨、
         # 離天亮多久、眼前有誰、是不是去抓藥、鎮上認不認得你（outcomes.gate_shut_text）
-        sim.beat(w, "action", f"{head}，" + outcomes.gate_shut_text(w, p["location"], dest, aim))
+        sim.beat(w, "action", f"{head}，" + outcomes.gate_shut_text(w, p["location"], dest, aim),
+                 tag={"what": "gate_shut", "night": True, "goal": aim, "place": dest})
         return
     if before:
         sim.advance(w, before)
@@ -697,11 +698,13 @@ def curfew_patrol(w: World, dest: str):
     who = T.seen_noun(w, guard)          # 接在「巡夜的」後面
     errand = night.errand(w, "player", dest)
     if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
-        sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。")
+        sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。",
+                 tag={"what": "curfew_let_go", "night": True, "who": guard})
         return
     got = night.fine(w, "player", guard)
     tail = f"罰了你{got}文。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"
-    sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}：「夜禁了還在街上晃？」{tail}")
+    sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}：「夜禁了還在街上晃？」{tail}",
+             tag={"what": "curfew_fine", "night": True, "who": guard})
 
 
 def resolve_ward_gate(w: World, pd: dict, choice: str):
@@ -718,7 +721,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
         ok = w.roll_logged("ward_plead", pct, place=p["location"])
         # 結果句照當下的狀態組：今晚第幾回、以前敲過沒、鎮上認不認得你、是不是急事（第六輪試玩第 7 項）
-        sim.beat(w, "action", outcomes.plead_text(w, ok, p["location"], dest))
+        sim.beat(w, "action", outcomes.plead_text(w, ok, p["location"], dest), tag={"what": "ward_plead", "night": True})
         if ok:
             do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
             routes.passed(w, dest)
@@ -728,7 +731,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
             w.hurt("player", 3)
-            sim.beat(w, "action", outcomes.climb_fall_text(w, p["location"], prowess(w), 3))
+            sim.beat(w, "action", outcomes.climb_fall_text(w, p["location"], prowess(w), 3), tag={"what": "ward_climb_fall", "night": True})
             sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
@@ -736,14 +739,16 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
             got = night.fine(w, "player", guard)
             sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
-                     + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
+                     + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"),
+                     tag={"what": "ward_climb_seen", "night": True, "who": guard})
         else:
-            sim.beat(w, "action", outcomes.climb_ok_text(w, p["location"], dest))
+            sim.beat(w, "action", outcomes.climb_ok_text(w, p["location"], dest), tag={"what": "ward_climb_ok", "night": True})
         do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
         routes.passed(w, dest)
     else:
         routes.stop(w)             # 掉頭回去：這趟就不走了
-        sim.beat(w, "action", outcomes.gate_leave_text(w, p["location"], pd.get("goal") or dest))
+        sim.beat(w, "action", outcomes.gate_leave_text(w, p["location"], pd.get("goal") or dest),
+                 tag={"what": "gate_leave", "night": True})
 
 
 def do_look(w: World):
@@ -962,7 +967,8 @@ def do_trace(w: World, nid: str):
         if rec and rec[1] in LOCATIONS:
             when = "剛才" if w.clock - rec[0] <= TICKS_PER_PERIOD else ("早些時候" if rec[0] // TICKS_PER_DAY == w.clock // TICKS_PER_DAY else "前些時候")
             where = "往" + LOCATIONS[rec[1]]["name"] + "那邊去了"
-            sim.beat(w, "action", outcomes.trace_hit_text(w, loc, nid, who, where, when=when))
+            sim.beat(w, "action", outcomes.trace_hit_text(w, loc, nid, who, where, when=when),
+                     tag={"what": "trace_hit", "who": nid, "place": rec[1]})
         else:
             sim.beat(w, "action", T.fill(speech.pick(w, "_trace_lost", TRACE_LOST), who=who))
     else:

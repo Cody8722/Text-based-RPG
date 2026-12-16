@@ -311,7 +311,8 @@ def step(w, hops: list[str] | None = None):
         return
     wk["stop"] = reason
     if reason == "curfew":
-        P.sim.beat(w, "system", f"夜禁了。要停在{LOCATIONS[p['location']]['name']}，還是冒險繼續往{LOCATIONS[wk['dest']]['name']}走？")
+        P.sim.beat(w, "system", f"夜禁了。要停在{LOCATIONS[p['location']]['name']}，還是冒險繼續往{LOCATIONS[wk['dest']]['name']}走？",
+                   tag={"what": "curfew_start", "night": True, "goal": wk["dest"]})
 
 
 def _stop_reason(w, beats: list[dict], curfew_before: bool) -> str | None:
