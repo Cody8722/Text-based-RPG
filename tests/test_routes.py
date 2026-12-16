@@ -15,6 +15,7 @@ from rpg import mapview, player as P, routes, sim, townmap, view
 from rpg.game import Game
 from rpg.narrator import Narrator
 from rpg.server import make_handler
+from rpg.content.locations import LOCATIONS
 from rpg.world import new_world
 from test_ui_e2e import NODE, has_playwright, node_env
 
@@ -24,6 +25,25 @@ def far_target(w):
     for t in routes.walk_targets(w):
         if len(t["plans"][0]["hops"]) >= 2:
             return t
+    return None
+
+
+def crowded_detour():
+    """找一個例子：最快的路經過的第一個中途站，角色記得那時人很多，而且有別的認得的路可繞。
+    回傳 (world, 目的地, 那個中途站)；角色的記憶只放在玩家身上（player["crowd"]）。"""
+    for seed in range(1, 60):
+        w = new_world(seed, "peddler")
+        for t in routes.walk_targets(w):
+            fast = t["plans"][0]["hops"]
+            if len(fast) < 2:
+                continue
+            x = fast[0]
+            w.player.setdefault("visits", {})[x] = w.player.get("visits", {}).get(x, 1)
+            w.player["crowd"] = {x: {str(p): [2, 18, w.day] for p in range(6)}}
+            av = [pl for pl in routes.plans(w, t["place"]) if pl["kind"] == "avoid"]
+            if av and x not in av[0]["hops"]:
+                return w, t["place"], x
+            w.player.pop("crowd")
     return None
 
 
@@ -54,6 +74,42 @@ class KnownTests(unittest.TestCase):
                     self.assertEqual(pl["hops"][-1], t["place"])
                 fast = t["plans"][0]["ticks"]
                 self.assertTrue(all(pl["ticks"] >= fast for pl in t["plans"]))
+
+    def test_avoid_skips_places_remembered_crowded(self):
+        """避開的路線繞開角色自己記得「走到時人很多」的中途站；理由也說得出是哪裡。"""
+        found = crowded_detour()
+        self.assertIsNotNone(found, "找不到能繞路的例子")
+        w, dest, x = found
+        av = [pl for pl in routes.plans(w, dest) if pl["kind"] == "avoid"][0]
+        self.assertNotIn(x, av["hops"])
+        self.assertIn(LOCATIONS[x]["name"], av["busy_skipped"])
+        fast = [pl for pl in routes.plans(w, dest) if pl["kind"] == "fast"][0]
+        self.assertIn(x, fast["hops"], "最快的路線不看人多人少")
+
+    def test_crowd_memory_only_counts_when_known(self):
+        """沒在那個時辰去過、沒去過的地方，角色不知道擠不擠：不算。記憶不在角色身上就不繞。"""
+        found = crowded_detour()
+        w, dest, x = found
+        rec = w.player["crowd"][x]
+        w.player["crowd"] = {}
+        av = [pl for pl in routes.plans(w, dest) if pl["kind"] == "avoid"]
+        if av:
+            self.assertEqual(av[0].get("busy_skipped"), [])
+        self.assertFalse(routes.remembered_busy(w, x, w.period))
+        w.player["crowd"] = {x: {str((int(k) + 3) % 6): v for k, v in rec.items() if int(k) == w.period}}
+        self.assertFalse(routes.remembered_busy(w, x, w.period), "別的時辰的記憶不算這個時辰")
+        w.player["crowd"] = {x: {str(w.period): [2, 2, w.day]}}
+        self.assertFalse(routes.remembered_busy(w, x, w.period), "人不多就不算")
+
+    def test_crowd_planning_does_not_touch_world(self):
+        found = crowded_detour()
+        w, dest, x = found
+        h = w.state_hash()
+        clock, rng = w.clock, w.rng.getstate()
+        routes.plans(w, dest)
+        routes.walk_targets(w)
+        mapview.player_map(w)
+        self.assertEqual((w.state_hash(), w.clock, w.rng.getstate()), (h, clock, rng))
 
     def test_old_town_has_no_walk(self):
         w = new_world(42, "peddler", map_version=0)
