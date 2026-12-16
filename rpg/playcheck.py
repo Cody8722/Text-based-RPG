@@ -72,6 +72,10 @@
   那要是他離開這裡以後第一個到的地方。檢查自己在世界定下「這一刻大家在哪」的時間點（時辰開頭、時辰過完、
   玩家每個動作之後）記下每個人待過的地方（照順序），回報的地方前面還夾著別的地方（照著追會跳過中間那站），
   就算未通過。只看回報的地點，不比對句子。鎮口、長街、市裡連著好幾條路的店門口這種人會從門前走過（不停下）的地方不評。
+- P1 地圖圖釘只釘新鮮事（第六輪試玩）：每換一天看一次玩家的地圖。同一件事（聽起來是同一件事的幾種說法、
+  隔幾天又傳回來的）插了兩根以上；釘的是玩家自己是當事人的事（連同別人傳走了樣、換了下手的人的版本）；
+  釘的事份量輕或只是兩三個人之間的私事（行商照常進鎮、某人自己賭輸、被請吃飯、借錢）。玩家自己在見聞錄釘選的不算。
+  「同一件事」用的是見聞錄的特徵（view.event_signature，只看玩家聽得到的），不讀傳聞指回哪一條。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -94,12 +98,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -464,6 +468,9 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             _check_tell_menu(run, w, v)
             # ---- W1
             _check_ways(run, w, state)
+            # ---- P1
+            if w.day != before["day"]:
+                _check_pins(run, w)
             _check_told_party(run, w, beats, aid)
             # ---- R5
             _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
@@ -1139,6 +1146,33 @@ def _check_tell_menu(run: Run, w, v):
         if story and all(rs and not set(rs) & {"victim", "target"} for rs in roles):
             run.flag("R6", "把玩家自己的事列成「告訴他」", label=a["label"],
                      roles=sorted({f"{f['type']}/{r}" for f, rs in zip(story, roles) for r in rs}), day=w.day)
+
+
+def _check_pins(run: Run, w):
+    """P1：地圖上的傳聞圖釘。只看釘本身指的那幾條事實（玩家知道的那個故事），跟 pins.py 怎麼挑分開寫。"""
+    from . import pins, speech, view
+    ps = pins.rumor_pins(w)
+    if not ps:
+        return
+    pos = view.learned_order(w)
+    by_key = {view.entry_key(w, fs, pos): fs for fs in speech.stories_of(w, "player").values()}
+    seen: dict = {}
+    for p in ps:
+        if p.get("pin"):
+            continue
+        group = [fs for k, fs in by_key.items() if k == p["key"]] or [by_key.get(p["key"], [])]
+        facts = [f for fs in group for f in fs]
+        if not facts:
+            continue
+        sig = view.event_signature(facts[-1]) or ("story", p["key"])
+        if sig in seen:
+            run.flag("P1", "同一件事插了兩根釘", day=w.day, place=p["place"], text=p["text"], other=seen[sig])
+        seen[sig] = p["text"]
+        if any("player" in f["roles"].values() for f in facts):
+            run.flag("P1", "釘的是玩家自己的事", day=w.day, place=p["place"], text=p["text"])
+        if not any(f["importance"] >= 3 and f["secrecy"] != "private" for f in facts):
+            run.flag("P1", "釘的是平常的小事或私事", day=w.day, place=p["place"], text=p["text"],
+                     types=sorted({f["type"] for f in facts}))
 
 
 def _owed_to_player(w) -> dict:
