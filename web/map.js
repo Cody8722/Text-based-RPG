@@ -2,13 +2,11 @@
 // 只畫伺服器給的形狀，自己不算地形，也不寫回任何東西；點地圖不會「過去」。
 "use strict";
 
-(() => {
+// 畫圖的部分做成 InkMap(svg)：看圖頁（/map.html）跟遊戲裡角色自己的地圖（第 6 支）共用。
+window.InkMap = (svg) => {
   const NS = "http://www.w3.org/2000/svg";
   const U = 10;                       // 一格幾個 SVG 單位
-  const svg = document.getElementById("map");
-  const info = document.getElementById("map-info");
-  const err = document.getElementById("map-error");
-  const seedInput = document.getElementById("seed");
+  let tap = null;                     // 點一下（沒有拖）時呼叫：tap(被點到的元素)
   let world = { w: 640, h: 640 };     // 整張地圖的範圍
   let home = null;                    // 「回到全鎮」的視窗
   let vb = { x: 0, y: 0, w: 640, h: 640 };
@@ -484,7 +482,9 @@
 
   const pointers = new Map();
   let pinch = null;
+  let press = null;
   svg.addEventListener("pointerdown", (e) => {
+    press = pointers.size ? null : { x: e.clientX, y: e.clientY, target: e.target };
     svg.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     svg.classList.add("dragging");
@@ -512,6 +512,8 @@
     }
   });
   const up = (e) => {
+    if (press && e.type === "pointerup" && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6 && tap) tap(press.target);
+    press = null;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
     if (!pointers.size) svg.classList.remove("dragging");
@@ -522,9 +524,22 @@
     e.preventDefault();
     zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
   }, { passive: false });
-  document.getElementById("zoom-in").onclick = () => zoomAt(1.4);
-  document.getElementById("zoom-out").onclick = () => zoomAt(1 / 1.4);
-  document.getElementById("zoom-fit").onclick = () => { if (home) { vb = { ...home }; apply(); } };
+  const fit = () => { if (home) { vb = { ...home }; apply(); } };
+  return { draw, zoomAt, fit, el, cx, cy, onTap: (fn) => { tap = fn; }, layer: (cls) => el("g", { class: cls }, svg) };
+};
+
+// ---------------------------------------------------------------- 看圖頁
+(() => {
+  const svg = document.getElementById("map");
+  if (!svg || !document.getElementById("seed-form")) return;
+  const info = document.getElementById("map-info");
+  const err = document.getElementById("map-error");
+  const seedInput = document.getElementById("seed");
+  const M = window.InkMap(svg);
+  const draw = M.draw;
+  document.getElementById("zoom-in").onclick = () => M.zoomAt(1.4);
+  document.getElementById("zoom-out").onclick = () => M.zoomAt(1 / 1.4);
+  document.getElementById("zoom-fit").onclick = M.fit;
 
   // ---------------------------------------------------------------- 載入
 

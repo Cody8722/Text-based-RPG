@@ -74,3 +74,58 @@ def project(m: dict) -> dict:
         "places": places,
         "decor": decor,                  # 畫面裝飾（屋舍、路、田、村、渡口、山形），不是世界裡的東西
     }
+
+
+# ---------------------------------------------------------------- 遊戲裡（第 6 支）
+
+def player_map(w) -> dict:
+    """遊戲裡角色自己的地圖：鎮的外形（城牆、坊、河、山）照畫，街與地點只畫角色認得的；
+    附上角色現在在哪、自動走可以去的地方與推薦路線（畫在圖上的線）。不給街道圖的節點代號。"""
+    from . import player as player_mod, routes
+
+    m = w.map
+    full = project(m)
+    nodes = m["graph"]["nodes"]
+    known = set(routes.known_edges(w))
+    full["streets"] = []
+    seen_lines = set()
+    for a, b, _, kind in m["graph"]["edges"]:
+        if kind == "lane" or ((a, b) if a < b else (b, a)) not in known:
+            continue
+        (x1, y1), (x2, y2) = nodes[a]["xy"], nodes[b]["xy"]
+        seen_lines.add(("h", y1) if y1 == y2 else ("v", x1))
+        full["streets"].append({"a": [x1, y1], "b": [x2, y2], "main": False, "bridge": kind == "bridge"})
+    mains = []
+    for mm in full["mains"]:
+        line = ("h", mm["a"][1]) if mm["a"][1] == mm["b"][1] else ("v", mm["a"][0])
+        if line in seen_lines:
+            mains.append(mm)
+    full["mains"] = mains
+    kp = set(routes.known_places(w))
+    full["places"] = {k: v for k, v in full["places"].items() if k in kp}
+    here = w.player.get("location")
+
+    def path_xy(hops):
+        pts, cur = [], here
+        for h in hops:
+            path = townmap_walk(w, cur, h)
+            for nid in (path if not pts else path[1:]):
+                pts.append(list(nodes[nid]["xy"]))
+            cur = h
+        return pts
+
+    targets = []
+    for t in routes.walk_targets(w):
+        targets.append({"id": t["id"], "place": t["place"], "name": t["name"],
+                        "plans": [{"kind": pl["kind"], "name": pl["name"], "time": player_mod.time_label(pl["ticks"]), "via": pl["via"],
+                                   "path": path_xy(pl["hops"])} for pl in t["plans"]]})
+    full["here"] = here
+    full["targets"] = targets
+    full["walk"] = routes.view(w)
+    return full
+
+
+def townmap_walk(w, a: str, b: str) -> list[str]:
+    from . import townmap
+
+    return townmap.walk_path(w, townmap.door(w, a), townmap.door(w, b))

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, scene, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -128,6 +128,10 @@ def action_ticks(aid: str, w: World | None = None):
     kind = aid.split(":")[0]
     if kind == "move" and w is not None:
         return townmap.move_ticks(w, w.player.get("location"), aid.partition(":")[2])
+    if kind == "walk_on" and w is not None and w.player.get("walk"):
+        return townmap.move_ticks(w, w.player.get("location"), w.player["walk"]["hops"][0])
+    if kind == "walk_stop":
+        return 0
     if kind in ("rest_inn", "sleep_temple", "sleep_rough"):
         return "sleep"
     if kind == "jail_wait":
@@ -254,6 +258,7 @@ def _available_actions(w: World) -> list[dict]:
                 # 叫法照玩家認得的：見過或聽過名字才叫名字，不然只說是關著的哪種人（「認得」規則）
                 who = w.name(nid) if nid in p["met"] or nid in T.heard_names(w) else f"關著的{n['role']}"
                 out.append(act_(f"talk:{nid}", f"隔著木柵跟{who}說話", "people"))
+    out += routes.walk_actions(w, act_)
     for nb in townmap.neighbors(w, loc):
         opens = LOCATIONS[nb].get("open")
         if opens and w.period not in opens:
@@ -409,6 +414,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
             raise ActionError("先處理眼前的事")
         if not (text or "").strip():
             raise ActionError("想做什麼？寫下來吧")
+    elif action_id.startswith("goto:"):
+        hops = routes.plan_for(w, action_id)     # 自動走的目的地另有一份清單（walk_targets），不在主選單裡
+        if not hops:
+            raise ActionError(f"現在不能這麼走：{action_id}")
     elif action_id not in valid:
         raise ActionError(f"現在不能這麼做：{action_id}")
     w.player["turn"] += 1
@@ -423,7 +432,15 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     why = bonds.why_of(action_id)
     shared = bonds.shared_targets(w, action_id, partner)   # 真的一起經歷了一件事的人（不是光聊天）
     see_faces(w)
-    if kind == "do":
+    if kind not in ("goto", "walk_on", "pend"):
+        routes.stop(w)                  # 做了別的事（或喊停）：自動走就停了
+    if kind == "goto":
+        routes.step(w, hops)
+    elif kind == "walk_on":
+        routes.step(w)
+    elif kind == "walk_stop":
+        sim.beat(w, "system", "你停下腳步，不往前走了。")
+    elif kind == "do":
         act.do(w, text or "", llm)
     elif kind == "do_opt":
         act.choose_option(w, int(arg))
