@@ -441,13 +441,16 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             tpl = pick(w, owner, [f"{s}這{span}老是打{victims}那份錢的主意", f"{s}這{span}一再把手伸向{T.of(victims)}錢"])
         else:
             tpl = pick(w, owner, [f"{s}這{span}手腳不乾淨，{victims}那兒都伸過手",
-                                  f"{T.of(victims)}錢，{s}這{span}都動過念頭",
-                                  f"{s}這{span}到處伸手，{victims}都差點遭殃"])
+                                  f"{T.of(victims)}錢，{s}這{span}都動過念頭"])
+        # 每個苦主後來怎麼了，照講的人知道的事實說：錢被拿走了、當場被逮住沒得手、錢後來搜回來了。
+        # 不再用一句說法把所有人蓋過去（「都差點遭殃」接著又說錢搜回來了，前後矛盾；第六輪試玩第 14 項）
+        tpl += steal_outcomes(w, n, steals, caught, solved, len(set(refs)) == 1)
         if len(caught) >= 2:
             tpl += f"，光是當場被逮住就有{cn(len(caught))}回"
-        elif len(caught) == 1:
+        elif len(caught) == 1 and len(steals) > 1:
             tpl += "，有一回還被當場逮住"
         parts.append(tpl)
+        solved = [f for f in solved if f["roles"].get("victim") not in refs]     # 搜回來的錢上面已經說了
     # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
     doubted = list(contested)
     if speaker in w.npcs:
@@ -511,6 +514,24 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     out = "；".join(p for p in parts if p)
     # 這個故事裡的事上面都沒說到（不認得的類型）：照最新一條的事實句說，一件事的說法不會是空的
     return out or spoken(w, facts[-1], timed=timed, owner=owner, speaker=speaker, listener=listener)
+
+
+def steal_outcomes(w, n, steals, caught, solved, one_victim: bool) -> str:
+    """一連幾筆偷竊，每個苦主的下場（講的人知道的那些事實）：被拿走了沒追回、錢後來搜回來了。
+    當場被逮住的另外用「被當場逮住」交代。回傳接在總述後面的半句（可能是空字串）。"""
+    back = {f["roles"].get("victim") for f in solved}
+    lost = []
+    for f in steals:
+        v = f["roles"].get("victim")
+        if f["type"] == "theft" and v not in back and v not in lost:
+            lost.append(v)
+    got_back = [v for v in dict.fromkeys(f["roles"].get("victim") for f in steals) if v in back]
+    out = ""
+    if lost and not one_victim:
+        out += f"，{_names(n, lost)}的錢都給摸走了" if len(lost) > 1 else f"，{_names(n, lost)}的錢給摸走了"
+    if got_back:
+        out += f"，{_names(n, got_back)}的錢後來從身上搜了回來"
+    return out
 
 
 DUNNING = {"debt_warning", "debt_threat", "debt_beating", "property_seized"}
