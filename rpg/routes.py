@@ -13,6 +13,9 @@
   （繞開巡夜常在的大街和衙門口；夜裡多繞一些；也繞開自己聽說最近出過事的地方；
   還有角色自己記得「走到那裡的那個時辰人很多」的地方——只看 player["crowd"]，角色沒去過、沒看過的地方不算）。
   一樣的只留一條。
+  三條都把夜裡的坊門算進去：照這條路走到某一段時正是坊門關著的時辰、這一段又要出入坊門，
+  就多算一大段（GATE_SHUT_COST：要說情或翻牆，成不成都擲骰，不成就卡在門前；「避開」另外再加，門前有守門的人）。哪個地方在哪個坊，玩家的地圖上畫得出來；
+  深夜坊門要關，是這一帶人人都知道的規矩（跟「夜裡巡夜多」同一類常識）。路線另外記下夜裡要過幾道關著的門（gates）。
 - 自動走：玩家選目的地（和一條路線），角色一段一段走過去；每一段走完看一次要不要停下來：
   到了、眼前出了事（分岔）、路上看到事情、碰到說過幾次話的人、夜禁開始了、走到關著的坊門前。
   停下來時可以「繼續往……走」或「就停在這裡」。正在走的路記在 player["walk"]（只在走路時有）。
@@ -47,6 +50,7 @@ TROUBLE_TYPES = ("theft_report", "caught_stealing", "fight", "quarrel", "robbery
                  "private_shop_fined")
 CROWD_BUSY = 5              # 角色記得那個時辰平均看到幾個人以上，就算「人很多」（跟地圖上「人很多」同一條線）
 CROWD_EXTRA = 3             # 避開：走到時記得人很多的地方，多算幾格
+GATE_SHUT_COST = 2 * TICKS_PER_PERIOD   # 夜裡每過一道關著的坊門多算幾格（兩個時辰的路：寧可多繞，也少敲一道門）
 MEET_TALKS = 2              # 跟這個人說過幾次話以上，走路碰到就停下來
 PLAN_NAMES = {"fast": "最快的", "familiar": "熟路（自己去過、大家常走的）", "avoid": "避開人多眼雜的地方"}
 
@@ -132,8 +136,25 @@ def _period_at(w, ticks_later: int) -> int:
     return ((w.clock + ticks_later) % TICKS_PER_DAY) // TICKS_PER_PERIOD
 
 
+def gate_shut_at(w, a: str, b: str, leave: int) -> bool:
+    """照路線走到 a、幾格以後（leave）要往 b 去：這一段要不要出入坊門、那時坊門關不關。
+    只用玩家看得到的東西：兩個地方在不在同一個坊（地圖上看得到）、深夜關門的規矩。"""
+    return night.crosses_gate(w, a, b) and night.gate_shut(w, ((w.clock + leave) % TICKS_PER_DAY) // TICKS_PER_PERIOD)
+
+
 def _cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict, arrive: int = 0) -> float:
-    """arrive：照這條路走，大約幾格以後走到 b（用來看走到時是哪個時辰）。"""
+    """arrive：照這條路走，大約幾格以後走到 a、從 a 出發（用來看那時是哪個時辰、坊門開不開）。"""
+    extra = 0
+    if gate_shut_at(w, a, b, arrive):
+        # 關著的坊門：得敲門說情或翻牆，成不成都要擲骰，不成就卡在門前——每一道都算一大段路
+        extra = GATE_SHUT_COST
+        if kind == "avoid":
+            # 門前有守門的人，說情、翻牆都要驚動人：對「避開人多眼雜」來說，跟巡夜常在的大街一樣要躲
+            extra += AVOID_EXTRA + AVOID_NIGHT
+    return _walk_cost(w, kind, a, b, trouble, visits, arrive) + extra
+
+
+def _walk_cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict, arrive: int = 0) -> float:
     t = townmap.move_ticks(w, a, b)
     if kind == "familiar":
         from . import trails
@@ -192,11 +213,22 @@ def plans(w, dest: str) -> list[dict]:
         seen.add(tuple(hops))
         ticks = sum(townmap.move_ticks(w, a, b) for a, b in zip([src] + hops, hops))
         plan = {"kind": kind, "name": PLAN_NAMES[kind], "hops": hops, "ticks": ticks,
-                "via": [LOCATIONS[h]["name"] for h in hops[:-1]]}
+                "via": [LOCATIONS[h]["name"] for h in hops[:-1]], "gates": shut_gates(w, src, hops)}
         if kind == "avoid":
             plan["busy_skipped"] = _busy_skipped(w, src, out[0]["hops"] if out else [], hops)
         out.append(plan)
     return out
+
+
+def shut_gates(w, src: str, hops: list[str]) -> int:
+    """照這條路走（不算在門前等的工夫），會碰上幾段「要出入坊門、那時門又關著」。"""
+    n, t, cur = 0, 0, src
+    for h in hops:
+        if gate_shut_at(w, cur, h, t):
+            n += 1
+        t += townmap.move_ticks(w, cur, h)
+        cur = h
+    return n
 
 
 def _busy_skipped(w, src: str, fast: list[str], hops: list[str]) -> list[str]:
@@ -265,9 +297,12 @@ def step(w, hops: list[str] | None = None):
         return
     curfew_before = night.curfew(w)
     mark = len(w.feed)
-    P.do_move(w, nxt)
-    if p["location"] != nxt:            # 坊門關著、門沒開：沒走過去
-        p.pop("walk", None)
+    P.do_move(w, nxt, goal=wk["dest"])
+    if p["location"] != nxt:
+        if (w.pending or {}).get("kind") == "ward_gate":
+            wk["stop"] = "gate"          # 停在關著的坊門前：這趟還沒放棄，過了門可以接著走
+        else:
+            p.pop("walk", None)          # 門關著（店）之類的：走不過去
         return
     wk["hops"].pop(0)
     reason = _stop_reason(w, w.feed[mark:], curfew_before)
@@ -295,6 +330,19 @@ def _stop_reason(w, beats: list[dict], curfew_before: bool) -> str | None:
 
 def stop(w):
     w.player.pop("walk", None)
+
+
+def passed(w, dest: str):
+    """在坊門前說情、翻牆過去了，走到了 dest：自動走的那一站算走完了；到底了就不再走。"""
+    p = w.player
+    wk = p.get("walk")
+    if not wk or p.get("location") != dest or not wk.get("hops") or wk["hops"][0] != dest:
+        return
+    wk["hops"].pop(0)
+    if not wk["hops"]:
+        p.pop("walk", None)
+    else:
+        wk["stop"] = "gate"
 
 
 def walk_actions(w, act_) -> list[dict]:

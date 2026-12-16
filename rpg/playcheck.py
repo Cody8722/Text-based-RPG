@@ -40,7 +40,7 @@
   同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
-  稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），同一句旁白裡同一種不認識的人
+  稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），「巡夜的一個某某」（修飾語後面只接身分），同一句旁白裡同一種不認識的人
   第二次提到還叫「一個某某」（應該是「那個某某」；兩個不同的人應該是「另一個某某」）。
 - R5 閒話的時間詞對得上（第三、四輪試玩）：這一步有人跟玩家講了事，話裡的「今天／昨天／前天／前幾天／前陣子」
   要是那些事實際發生的日子（走樣的傳聞照原本那件事算，不照傳開的那天）和說話這天算得出來的；
@@ -62,6 +62,9 @@
   或是選完之後完全沒交代當事人後來怎麼了；開場寫的旁人反應不是這種場面會有的（勸架的話拿去對倒在地上的人說，
   比對的是旁人反應表裡別種場面才有的說法）。
 
+- N1 夜裡坊門與巡夜對得上（第六輪試玩）：坊門前說情、翻牆、撞上巡夜、被罰，只能在坊門關著、夜禁中的那一刻擲骰
+  （看隱藏的擲骰紀錄記下的時辰，不比對句子）；同一步裡天亮的那句之後，旁白不能再出現巡夜、夜禁的事；
+  自動走路走到關著的坊門前停下來，那句要說出這趟真正要去的地方（不是路上的下一站）。
 - W1 認得的地方走得到（第六輪試玩）：角色認得的每個地方（人人都知道的鎮口、長街、市集，出身熟的，去過的），
   只要這時候能自動走路，就都要列在「走去哪裡」的目的地裡（只經過認得的地方也走得到）。
   開局就檢查一次，之後每換一個地方、多認得一個地方再查。看的是路線圖本身，不比對句子。
@@ -87,12 +90,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "W1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "W1": "認得的地方走得到"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -349,7 +352,9 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
                       "loc": w.player["location"], "rolls": len(w.flags.get("_roll_log", [])),
                       "heard": _heard_count(w), "met": set(w.player["met"]), "jailed": P.jailed(w),
                       "knows": set(w.player["knows"]),
-                      "scene": _scene_before(w, aid), "pending": w.pending}
+                      "scene": _scene_before(w, aid), "pending": w.pending,
+                      "roll_last": (w.flags.get("_roll_log") or [None])[-1],
+                      "walk_dest": (w.player.get("walk") or {}).get("dest")}
             try:
                 resp = game.act(aid, text)
             except P.ActionError as e:
@@ -428,6 +433,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _check_ledger(run, w, v, aid, state)
             # ---- I1
             _check_intent(run, w, state)
+            # ---- N1
+            _check_night_order(run, w, beats, aid, before["roll_last"], before["walk_dest"])
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -563,6 +570,9 @@ def _check_calls(run: Run, w, t: str, roles: list[str], aid: str):
         run.flag("R1", "稱呼後面多了一個「的」（的的）", text=t[:160], action=aid, day=w.day)
     for sent in SENTENCE_END.split(prose):
         for role in roles:
+            if re.search("的一個" + re.escape(role), sent):
+                run.flag("R1", "修飾語後面又接「一個某某」（巡夜的一個某某）", role=role, text=t[:160], action=aid, day=w.day)
+                return
             if len(re.findall("(?<![另那])一個" + re.escape(role), sent)) >= 2:
                 run.flag("R1", "同一句裡同一種不認識的人第二次提到還叫「一個某某」", role=role, text=t[:160],
                          action=aid, day=w.day)
@@ -1418,6 +1428,38 @@ def _check_self_beats(run: Run, w, beats, aid: str):
         hit = next((x for x in SELF_TARGET_TEXT if x in text), None)
         if hit:
             run.flag("A2", "敘述的對象是玩家自己", hit=hit, action=aid, text=text[:160], day=w.day)
+
+
+GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen")          # 坊門關著才有的擲骰
+CURFEW_TAGS = ("curfew_patrol", "curfew_let_go", "ward_climb_seen")   # 夜禁中才有的擲骰
+NIGHT_WORDS = ("巡夜", "夜禁")
+
+
+def _check_night_order(run: Run, w, beats, aid: str, last_before, walk_dest=None):
+    """N1：坊門、夜禁的擲骰只在門關著、夜禁中擲；天亮那句之後不再有巡夜、夜禁的旁白。"""
+    from . import night
+
+    log = w.flags.get("_roll_log", [])
+    # _roll_log 只留最後 ROLL_LOG_KEEP 筆（數量會卡在上限）：從上一步最後那一筆之後算起
+    start = next((i + 1 for i in range(len(log) - 1, -1, -1) if log[i] is last_before), 0) if last_before else 0
+    for r in log[start:]:
+        if r["tag"] in GATE_TAGS and r["period"] not in night.GATE_SHUT:
+            run.flag("N1", "坊門開著的時辰還在擲坊門的骰", tag=r["tag"], period=r["period"], action=aid, day=r["day"])
+        if r["tag"] in CURFEW_TAGS and r["period"] not in night.CURFEW:
+            run.flag("N1", "不是夜禁的時辰還在擲巡夜的骰", tag=r["tag"], period=r["period"], action=aid, day=r["day"])
+    kind, _, arg = aid.partition(":")
+    goal = arg.partition(":")[0] if kind == "goto" else walk_dest if kind == "walk_on" else None
+    if goal in LOCATIONS and (w.pending or {}).get("kind") == "ward_gate":
+        said = [b["text"] for b in beats if b["kind"] == "action"]
+        if said and LOCATIONS[goal]["name"] not in said[-1]:
+            run.flag("N1", "自動走路停在坊門前，說的不是要去的地方", goal=LOCATIONS[goal]["name"], text=said[-1][:160],
+                     action=aid, day=w.day)
+    dawn = next((i for i, b in enumerate(beats) if b["kind"] == "day"), None)
+    if dawn is None:
+        return
+    for b in beats[dawn + 1:]:
+        if b["kind"] == "action" and any(x in b["text"] for x in NIGHT_WORDS):
+            run.flag("N1", "天亮之後的旁白還在講巡夜、夜禁", text=b["text"][:160], action=aid, day=w.day)
 
 
 def _check_stale_options(run: Run, w, actions, opts_since):
