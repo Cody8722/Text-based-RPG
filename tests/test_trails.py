@@ -79,6 +79,52 @@ class PlayerTests(unittest.TestCase):
         P.perform(w, f"trace:{other}")
         self.assertNotIn(f"trace:{other}", [a["id"] for a in P.available_actions(w)])
 
+    def test_trace_reports_next_stop_not_current_place(self):
+        """第六輪：問到了，說的是他離開這裡以後第一個到的地方（照著追一站一站接得上），不是他現在在哪。"""
+        w = new_world(42, "peddler")
+        n = w.npcs["liu6"]
+        hist = []
+        for _ in range(6 * 8):
+            sim.advance(w, 1)
+            w.pending = None
+            loc = n.get("location")
+            if loc and (not hist or hist[-1] != loc):
+                hist.append(loc)
+                if len(hist) >= 2 and not trails.passed_by(w, hist[-2]):
+                    self.assertEqual(trails.heading_from(w, "liu6", hist[-2])[1], loc, hist)
+        # 找一個他離開後又走了不只一站的地方，叫玩家站在那裡問
+        here = next(x for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x))
+        nxt = hist[hist.index(here) + 1]
+        self.assertNotEqual(nxt, n["location"])
+        w.player["location"] = here
+        w.player["met"].append("liu6")
+        w.roll_logged = lambda *a, **k: True          # 只看問到了說什麼（問不問得到另有擲骰）
+        mark = len(w.feed)
+        P.do_trace(w, "liu6")
+        said = [b["text"] for b in w.feed[mark:] if "打這兒過" in b["text"]]
+        from rpg.content.locations import LOCATIONS
+        self.assertIn("往" + LOCATIONS[nxt]["name"], said[0])
+
+    def test_moved_without_walking_is_recorded(self):
+        """沒沿街走、直接被叫到別處的（行為裡換地方），也記下去向。"""
+        w = new_world(42, "peddler")
+        run(w, 2)
+        n = next(x for x in sorted(w.npcs) if w.npcs[x]["status"] == "normal" and w.npcs[x].get("location") not in (None, "den"))
+        was = w.npcs[n]["location"]
+        state = w.rng.getstate()
+        w.npcs[n]["location"] = "den"
+        trails.sync_places(w)
+        self.assertEqual(trails.heading_from(w, n, was)[1], "den")
+        self.assertEqual(state, w.rng.getstate())
+
+    def test_old_departures_forgotten(self):
+        w = new_world(42, "peddler")
+        run(w, 6)
+        self.assertTrue(w.flags["_trails"]["left"])
+        w.clock += trails.LEFT_DAYS * 36 + 36
+        trails.decay(w)
+        self.assertFalse(w.flags["_trails"]["left"])
+
     def test_nearest_place(self):
         w = new_world(42, "peddler")
         self.assertEqual(townmap.nearest_place(w, townmap.door(w, "tavern")), "tavern")

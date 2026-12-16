@@ -68,6 +68,10 @@
 - W1 認得的地方走得到（第六輪試玩）：角色認得的每個地方（人人都知道的鎮口、長街、市集，出身熟的，去過的），
   只要這時候能自動走路，就都要列在「走去哪裡」的目的地裡（只經過認得的地方也走得到）。
   開局就檢查一次，之後每換一個地方、多認得一個地方再查。看的是路線圖本身，不比對句子。
+- T1 追查報的是下一站（第六輪試玩）：玩家在一個地方打聽「某某剛才是不是打這兒經過」，問到了說他往哪裡去，
+  那要是他離開這裡以後第一個到的地方。檢查自己在世界定下「這一刻大家在哪」的時間點（時辰開頭、時辰過完、
+  玩家每個動作之後）記下每個人待過的地方（照順序），回報的地方前面還夾著別的地方（照著追會跳過中間那站），
+  就算未通過。只看回報的地點，不比對句子。鎮口、長街、市裡連著好幾條路的店門口這種人會從門前走過（不停下）的地方不評。
 
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
@@ -90,12 +94,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -286,6 +290,37 @@ class Run:
 
 
 def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_holdout: bool = False) -> Run:
+    """玩一局。T1 要知道每個人實際待過哪些地方：在世界定下「這一刻大家在哪」的幾個時間點
+    （時辰開頭走路前、時辰過完、玩家每個動作之後）看一眼各人的位置，記成順序（只讀，不改世界、不碰亂數）。"""
+    from . import sim
+
+    seen: dict = {}
+
+    def look(w):
+        _track_npcs(w, seen)
+
+    def wrap(mod, name, before=False):
+        orig = getattr(mod, name)
+
+        def f(w, *a, **k):
+            if before:
+                look(w)
+            out = orig(w, *a, **k)
+            if not before:
+                look(w)
+            return out
+        setattr(mod, name, f)
+        return lambda: setattr(mod, name, orig)
+
+    undo = [wrap(sim, "place_npcs", before=True), wrap(sim, "period_tick"), wrap(P, "after_action")]
+    try:
+        return _play_one(seed, bg, policy, days, allow_holdout, seen)
+    finally:
+        for u in undo:
+            u()
+
+
+def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, seen: dict) -> Run:
     from . import holdout
     from .game import Game
     from .narrator import Narrator
@@ -293,7 +328,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
     holdout.refuse("playcheck", [seed], allow_holdout)
     run = Run(seed, bg, policy, days)
     rng = random.Random(f"playcheck:{policy}:{bg}:{seed}")
-    state: dict = {}
+    state: dict = {"_npc_seen": seen}
     with tempfile.TemporaryDirectory() as tmp:
         game = Game(save_dir=tmp, narrator=Narrator(mode="off"), autosave=False)
         try:
@@ -369,6 +404,9 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
                 break
             v = resp["view"]
             beats = v["beats"]
+            # ---- T1（先看回報，再記這一步每個人在哪）
+            if kind == "trace":
+                _check_trace(run, w, aid, beats, before["loc"], state)
             # ---- S1
             _check_scene_follow(run, w, beats, aid, before.get("scene"))
             _check_onlookers(run, w, beats, aid, before.get("pending"))
@@ -1042,6 +1080,40 @@ def _check_ways(run: Run, w, state: dict):
         if x != w.player.get("location") and x not in reach:
             run.flag("W1", "認得的地方走不到", place=LOCATIONS[x]["name"],
                      here=LOCATIONS.get(w.player.get("location"), {}).get("name"), day=w.day)
+# ---------------------------------------------------------------- T1：追查報的是下一站
+TRACE_WENT = ("打這兒過，往", "那邊去了")
+
+
+def _track_npcs(w, seen: dict):
+    """記下每個人待過的地方（照順序；走在路上的不算一站）。"""
+    for nid, n in w.npcs.items():
+        sq = seen.setdefault(nid, [])
+        loc = n.get("location")
+        if loc and (not sq or sq[-1] != loc):
+            sq.append(loc)
+
+
+def _check_trace(run: Run, w, aid: str, beats, here: str, state: dict):
+    """T1：追查問到了，說的去處要是他離開這裡後第一個到的地方，不能跳過中間待過的地方。"""
+    nid = aid.partition(":")[2]
+    by_name = {LOCATIONS[x]["name"]: x for x in LOCATIONS}
+    for b in beats:
+        i = b["text"].find(TRACE_WENT[0])
+        j = b["text"].find(TRACE_WENT[1], i + 1)
+        if i < 0 or j < 0:
+            continue
+        said = by_name.get(b["text"][i + len(TRACE_WENT[0]):j])
+        seq = state.get("_npc_seen", {}).get(nid, [])
+        from . import trails
+
+        if not said or here not in seq or trails.passed_by(w, here):
+            return                     # 鎮口、長街這種人會從門前走過的地方，走過看不到，不評
+        after = seq[len(seq) - 1 - seq[::-1].index(here) + 1:]
+        if said in after and after.index(said) > 0:
+            run.flag("T1", "追查報的地方跳過了中間待過的地方", who=w.name(nid), here=LOCATIONS[here]["name"],
+                     said=LOCATIONS[said]["name"], went=[LOCATIONS[x]["name"] for x in after[:after.index(said) + 1]],
+                     day=w.day)
+        return
 
 
 # ---------------------------------------------------------------- R6：告訴選單只列消息

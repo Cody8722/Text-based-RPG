@@ -10,11 +10,20 @@
   玩家在一個地方「問問有沒有人看到」：問得到的機率就是這裡的線索強度（夾 3～97），拖久了就問不到。
 - alarm 警戒（保留 92）：打架、偷竊被當場抓、被巡夜攔、私店被查的地方。NPC 要去那附近閒逛的，擲骰繞開（不是絕對）。
 - scent 氣味（保留 90）：特定一個人剛經過。玩家問「某某剛才是不是往這邊走了」，問得到的機率是這裡他的氣味。
+
+去向（left，第六輪試玩）：氣味只記「走過哪幾段街」，沒有方向，問到了也說不出他往哪去。
+所以每個人離開一個地方、或從一個地方門前走過時，記下「那時候他往哪裡去」——在場的人看得到的就是這個：
+left[人][地點] = [時刻, 去向]（去向是他那時要去的地方；出鎮、被帶走沒有地點的是 None）。
+玩家問「某某是不是打這兒經過」問到了，回的是這一筆（他離開這裡後的下一站），不是他現在在哪
+（現在在哪是後來又走了幾站的事，問這裡的人不會知道）。
+不經過 walk_npc、在一個時辰裡直接換了地方的（被叫去、被帶走、跑去躲），由 sync_places（時辰開頭、時辰過完、玩家每個動作之後）對照
+上一次記下的所在（at[人]）補記。只記不擲骰；舊存檔沒有就是空白，懶建立。
 """
 
 from __future__ import annotations
 
 from . import townmap
+from .world import TICKS_PER_DAY
 
 MAX = 10000
 KEEP = {"path": 99, "trail": 95, "alarm": 92, "scent": 90}
@@ -26,6 +35,7 @@ AVOID_CAP = 60           # 繞開的機率最多這麼多（還是擲骰）
 LEISURE = ("tavern", "den", "street", "market", "temple", "dock")   # 閒逛會去、繞得開的地方
 FAMILIAR_PATH = 3000     # 推薦路線「熟路」：這段路上的慣走路平均到這麼多，算得再短一些
 TRAIL_DAYS = 4           # 自己被摸了錢，幾天內還想得到去追
+LEFT_DAYS = 7            # 去向記幾天（氣味早就淡光了；留著只是讓存檔不越長越大）
 
 
 def active(w) -> bool:
@@ -33,7 +43,8 @@ def active(w) -> bool:
 
 
 def _t(w) -> dict:
-    return w.flags.setdefault("_trails", {"path": {}, "trail": {}, "alarm": {}, "scent": {}})
+    t = w.flags.setdefault("_trails", {"path": {}, "trail": {}, "alarm": {}, "scent": {}})
+    return t
 
 
 def key(a: str, b: str) -> str:
@@ -62,6 +73,92 @@ def walked(w, who: str, nodes: list[str]):
             if tr["who"] == who:
                 for e in edges:
                     _bump(tr["v"], e, ADD["trail"])
+
+
+def _place_at_node(w) -> dict:
+    c = townmap._cache(w)
+    if "place_at" not in c:
+        at: dict = {}
+        for pl in sorted(w.map.get("places", {})):
+            at.setdefault(w.map["places"][pl]["node"], pl)
+        c["place_at"] = at
+    return c["place_at"]
+
+
+def left(w, who: str, place: str, heading: str | None):
+    """who 這時候離開 place（或從它門前走過），往 heading 去。
+
+    還沒走到的（一個時辰走不完、停在路上），先記他要去的地方，等他真的走到哪裡（arrived）再改成那裡：
+    半路改了主意的，在場的人照他走的方向指的也是他後來到的地方。"""
+    if not active(w) or who == "player" or place not in w.map.get("places", {}) or place == heading:
+        return
+    t = _t(w)
+    t.setdefault("left", {}).setdefault(who, {})[place] = [w.clock, heading]
+    if heading is not None and heading in w.map["places"] and w.npcs.get(who, {}).get("location") != heading:
+        going = t.setdefault("going", {}).setdefault(who, [])
+        if place not in going:
+            going.append(place)
+
+
+def arrived(w, who: str, place: str | None):
+    """who 走到了 place：路上還沒定下去向的那幾筆，下一站就是這裡。"""
+    t = w.flags.get("_trails") or {}
+    if place is None:
+        return                    # 還在路上、或不在鎮上：路上的去向先照他要去的地方
+    going = (t.get("going") or {}).pop(who, None)
+    if not going:
+        return
+    for pl in going:
+        rec = t["left"].get(who, {}).get(pl)
+        if rec and pl != place:
+            rec[1] = place
+
+
+def walked_from(w, who: str, nodes: list[str], heading: str | None):
+    """沿 nodes 走向 heading：起點那個地方、路上經過門口的地方，都記下他往 heading 去了。"""
+    if not active(w) or not nodes:
+        return
+    at = _place_at_node(w)
+    for node in nodes[:-1] if heading and at.get(nodes[-1]) == heading else nodes:
+        if node in at:
+            left(w, who, at[node], heading)
+
+
+def sync_places(w):
+    """對照上一次記下的所在：換了地方的人記下去向，走到了的把路上還沒定的去向定下來，再記下現在的所在。
+
+    時辰開頭（玩家的動作、眼前的事把人叫走了）、時辰過完（各人做了自己的事以後）、玩家每個動作之後都對一次；
+    同一刻裡沿街走過去又被叫去別處的，只算最後到的那一處（在場的人看到的是他往那邊去）。"""
+    if not active(w):
+        return
+    t = _t(w)
+    seen = t.setdefault("at", {})
+    places = w.map.get("places", {})
+    for nid in sorted(w.npcs):
+        n = w.npcs[nid]
+        cur = n.get("location")
+        was = seen.get(nid)
+        if was is not None and was != cur:
+            rec = t.get("left", {}).get(nid, {}).get(was)
+            if not (rec and rec[0] == w.clock and cur is None and n.get("road")):
+                left(w, nid, was, cur if cur in places else None)   # 沿街走、還在路上的，walk_npc 這一刻已經記過了
+        arrived(w, nid, cur if cur in places else None)
+        if cur is None:
+            seen.pop(nid, None)
+        else:
+            seen[nid] = cur
+
+
+def passed_by(w, place: str) -> bool:
+    """這個地方的門口是不是人會走過去（不停下）的路口：鎮口、長街、市裡幾家店門口連著好幾條路。"""
+    return len(townmap._graph(w).get(townmap.door(w, place), ())) > 1
+
+
+def heading_from(w, who: str, place: str):
+    """who 最近一次離開 place 時往哪去：[時刻, 去向]；沒記到回 None。"""
+    if not active(w) or "_trails" not in w.flags:
+        return None
+    return w.flags["_trails"].get("left", {}).get(who, {}).get(place)
 
 
 def open_trail(w, fid: str, who: str, place: str | None):
@@ -123,6 +220,13 @@ def decay(w):
         fade(t["trail"][fid]["v"], KEEP["trail"])
         if not t["trail"][fid]["v"]:
             del t["trail"][fid]
+    old = w.clock - LEFT_DAYS * TICKS_PER_DAY
+    for who in list(t.get("left", {})):
+        d = t["left"][who]
+        for pl in [pl for pl, rec in d.items() if rec[0] < old]:
+            del d[pl]
+        if not d:
+            del t["left"][who]
 
 
 # ---------------------------------------------------------------- 讀
