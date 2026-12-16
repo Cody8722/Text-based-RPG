@@ -5,6 +5,9 @@
 （去過哪些地方 visits、出身、見聞錄裡聽來的事），不另存一份，也不碰 world.rng。
 
 - 認得的地方：去過的、出身熟的（BACKGROUND_KNOWN），加上人人都知道的鎮口、長街、市集。
+  沒走過卻認得的地方（人人都知道的、出身熟的），認得的不只是名字，還有「從鎮口進來怎麼走過去」：
+  那條路（鎮口到那裡最短、能路過的走法）上經過的地方也一起認得（told_ways）。
+  不然「認得長街」卻不知道從鎮口怎麼去——地圖上鎮口跟長街不一定相鄰，中間那站不認得就走不到。
 - 認得的街：任兩個認得、又是相鄰（townmap.neighbors）的地方之間那段路上的街。
 - 推薦路線：只走認得的地方當中途站，給兩三條：最快的、熟路（走自己去得多的地方）、避開
   （繞開巡夜常在的大街和衙門口；夜裡多繞一些；也繞開自己聽說最近出過事的地方；
@@ -54,9 +57,36 @@ def active(w) -> bool:
 
 # ---------------------------------------------------------------- 認得的地方與街
 
+ENTRY = "gate"              # 外地人都從鎮口進來：沒走過卻認得的地方，認得的是從這裡過去的路
+
+
+def told_places(w) -> tuple[str, ...]:
+    """沒走過也認得的地方：人人都知道的，加上出身熟的。"""
+    return tuple(COMMON_KNOWN) + tuple(BACKGROUND_KNOWN.get(w.player.get("background"), ()))
+
+
+def told_ways(w) -> list[str]:
+    """沒走過卻認得的地方，從鎮口過去那條路上經過的地方（含兩端）。
+
+    只看地圖（不看玩家的記憶、不碰亂數），照 townmap.route 的最短走法；同一張圖、同一個出身算出來一定一樣，
+    放在地圖暫存裡（不進存檔、不進雜湊）。"""
+    if not active(w) or ENTRY not in w.map.get("places", {}):
+        return []
+    c = townmap._cache(w)
+    k = ("told_ways", told_places(w))
+    if k not in c:
+        out = {ENTRY}
+        for x in k[1]:
+            if x in w.map["places"] and x != ENTRY:
+                out.add(x)
+                out.update(townmap.route(w, ENTRY, x))
+        c[k] = sorted(out)
+    return c[k]
+
+
 def known_places(w) -> list[str]:
     p = w.player
-    out = set(COMMON_KNOWN) | set(BACKGROUND_KNOWN.get(p.get("background"), ()))
+    out = set(told_places(w)) | set(told_ways(w))
     out |= set(p.get("visits", {}))
     if p.get("location"):
         out.add(p["location"])

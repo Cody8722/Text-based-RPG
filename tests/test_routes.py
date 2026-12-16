@@ -55,6 +55,30 @@ class KnownTests(unittest.TestCase):
             self.assertIn(x, kp)
         self.assertNotIn("mansion", kp)
 
+    def test_start_known_places_all_reachable(self):
+        """第六輪：認得長街、市集（或出身熟的地方），就認得從鎮口過去的路；開局每個認得的地方都走得到。
+        地圖上鎮口跟長街不一定相鄰——中間那站也在認得的路上。"""
+        for s in range(1, 41):
+            for bg in routes.BACKGROUND_KNOWN:
+                w = new_world(s, bg)
+                reach = {t["place"] for t in routes.walk_targets(w)}
+                for x in routes.known_places(w):
+                    if x != w.player["location"]:
+                        self.assertIn(x, reach, (s, bg, x))
+
+    def test_told_ways_follow_the_map(self):
+        """認得的路就是鎮口到那裡最短、能路過的走法：不穿過人家宅子、賭坊，也不另外多認得別處；不碰世界。"""
+        for s in range(1, 21):
+            w = new_world(s, "scholar")
+            h = w.state_hash()
+            ways = set(routes.told_ways(w))
+            want = {"gate"}
+            for x in routes.told_places(w):
+                want |= {x} | set(townmap.route(w, "gate", x))
+            self.assertEqual(ways, want)
+            self.assertTrue(all(townmap.passable(x) for x in ways - set(routes.told_places(w))))
+            self.assertEqual(w.state_hash(), h)
+
     def test_visited_becomes_known(self):
         w = new_world(42, "peddler")
         nb = [x for x in townmap.neighbors(w, w.player["location"]) if x not in routes.known_places(w)][0]

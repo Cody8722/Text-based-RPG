@@ -62,6 +62,10 @@
   或是選完之後完全沒交代當事人後來怎麼了；開場寫的旁人反應不是這種場面會有的（勸架的話拿去對倒在地上的人說，
   比對的是旁人反應表裡別種場面才有的說法）。
 
+- W1 認得的地方走得到（第六輪試玩）：角色認得的每個地方（人人都知道的鎮口、長街、市集，出身熟的，去過的），
+  只要這時候能自動走路，就都要列在「走去哪裡」的目的地裡（只經過認得的地方也走得到）。
+  開局就檢查一次，之後每換一個地方、多認得一個地方再查。看的是路線圖本身，不比對句子。
+
 提醒（只列在「注意」，不算未通過）：同一句旁白在一局裡出現超過「天數 × 0.5」次（數字換成 N 再比，
 「你來到……」這種必經的句子不算）。天天都會出現的敘事（住店、道別、擺攤、扛貨）應該輪著說。
 
@@ -83,12 +87,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "W1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順"}
+                "S1": "當街的場面接得順", "W1": "認得的地方走得到"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -302,6 +306,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
         names = npc_names(w)
         _absorb_heard(resp["view"], names, known)
         opts_since: tuple | None = None                   # A2：自由行動選項第一次出現時的（地點, 時刻）
+        _check_ways(run, w, state)                        # W1：開局就查一次
         fact_mark = 0                                     # R2：上一步看到第幾條事實（開局前的歷史也查一次）
         still = 0
         prev_ids: list[str] = []
@@ -414,6 +419,8 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _check_gone(run, w, aid)
             # ---- R6
             _check_tell_menu(run, w, v)
+            # ---- W1
+            _check_ways(run, w, state)
             _check_told_party(run, w, beats, aid)
             # ---- R5
             _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
@@ -1003,6 +1010,28 @@ def _check_gone(run: Run, w, aid: str):
             if what:
                 run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
                 break
+
+
+# ---------------------------------------------------------------- W1：認得的地方走得到
+def _check_ways(run: Run, w, state: dict):
+    """W1：角色認得的地方，能自動走的時候都要走得到（只經過認得的地方）。換地方、多認得一處才重查。"""
+    from . import routes
+
+    if not routes.active(w):
+        return
+    kp = tuple(routes.known_places(w))
+    key = (w.player.get("location"), kp)
+    if state.get("_ways_key") == key:
+        return
+    targets = routes.walk_targets(w)
+    if not targets and (w.pending or w.player.get("talking_to") or P.jailed(w)):
+        return                         # 這時候本來就不能自動走：等下一步再查
+    state["_ways_key"] = key
+    reach = {t["place"] for t in targets}
+    for x in kp:
+        if x != w.player.get("location") and x not in reach:
+            run.flag("W1", "認得的地方走不到", place=LOCATIONS[x]["name"],
+                     here=LOCATIONS.get(w.player.get("location"), {}).get("name"), day=w.day)
 
 
 # ---------------------------------------------------------------- R6：告訴選單只列消息
