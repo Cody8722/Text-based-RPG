@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from ..scenery import FEW, when
 from .locations import LOCATIONS
 
 # 玩家視角：見聞錄這類「玩家自己記得的事」用玩家知道的叫法——聽過名字才叫名字，不然只說身分。
@@ -686,8 +687,9 @@ PERIOD_OPENERS = [
 
 DAY_OPENERS = [
     "天亮了。雞叫了三遍，青石鎮慢慢醒過來。",
-    "新的一天。晨霧還沒散，街上已經有人在走動。",
-    "天剛濛濛亮，遠處傳來第一聲叫賣。",
+    when("新的一天。晨霧還沒散，街上已經有人在走動。", at="street", lo=FEW),
+    when("天剛濛濛亮，遠處傳來第一聲叫賣。", at="market", open=True),
+    "新的一天。晨霧還沒散，街上還是空的，只有幾聲狗叫。",
     "東邊的天泛起魚肚白，誰家的門板咿呀一聲卸了下來。",
     "又是一天。炊煙一縷一縷從屋頂升起來。",
     "天亮得很快。河上的霧散了，碼頭那邊傳來號子聲。",
@@ -696,8 +698,9 @@ DAY_OPENERS = [
 DAY_OPENERS_JAIL = ["小窗外的天色一點一點亮了。", "外頭的雞叫了，拘房裡還是一樣暗。", "一道灰白的光從高處的小窗斜斜照進來。"]
 DAY_OPENERS_RAIN = [
     "天亮了，下著小雨。青石板濕漉漉的，屋簷滴滴答答。",
-    "雨從半夜下到現在，天灰濛濛的，街上撐傘的人匆匆走過。",
-    "細雨裡，新的一天開始了。攤販們都往屋簷底下擠。",
+    when("雨從半夜下到現在，天灰濛濛的，街上撐傘的人匆匆走過。", at="street", lo=FEW),
+    "雨從半夜下到現在，天灰濛濛的，屋簷的水一串一串往下掉。",
+    when("細雨裡，新的一天開始了。攤販們都往屋簷底下擠。", at="market", open=True),
     "雨絲斜斜地飄著，連雞都叫得有氣無力。",
 ]
 

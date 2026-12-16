@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, trails, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -470,7 +470,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     elif kind == "look":
         do_look(w)
     elif kind == "wait":
-        sim.beat(w, "action", speech.pick(w, "_wait", WAIT_TEXT))
+        # 等的時候看見什麼，照眼前的樣子寫（沒人就不寫「看著來來往往的人」）
+        st = scenery.state(w, w.player["location"])
+        sim.beat(w, "action", speech.pick(w, "_wait", scenery.choose(WAIT_TEXT, st)))
         sim.advance(w, COST["wait"])
     elif kind == "work_dock":
         do_work_dock(w)
@@ -662,8 +664,8 @@ def do_move(w: World, dest: str, gated: bool = False):
     is_night = w.period in NIGHT_PERIODS
     last = visits.get(dest)
     if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != is_night:
-        desc = LOCATIONS[dest]["night" if is_night else "day"]
-        touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather))
+        desc = scenery.describe(w, dest)          # 在場人數、開沒開由此刻的狀態決定（第六輪試玩第 6 項）
+        touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather, scenery.state(w, dest)))
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
@@ -1606,8 +1608,12 @@ def _beat_player(w: World, c: str, ln: dict, loc: str):
 # ---------------- 玩家動作的文字（跨角色共用：不寫代名詞） ----------------
 HUNGER = ["你的肚子餓得咕咕叫。身上的錢已經不夠吃一頓飯了。", "又是餓著肚子的一天，走路都有點發飄。",
           "餓了好幾天，眼前一陣一陣發黑。再這樣下去撐不了多久。", "你已經記不得上一頓飽飯是什麼時候了，手腳都在發軟。"]
-WAIT_TEXT = ["你找了個地方站著，看著來來往往的人。", "你倚著牆，看了好一會兒人來人往。", "你找了塊石階坐下，讓時間慢慢過去。",
-             "你什麼也沒做，只是聽著周圍的聲音。", "你靠在簷下，數著過往的人。"]
+WAIT_TEXT = [scenery.when("你找了個地方站著，看著來來往往的人。", lo=scenery.BUSY),
+             scenery.when("你倚著牆，看了好一會兒人來人往。", lo=scenery.BUSY),
+             scenery.when("你靠在簷下，數著過往的人，前後也沒幾個。", lo=scenery.FEW, hi=scenery.FEW),
+             scenery.when("你找了個角落待著，四下一個人也沒有，只有風聲。", hi=scenery.EMPTY, night=False),
+             scenery.when("你縮在暗處等著，四下黑漆漆的，一點人聲也沒有。", hi=scenery.EMPTY, night=True),
+             "你找了塊石階坐下，讓時間慢慢過去。", "你什麼也沒做，只是聽著周圍的聲音。"]
 LEAVE_TEXT = ["{n}說還有事要忙，先走了。", "{n}看了看天色，匆匆走了。", "{n}朝你點點頭，轉身走開了。", "{n}被人叫走了。"]
 LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡的人。"]
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]

@@ -229,7 +229,9 @@ def ambient(w: World):
     from .content.locations import ambient_pool
 
     if loc in LOCATIONS and speech.chance(w, "_amb", 25):   # 純文字：不消耗 world.rng
-        pool = ambient_pool(loc, w.period in NIGHT_PERIODS, w.weather)
+        from . import scenery
+
+        pool = ambient_pool(loc, w.period in NIGHT_PERIODS, w.weather, scenery.state(w, loc))
         # 寧可不說也不重複：同一句隔好幾天才再出現
         line = speech.pick_cooled(w, f"_amb:{loc}", pool, AMBIENT_COOLDOWN)
         if line:
@@ -272,7 +274,10 @@ def day_start(w: World):
         pool = T.DAY_OPENERS_JAIL
     else:
         pool = T.DAY_OPENERS_RAIN if w.weather == "雨" else T.DAY_OPENERS
-    beat(w, "day", speech.pick(w, "_day", pool))
+    from . import scenery
+
+    # 「街上已經有人在走動」「第一聲叫賣」照那個地方此刻的樣子挑（第六輪試玩第 6 項）
+    beat(w, "day", speech.pick(w, "_day", scenery.choose_at(w, pool, w.player.get("location"))))
     for n in w.npcs.values():
         n["talks_today"] = 0
     from . import player as player_mod
