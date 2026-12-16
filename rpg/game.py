@@ -195,6 +195,7 @@ class Game:
             if self.world is None:
                 raise player_mod.ActionError("還沒開始遊戲")
             beats = player_mod.perform(self.world, action_id, text, llm=self.narrator.intent_llm())
+            self.last_beats = beats       # 原始片段（含當下在場的人）：只給 playcheck 比對描寫用，不進畫面
             self.save()
             return self.response(beats)
 

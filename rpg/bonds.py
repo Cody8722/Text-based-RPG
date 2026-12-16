@@ -784,7 +784,7 @@ def tell_signal(w):
             if how == "tell":
                 sim.beat(w, "news", f"{w.name(nid)}湊到你身邊，壓低了聲音：「{line}。」", fid)
             else:
-                who = w.name(nid) if nid in p["met"] else w.npcs[nid]["role"]
+                who = T.seen_noun(w, nid)
                 sim.beat(w, "news", f"旁邊的{who}正跟人說著：「{line}。」", fid)
             return
 

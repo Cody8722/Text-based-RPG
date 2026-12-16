@@ -116,31 +116,49 @@ def _journal(w, limit: int) -> list[dict]:
             "_sig": event_signature(latest),
         })
     out.sort(key=lambda e: (e["day"], int(e["_order"][1:]) if e["_order"][1:].isdigit() else 0), reverse=True)
-    # 最新那條聽起來是同一件事的歸成一組（不看日子：傳聞常常隔了好幾週才傳到耳邊）；
-    # 組名用組裡最新那條的 key（前端只拿來分組）。只看每一條最新的那件事，不做遞移的串連：
-    # 一個人好幾件事合成的一條，不會把不相干的事拉進同一組
-    open_group: dict[tuple, tuple[str, int]] = {}   # 特徵 → (組名, 最近一條的日子)
+    groups = _assign_groups([(e["key"], e.pop("_sig")) for e in out])
     members: dict[str, int] = {}
-    for e in out:   # 已經由新到舊排好：先遇到的當組名
-        sig = e.pop("_sig")
+    for e in out:
         e.pop("_order")
-        if not sig:
-            e["group"] = e["key"]        # 沒有可比的特徵：自成一組（每一條都有組名，前端不用猜 null）
-            members[e["key"]] = members.get(e["key"], 0) + 1
-            continue
-        g = open_group.get(sig)
-        if g:
-            gid = g[0]
-        else:
-            gid = e["key"]
-        open_group[sig] = (gid, e["day"])
-        e["group"] = gid
-        members[gid] = members.get(gid, 0) + 1
+        e["group"] = groups[e["key"]]
+        members[e["group"]] = members.get(e["group"], 0) + 1
     for e in out:
         e["versions"] = members[e["group"]]     # 這一組有幾種說法；1＝只有這一條
     if len(out) > limit:   # 太舊的放掉，但玩家自己釘選或標記過的一定留著
         out = out[:limit] + [e for e in out[limit:] if e["pin"] or e["mark"]]
     return out
+
+
+def _assign_groups(items: list[tuple]) -> dict[str, str]:
+    """「聽起來是同一件事」怎麼認（見聞錄與地圖圖釘共用這一條規則）：items 是由新到舊的 (key, 特徵)。
+    最新那條聽起來是同一件事的歸成一組（不看日子：傳聞常常隔了好幾週才傳到耳邊）；
+    組名用組裡最新那條的 key。只看每一條最新的那件事，不做遞移的串連：
+    一個人好幾件事合成的一條，不會把不相干的事拉進同一組。沒有可比特徵的自成一組。"""
+    open_group: dict[tuple, str] = {}
+    out = {}
+    for key, sig in items:
+        if not sig:
+            out[key] = key
+            continue
+        out[key] = open_group.setdefault(sig, key)
+    return out
+
+
+def _story_order(w, facts: list[dict]) -> tuple:
+    latest = facts[-1]
+    return (w.display_day(latest["day"]), int(latest["id"][1:]) if latest["id"][1:].isdigit() else 0)
+
+
+def event_groups(w, stories: list[list[dict]], pos: dict | None = None) -> list[list[list[dict]]]:
+    """把玩家知道的故事照「聽起來是同一件事」分組（跟見聞錄的 group 一樣）。回傳每一組的故事，組與組、組內都由新到舊。"""
+    pos = pos if pos is not None else learned_order(w)
+    stories = sorted(stories, key=lambda fs: _story_order(w, fs), reverse=True)
+    keyed = [(entry_key(w, fs, pos), fs) for fs in stories]
+    groups = _assign_groups([(k, event_signature(fs[-1])) for k, fs in keyed])
+    out: dict[str, list] = {}
+    for k, fs in keyed:
+        out.setdefault(groups[k], []).append(fs)
+    return list(out.values())
 
 
 def entry_key(w, facts: list[dict], pos: dict | None = None) -> str:

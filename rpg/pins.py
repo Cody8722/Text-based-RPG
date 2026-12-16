@@ -6,8 +6,9 @@
 - 傳聞圖釘：見聞錄裡一件事（以故事為單位，跟見聞錄同一個 key）有地點，就在那裡插一根釘。
   釘是一團模糊的墨點：角色去過、認得的地方墨點小；只聽人說過、沒去過的地方墨點大，
   而且畫在大概的方位（偏開一點，偏多少由這件事的代號決定，每次打開都一樣）。越舊越淡，太舊的不插。
-  已經有下文（證實或推翻）的事不插：那已經不是「沒解開的問題」。自己出手、自己借還的事和平常的借還瑣事也不插
-  （欠債另外列在處境裡）；玩家在見聞錄釘選過的一定插。
+  已經有下文（證實或推翻）的事不插：那已經不是「沒解開的問題」。玩家自己是當事人的事不插（欠債另外列在處境裡）。
+  只插「新鮮事」：照世界給這件事的份量與它是不是私事判斷（newsworthy），不列事情的種類；玩家在見聞錄釘選過的一定插。
+  同一件事（幾種說法、隔幾天又傳回來）只插一根：「同一件事怎麼認」跟見聞錄的分組是同一條規則（view.event_groups）。
   傳聞本來就可能說錯地方：釘照角色最後聽到的那個說法插，不照真相。
 - 警戒：最近出過事（打架、抓到賊、罰夜禁……）的釘另外標成警戒。
 - 自己的處境：欠誰的錢（在哪借的）、誰欠自己的錢、身子不好手上又沒藥時藥鋪在哪（要認得藥鋪）。
@@ -33,7 +34,7 @@ HEARD_BLUR = 2.6       # 只聽說過的地方：墨點半徑（格）
 HEARD_DRIFT = 2.0      # 只聽說過的地方：最多偏開幾格
 ALARM_DAYS = 5         # 幾天內出的事算警戒
 ALARM_TYPES = set(routes.TROUBLE_TYPES) | {"theft"}   # 出事的：偷、打、吵、罰
-ROUTINE_TYPES = {"player_work", "loan", "loan_repaid", "debt_warning", "need", "trained", "help_money"}   # 平常的借還與瑣事不插釘
+NEWS_IMPORTANCE = 3    # 世界給的份量到這裡才算新鮮事（1 瑣碎、2 個人日常、3 起有人出了事；見 newsworthy）
 SICK_HEALTH = 60       # 身子低於這個、手上又沒藥，就把藥鋪標出來
 
 
@@ -74,7 +75,21 @@ def entry_places(w, facts: list[dict]) -> list[dict]:
     return [{"id": pl, "name": LOCATIONS.get(pl, {}).get("name", pl)} for pl in _story_places(w, facts)]
 
 
+def newsworthy(f: dict) -> bool:
+    """這件事算不算鎮上的「新鮮事」：照世界自己給這件事的份量（importance，鎮民挑什麼話題來講也看它）
+    與它是不是兩三個人之間的私事（secrecy private：借錢、難處、承諾、看病、自家小買賣……）。
+    不列事情的種類：行商照常進鎮、某人賭輸幾文、被請吃飯，份量本來就輕，自然不插。"""
+    return f["importance"] >= NEWS_IMPORTANCE and f["secrecy"] != "private"
+
+
+def _own(w, facts: list[dict]) -> bool:
+    """玩家自己是這件事的當事人：照玩家自己的版本（view.story_people），或事實裡本來就有玩家。"""
+    return any("player" in f["roles"].values() or "player" in view.story_people(w, f) for f in facts)
+
+
 def rumor_pins(w) -> list[dict]:
+    """傳聞圖釘：一件事（玩家認為是同一件事的幾種說法、隔幾天又傳回來的同一件事）只插一根，插在最新那個說法的地方。
+    「同一件事怎麼認」跟見聞錄的 group 是同一條規則（view.event_groups，只看玩家聽得到的特徵，不讀傳聞指回哪一條）。"""
     if not routes.active(w):
         return []
     places = w.map["places"]
@@ -83,20 +98,23 @@ def rumor_pins(w) -> list[dict]:
     pos = view.learned_order(w)
     out = []
     with T.player_view(w):
-        for facts in speech.stories_of(w, "player").values():
+        for group in view.event_groups(w, list(speech.stories_of(w, "player").values()), pos):
+            facts_all = [f for fs in group for f in fs]
+            pinned = any(marks.get(f["id"], {}).get("pin") for f in facts_all)
+            # 玩家自己的事（自己出手、自己吃虧、自己借還，連同別人傳走了樣的版本）不插：處境那一塊另外列
+            if not pinned and (_own(w, facts_all) or not any(newsworthy(f) for f in facts_all)):
+                continue
+            # 有下文（證實或推翻）的事，已經不是沒解開的問題
+            if not pinned and any(verdicts.entry_verdict(w, fs) for fs in group):
+                continue
+            facts = next((fs for fs in group if _story_places(w, fs)), None)    # 最新的、有地點的那個說法
+            if facts is None:
+                continue
             latest = facts[-1]
-            pls = _story_places(w, facts)
-            if not pls:
-                continue
-            pl = pls[0]
-            key = view.entry_key(w, facts, pos)
-            pinned = any(marks.get(f["id"], {}).get("pin") for f in facts)
-            # 自己的事（自己出手、自己借還）不用插釘：處境那一塊另外列；平常的借還瑣事也不插。玩家釘選的照插
-            own = any("player" in f["roles"].values() for f in facts)
-            if not pinned and (own or latest["type"] in ROUTINE_TYPES):
-                continue
-            age = w.day - latest["day"]
-            if not pinned and (age > PIN_DAYS or verdicts.entry_verdict(w, facts)):
+            pl = _story_places(w, facts)[0]
+            key = view.entry_key(w, group[0], pos)          # 跟見聞錄這一組的 group 同名，前端拿來跳過去
+            age = w.day - max(fs[-1]["day"] for fs in group)
+            if not pinned and age > PIN_DAYS:
                 continue
             x, y = places[pl]["xy"]
             if pl in known:
@@ -115,6 +133,7 @@ def rumor_pins(w) -> list[dict]:
                 "ink": _fade(age),
                 "day": w.display_day(latest["day"]),
                 "text": _short(T.fact_text(w, latest)),
+                **({"versions": len(group)} if len(group) > 1 else {}),
                 **({"alarm": True} if alarm else {}),
                 **({"pin": True} if pinned else {}),
                 "_age": age,

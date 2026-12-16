@@ -645,22 +645,23 @@ def mark_daily(w):
 
 
 # ---------------------------------------------------------------- 鎮外的衝擊
+# start／end 是一件事的內容，跟其他事實的文字一樣不帶句尾標點（句號由說出口、寫進見聞錄的那一層加）
 SHOCKS = {
     "herb_short": {"days": (2, 3), "demand": {"med": 0.4},
                    "start": "上游的藥材船遲遲沒到，濟世堂的藥櫃空了好幾格，藥價跟著往上翻",
-                   "end": "藥材船總算靠了岸，濟世堂的藥櫃又補上了。"},
+                   "end": "藥材船總算靠了岸，濟世堂的藥櫃又補上了"},
     "levy": {"days": (2, 3), "demand": {"lore": 0.5, "trade": 0.2},
              "start": "衙門貼出告示加徵一筆糧錢，家家戶戶都得掏錢，米價也跟著漲了",
-             "end": "徵糧的差役走了，米價慢慢落了回來。"},
+             "end": "徵糧的差役走了，米價慢慢落了回來"},
     "refugees": {"days": (2, 3), "demand": {"med": 0.2},
                  "start": "鄰鎮發了水，一撥逃難的人沿著官道進了鎮，土地廟一下子擠滿了人",
-                 "end": "逃難的人有的往下一站去了，土地廟清靜了些。"},
+                 "end": "逃難的人有的往下一站去了，土地廟清靜了些"},
     "convoy": {"days": (2, 2), "demand": {"trade": 0.3, "lore": 0.2},
                "start": "一支過路的鏢隊在孫記客棧歇腳，正招人手看車搬貨，客棧的房錢也跟著漲了",
-               "end": "鏢隊一早上了路，客棧空了下來。"},
+               "end": "鏢隊一早上了路，客棧空了下來"},
     "cold_wave": {"days": (2, 3), "demand": {"med": 0.3},
                   "start": "這幾天忽冷忽熱，鎮上不少人著了風寒，咳嗽聲此起彼落",
-                  "end": "天氣穩了下來，街上咳嗽的人少了。"},
+                  "end": "天氣穩了下來，街上咳嗽的人少了"},
 }
 SHOCK_GAP = (4, 6)      # 一次衝擊開始之後，至少隔幾天才可能有下一次
 SHOCK_DUE_PCT = 60      # 到期之後每天擲一次要不要來（不排定哪一天一定來；平均間隔約跟舊的五到七天一樣）
@@ -672,6 +673,7 @@ def active_shock(w) -> dict | None:
 
 
 def announce(w, text: str, kind: str, start: bool):
+    text = T.bare(text)
     fid = w.add_fact("news", {}, data={"text": text, "shock": kind, "phase": "start" if start else "end"},
                      importance=3 if start else 1)
     for nid, n in w.npcs.items():
@@ -681,7 +683,7 @@ def announce(w, text: str, kind: str, start: bool):
 
     if w.player.get("arrived", True) and not jailed(w):
         w.learn("player", fid, "town")
-        sim.beat(w, "news", text if text.endswith("。") else text + "。", fid)
+        sim.beat(w, "news", text + "。", fid)
     return fid
 
 
