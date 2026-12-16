@@ -311,6 +311,7 @@
       const card = el("div", "mm-plan" + (i === 0 ? " on" : ""));
       card.append(el("b", null, `${pl.name}　約${pl.time || "片刻"}`),
                   el("p", "via", pl.via.length ? `經過${pl.via.join("、")}` : "直接過去"));
+      if (pl.gates) card.append(el("p", "via", `夜裡坊門關著，路上要過${pl.gates}道門`));
       if ((pl.busy_skipped || []).length) card.append(el("p", "via", `繞開你記得這時候人很多的${pl.busy_skipped.join("、")}`));
       const go = el("button", null, "走過去");
       go.onclick = () => { $("#mapbox").hidden = true; act(`${t.id}:${pl.kind}`); };

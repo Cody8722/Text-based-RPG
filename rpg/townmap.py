@@ -250,6 +250,7 @@ def walk_npc(w, n: dict, target: str | None):
     if node_ticks(w, start, goal) <= TICKS_PER_PERIOD:
         if start != goal:
             trails.walked(w, n["id"], walk_path(w, start, goal))
+            trails.walked_from(w, n["id"], walk_path(w, start, goal), target)
         n["location"] = target
         n.pop("road", None)
         return
@@ -261,6 +262,7 @@ def walk_npc(w, n: dict, target: str | None):
             break
         stop = node
     trails.walked(w, n["id"], walk_path(w, start, stop))
+    trails.walked_from(w, n["id"], walk_path(w, start, stop), target)
     n["location"] = None
     n["road"] = stop
 
