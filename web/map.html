@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>青石鎮・輿圖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/map.css">
+</head>
+<body>
+<header class="map-bar">
+  <h1>青石鎮輿圖</h1>
+  <form id="seed-form" class="seed-form">
+    <label>種子 <input id="seed" type="number" min="1" step="1" inputmode="numeric"></label>
+    <button type="submit">看圖</button>
+    <button type="button" id="seed-random">換一個</button>
+  </form>
+  <p id="map-info" class="map-info" aria-live="polite"></p>
+</header>
+<main class="map-wrap">
+  <svg id="map" class="map" role="img" aria-label="鎮的水墨地圖" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="map-tools" role="group" aria-label="縮放">
+    <button type="button" id="zoom-in" title="放大" aria-label="放大">＋</button>
+    <button type="button" id="zoom-out" title="縮小" aria-label="縮小">－</button>
+    <button type="button" id="zoom-fit" title="回到全鎮" aria-label="回到全鎮">全</button>
+  </div>
+  <div class="compass" aria-hidden="true"><span>北</span>↑</div>
+  <p id="map-error" class="map-error" hidden></p>
+</main>
+<p class="map-note">這是開局前就長好的鎮的平面圖，只能看、拖、縮放。滑鼠拖曳移動、滾輪縮放；手機上單指拖、雙指縮放。</p>
+<script src="/static/map.js"></script>
+</body>
+</html>

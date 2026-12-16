@@ -109,6 +109,7 @@ rpg/
                   地圖自己的亂數 `map:{seed}`，不碰 world.rng；目前還沒接進世界（`python -m rpg.cli mapgen --seed N --svg 地圖.svg --log`）
   mapsvg.py       把地圖畫成上帝視角的除錯 SVG（看圖工具用；會看到所有地點，不給玩家）
   mapdecor.py     地圖的畫面裝飾（顯示層）：坊裡的屋舍院落巷弄、鎮外的路田村渡口、山形；自己的亂數、不進世界不進存檔
+  mapview.py      地圖給網頁的平面圖投影（只有形狀、公開的地點招牌與畫面裝飾；不給街道圖節點、邊長、生成細節）；/api/map/preview?seed=N
   herbstats.py    上山採藥的統計（`python -m rpg.cli herbs --seeds 100 --days 60`；採到幾把、採錯率依趟數分段；只印數字）
   market.py       鎮上的行情：擺攤客流（需求×口碑×競爭×力氣）、同行反應、藥價與原因、鎮外衝擊、挨餓與露宿、賒帳與施捨
   intent.py       自由行動的理解：一句話→結構化意圖（詞表解析；LLM 只能在候選之間選）
@@ -124,7 +125,7 @@ rpg/
     npcs.py       人物定義、初始人際、閒聊台詞                ← 劇透
     text.py       所有模板文字（事實句、目擊句、外表線索、算命、氣氛通知……）
     nature.py     東西的種類與性質、感官、概念、作用方式、固定技能池、天賦詞表   ← kinds 與放置部分會劇透
-web/              index.html / style.css / app.js（原生 JS，無框架、無建置步驟）
+web/              index.html / style.css / app.js（原生 JS，無框架、無建置步驟）；map.html / map.css / map.js 是鎮的水墨輿圖小頁（/map.html?seed=N，只能看、拖、縮放）
 tests/            新引擎的測試（見第 7 節）
 legacy/           舊 MVP 與它的測試
 docs/reviews/     舊 MVP 的審查文件
