@@ -892,7 +892,7 @@ def overhear(w: World, loc: str, chance: float):
         if fid:
             w.learn("player", fid, t)
             body = speech.spoken(w, w.facts[fid], speaker=t, listener="others", owner=t)
-            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), s=body), fid)
+            sim.beat(w, "overheard", T.fill(speech.pick(w, "_overhear", OVERHEAR), n=T.seen_name(w, t), np=T.seen_noun(w, t), s=body), fid)
             return
 
 
@@ -1630,7 +1630,8 @@ LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡�
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]
 LOOK_SAME_EMPTY = ["這裡還是沒什麼人。", "四下依舊空蕩蕩的。"]
 LOOK_EMPTY = ["你四處看了看，這裡現在沒什麼人。", "四下空蕩蕩的，只有風。", "這會兒一個人影也沒有。"]
-OVERHEAR = ["隔壁桌的{n}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
+# {n}：能單獨站著的叫法（不認識的人是「一個某某」）；{np}：接在修飾語後面的叫法（只接身分，見 text.seen_noun）
+OVERHEAR = ["隔壁桌的{np}說得正起勁：「{s}。」", "{n}跟旁人咬著耳朵，你聽見一句：「……{s}……」", "{n}的嗓門不小：「你們知道嗎？{s}！」"]
 NOTICE_TYPES = {"arrest", "evicted", "death", "trader", "property_seized", "fled", "theft_report", "fire"}
 # 偷東西的文字照「當下在場的人」挑（第五輪試玩：老闆不在仍寫「趁他轉身招呼客人」、店裡只有老闆一人卻「幾隻手把你架了出去」）。
 # 每一句標著它需要的場面：owner_busy＝主人在、旁邊還有客人；crowd＝旁邊至少兩個人；someone＝旁邊有人；alone＝四下沒人；None＝都行。
