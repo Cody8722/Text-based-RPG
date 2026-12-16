@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from . import speech
 from .content.text import _loc
+from .content import text as T
 
 CONFESS_TYPES = ("theft",)
 RECENT_DAYS = 8               # 這麼多天以前的事，見面不會再翻出來
@@ -52,7 +53,7 @@ def confession(w, nid: str) -> str | None:
         if line is None and w.roll_logged("confess", pct(w, nid), who=nid, fact=f["id"]):
             w.learn("player", f["id"], nid)
             amt = f["data"].get("amount", 0)
-            body = speech.pick(w, nid, LINES).format(when=speech.when(w, speech.event_day(w, f)), place=_loc(f["place"]), amt=amt)
+            body = T.fill(speech.pick(w, nid, LINES), when=speech.when(w, speech.event_day(w, f)), place=_loc(f["place"]), amt=amt)
             line = f"{w.name(nid)}{speech.pick(w, nid, LOOK)}：「{body}」"
     return line
 

@@ -36,7 +36,7 @@ def note_exchange(w, nid: str):
     if now != before and now in FOOTPRINT_TIERS and nid in w.npcs:
         from .player import footprint
 
-        footprint(w, FOOTPRINT_TIERS[now].format(n=w.name(nid)), key=f"fam:{nid}:{now}")
+        footprint(w, T.fill(FOOTPRINT_TIERS[now], n=w.name(nid)), key=f"fam:{nid}:{now}")
 
 
 BRUSH = {"stonewall": "接連打聽，被敷衍了", "weary": "問得太多，被打發了", "rebuff": "碰了釘子"}
@@ -123,14 +123,14 @@ def observe(w, nid: str, announce: bool = False, why: str | None = None):
         told = old.setdefault("told", [])
         if announce and up and lv in bonds.UNLOCK_LINES and lv not in told:
             told.append(lv)
-            sim.beat(w, "rapport", speech.pick(w, f"_unlock:{lv}", bonds.unlock_lines(w, nid, lv)).format(n=w.name(nid)))
+            sim.beat(w, "rapport", T.fill(speech.pick(w, f"_unlock:{lv}", bonds.unlock_lines(w, nid, lv)), n=w.name(nid)))
     if band == old["band"]:
         return
     warmer = band > old["band"]
     old.update({"band": band, "day": w.day, "change": {"dir": "warmer" if warmer else "cooler", "day": w.day}})
     if announce:
         tpl = speech.pick(w, "_rapport", T.RAPPORT_SHIFT["warmer" if warmer else "cooler"])
-        sim.beat(w, "rapport", tpl.format(n=w.name(nid)))
+        sim.beat(w, "rapport", T.fill(tpl, n=w.name(nid)))
 
 
 def after_action(w, partners: set[str], why: str | None = None):

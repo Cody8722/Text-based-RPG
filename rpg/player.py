@@ -556,7 +556,7 @@ def partner_left(w: World):
     elif not here:
         p["talking_to"] = None
         if not _seen_gone(w, nid):
-            sim.beat(w, "action", speech.pick(w, "_leave", LEAVE_TEXT).format(n=w.name(nid)), gone=nid)
+            sim.beat(w, "action", T.fill(speech.pick(w, "_leave", LEAVE_TEXT), n=w.name(nid)), gone=nid)
 
 
 def after_action(w: World):
@@ -829,7 +829,7 @@ def do_work_dock(w: World):
     w.hurt("player", 4)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
-    sim.beat(w, "action", speech.pick(w, "_dock", DOCK_DONE).format(pay=pay)
+    sim.beat(w, "action", T.fill(speech.pick(w, "_dock", DOCK_DONE), pay=pay)
              + ("你手腳發軟，扛得比別人慢，工頭少算了你一些。" if weak else ""))
     footprint(w, f"頭一回在河埠頭扛貨，換來{pay}文。", key="work:dock")
     for nid in w.present_npcs("dock"):
@@ -917,7 +917,7 @@ def do_trailask(w: World, fid: str):
         sid = w.add_fact("trail_seen", {"who": thief}, place=loc, data={}, causes=[fid], secrecy="private",
                          importance=2, known_by=["player"])
         asker = next((T.seen_name(w, x) for x in w.present_npcs(loc) if x != thief), "一個路人")
-        sim.beat(w, "action", speech.pick(w, "_trail_hit", TRAIL_HIT).format(who=T.seen_name(w, thief), asker=asker), sid)
+        sim.beat(w, "action", T.fill(speech.pick(w, "_trail_hit", TRAIL_HIT), who=T.seen_name(w, thief), asker=asker), sid)
     else:
         sim.beat(w, "action", speech.pick(w, "_trail_miss", TRAIL_MISS))
     sim.advance(w, COST["look"])
@@ -937,9 +937,9 @@ def do_trace(w: World, nid: str):
         n = w.npcs[nid]
         there = n.get("location") or townmap.nearest_place(w, n.get("road"))
         where = "往" + LOCATIONS[there]["name"] + "那邊去了" if there and there != loc else "沒走遠"
-        sim.beat(w, "action", TRACE_HIT.format(who=who, where=where))
+        sim.beat(w, "action", T.fill(TRACE_HIT, who=who, where=where))
     else:
-        sim.beat(w, "action", speech.pick(w, "_trace_miss", TRACE_MISS).format(who=who))
+        sim.beat(w, "action", T.fill(speech.pick(w, "_trace_miss", TRACE_MISS), who=who))
     sim.advance(w, COST["look"])
 
 
@@ -953,7 +953,7 @@ def privshop_actions(w: World) -> list[dict]:
     if s["kind"] == "wine" and s.get("stock") and p["money"] >= privshop.PLAYER_WINE:
         return [act_("privwine", f"跟{who}要一碗私酒（{privshop.PLAYER_WINE}文）", "here")]
     if s["kind"] == "gamble":
-        return [act_(f"privbet:{bet}", f"跟{who}的小賭局押{bet}文", "here") for bet in (5, 10) if p["money"] >= bet]
+        return [act_(f"privbet:{bet}", f"跟{T.of(who)}小賭局押{bet}文", "here") for bet in (5, 10) if p["money"] >= bet]
     return []
 
 
@@ -967,7 +967,7 @@ def do_privwine(w: World):
     w.transfer("player", s["who"], privshop.PLAYER_WINE, why="privshop_wine")
     s["stock"] -= 1
     w.adjust_opinion(s["who"], "player", 2)
-    sim.beat(w, "action", speech.pick(w, "_privwine", PRIV_WINE).format(who=who))
+    sim.beat(w, "action", T.fill(speech.pick(w, "_privwine", PRIV_WINE), who=who))
     overhear(w, s["loc"], 0.5)
     sim.advance(w, COST["drink"])
 
@@ -1179,7 +1179,7 @@ def do_steal(w: World):
         w.flags.setdefault("_undiscovered", []).append(fid)
         # 剛得手，這裡暫時不能再下手：錢少了很快會被發現
         watched[loc] = w.clock + TICKS_PER_PERIOD * 3
-        text = speech.pick(w, "_steal_ok", steal_lines(STEAL_OK, sc)).format(
+        text = T.fill(speech.pick(w, "_steal_ok", steal_lines(STEAL_OK, sc)), 
             amt=got, v=w.name(victim) if victim in p["met"] else "掌櫃")
         if watchers:
             text += speech.pick(w, "_steal_eye", ["……你好像感覺到有一道視線落在你背上。", "轉身時，你瞥見角落有人飛快地別開了臉。"])
@@ -1200,12 +1200,12 @@ def do_steal(w: World):
         catcher = victim if here else steal_catcher(w, sc["others"])
         pool = STEAL_CAUGHT_OWNER if here else STEAL_CAUGHT
         c = T.seen_name(w, catcher)
-        sim.beat(w, "action", speech.pick(w, "_steal_bad", steal_lines(pool, sc)).format(v=c, c=c), fid)
+        sim.beat(w, "action", T.fill(speech.pick(w, "_steal_bad", steal_lines(pool, sc)), v=c, c=c), fid)
         if loc != "street":
             p["location"] = "street"
             p["talking_to"] = None
             outs = steal_lines(STEAL_OUT, sc)
-            line = speech.pick(w, "_steal_out", outs) if len(sc["others"]) + here >= 2 else STEAL_OUT_ONE.format(c=c)
+            line = speech.pick(w, "_steal_out", outs) if len(sc["others"]) + here >= 2 else T.fill(STEAL_OUT_ONE, c=c)
             sim.beat(w, "action", line)
     sim.advance(w, COST["steal"])
 
@@ -1219,7 +1219,7 @@ def jail_day(w: World):
     sim.beat(w, "action", speech.pick(w, "_jail", pool))
     sounds = [x for x in JAIL_SOUNDS if ("{zhao}" not in x or w.free("zhao")) and ("{li}" not in x or w.free("xiaoli"))]
     if speech.chance(w, "_jail", 70):
-        sim.beat(w, "ambient", speech.pick(w, "_jail_sound", sounds).format(zhao=T.seen_name(w, "zhao"), li=T.seen_name(w, "xiaoli")))
+        sim.beat(w, "ambient", T.fill(speech.pick(w, "_jail_sound", sounds), zhao=T.seen_name(w, "zhao"), li=T.seen_name(w, "xiaoli")))
     sim.advance_to_next_dawn(w)
     check_release(w)
     if not jailed(w):

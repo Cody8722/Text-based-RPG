@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 from . import sim, speech
+from .content import text as T
 
 CRIME_TYPES = ("theft", "theft_report", "caught_stealing")
 SHIFT_COST = (8, 14)          # 第二個、第三個以後的人：捕頭對你的信任掉多少
@@ -81,7 +82,7 @@ def accuse(w, nid: str, report_id: str, ref: str):
     prior = player_claims(w, crime)
     z, r = w.name(nid), w.name(ref)
     if ref in prior:
-        _say(w, nid, speech.pick(w, nid, REPEAT).format(z=z, r=r))
+        _say(w, nid, T.fill(speech.pick(w, nid, REPEAT), z=z, r=r))
         return
     true_thief = w.facts[crime]["roles"].get("thief") if crime in w.facts else None
     loc = w.player["location"]
@@ -95,16 +96,16 @@ def accuse(w, nid: str, report_id: str, ref: str):
     w.flags.setdefault("_inquiries", []).append({"fid": fid, "accused": ref, "crime": crime, "victim": victim,
                                                  "due": w.day + INQUIRY_DAYS, "shift": len(prior)})
     if not prior:
-        _say(w, nid, FIRST.format(z=z, r=r))
+        _say(w, nid, T.fill(FIRST, z=z, r=r))
         return
     if any(_dropped(w, crime, x) for x in prior):
         w.adjust_opinion("zhao", "player", -SHIFT_AFTER_DROP)
     if len(prior) == 1:
         w.adjust_opinion("zhao", "player", -SHIFT_COST[0])
-        _say(w, nid, speech.pick(w, nid, SHIFT).format(z=z, p=w.name(prior[0]), r=r))
+        _say(w, nid, T.fill(speech.pick(w, nid, SHIFT), z=z, p=w.name(prior[0]), r=r))
         return
     w.adjust_opinion("zhao", "player", -SHIFT_COST[1])
-    _say(w, nid, speech.pick(w, nid, WILD).format(z=z, ps="、".join(w.name(x) for x in prior[-3:]), r=r))
+    _say(w, nid, T.fill(speech.pick(w, nid, WILD), z=z, ps="、".join(w.name(x) for x in prior[-3:]), r=r))
     if len(prior) + 1 == WILD_AT:     # 只傳一次：「那個外地人一連咬了三個人」
         wid = w.add_fact("wild_accusations", {"accuser": "player", "victim": victim}, place=loc,
                          data={"count": len(prior) + 1, "crime": crime}, secrecy="public", importance=3,
@@ -169,7 +170,7 @@ def conclude(w):
                 case["status"] = "pending_arrest"
                 sim.do_arrest(w, case["id"], acc)
                 if case.get("arrested") == acc:
-                    sim.beat(w, "notice", FOUND.format(a=w.name(acc)))
+                    sim.beat(w, "notice", T.fill(FOUND, a=w.name(acc)))
                 continue
         did = w.add_fact("inquiry_dropped", {"guard": "zhao", "accused": acc, "accuser": "player", "victim": inq["victim"]},
                          place="yamen", data={"crime": inq["crime"]}, secrecy="public", importance=2,
@@ -179,7 +180,7 @@ def conclude(w):
             case.setdefault("cleared", []).append(acc)
         if acc in w.npcs and w.active(acc):
             w.learn(acc, did, "zhao")
-        sim.beat(w, "notice", speech.pick(w, "zhao", DROPPED).format(a=w.name(acc)), did)
+        sim.beat(w, "notice", T.fill(speech.pick(w, "zhao", DROPPED), a=w.name(acc)), did)
     w.flags["_inquiries"] = keep
 
 
@@ -331,21 +332,21 @@ def remark(w, nid: str) -> str | None:
             guilty = did_it(w, nid, f["data"].get("crime"))
             # 做了的人多半也喊冤：臉色不是探針，看不出誰真有做
             pool = FACE_GUILTY if guilty and not speech.chance(w, nid, 60) else FACE_INNOCENT
-            return speech.pick(w, nid, pool).format(n=name, v=w.name(r.get("victim")))
+            return T.fill(speech.pick(w, nid, pool), n=name, v=w.name(r.get("victim")))
         if t == "false_accusation":
             if r.get("accused") == nid:
-                return speech.pick(w, nid, FACE_FRAMED).format(n=name)
+                return T.fill(speech.pick(w, nid, FACE_FRAMED), n=name)
             if speech.chance(w, nid, 45 + n["traits"]["gossip"] * 4):
-                return speech.pick(w, nid, HEARD_FALSE).format(n=name, a=w.name(r.get("accused")))
+                return T.fill(speech.pick(w, nid, HEARD_FALSE), n=name, a=w.name(r.get("accused")))
             continue
         if t == "accusation_upheld":
             if r.get("victim") == nid:
-                return speech.pick(w, nid, THANK_UPHELD).format(n=name)
+                return T.fill(speech.pick(w, nid, THANK_UPHELD), n=name)
             if nid != r.get("accused") and speech.chance(w, nid, 30 + n["traits"]["gossip"] * 4):
-                return speech.pick(w, nid, NOD_UPHELD).format(n=name)
+                return T.fill(speech.pick(w, nid, NOD_UPHELD), n=name)
             continue
         if t == "wild_accusations" and nid != "zhao" and speech.chance(w, nid, 40 + n["traits"]["gossip"] * 4):
-            return speech.pick(w, nid, HEARD_WILD).format(n=name)
+            return T.fill(speech.pick(w, nid, HEARD_WILD), n=name)
         if t == "denial" and r.get("who") != nid and speech.chance(w, nid, 40 + n["traits"]["gossip"] * 4):
-            return speech.pick(w, nid, HEARD_DENIAL).format(n=name, a=w.name(r.get("who")))
+            return T.fill(speech.pick(w, nid, HEARD_DENIAL), n=name, a=w.name(r.get("who")))
     return None

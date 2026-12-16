@@ -397,7 +397,7 @@ def asked_again(w, nid, kind: str, arg: str = "") -> int:
 
 def wear_out(w, nid, opinion_cost: int = 0):
     """問煩了：對方結束談話。"""
-    sim.beat(w, "action", speech.pick(w, nid, WEARY_BED if w.npcs[nid].get("bedridden") else WEARY).format(n=w.name(nid)))
+    sim.beat(w, "action", T.fill(speech.pick(w, nid, WEARY_BED if w.npcs[nid].get("bedridden") else WEARY), n=w.name(nid)))
     rapport.brushed_off(w, nid, "weary")
     if opinion_cost:
         w.adjust_opinion(nid, "player", -opinion_cost)
@@ -420,7 +420,7 @@ def do_talk(w, action_id, text=None):
     p = w.player
     if kind == "end_talk":
         p["talking_to"] = None
-        sim.beat(w, "action", speech.pick(w, "_bye", BYE).format(n=w.name(nid)))
+        sim.beat(w, "action", T.fill(speech.pick(w, "_bye", BYE), n=w.name(nid)))
         return
     handler = HANDLERS.get(kind)
     if handler:
@@ -434,7 +434,7 @@ def do_talk(w, action_id, text=None):
             handler(w, nid, arg)
         if convo.get("late") and convo["turns"] >= LATE_TURNS and p.get("talking_to") == nid:
             p["talking_to"] = None
-            sim.beat(w, "action", speech.pick(w, nid, LATE_CLOSE).format(n=w.name(nid)))
+            sim.beat(w, "action", T.fill(speech.pick(w, nid, LATE_CLOSE), n=w.name(nid)))
             return
     if p.get("talking_to") and kind not in FREE_KINDS:
         sim.advance(w, 1)
@@ -488,7 +488,7 @@ def chat_scene(w, nid) -> str:
         mood = "stressed"
     else:
         mood = tier(w, nid)
-    reaction = speech.pick(w, nid, T.CHAT_REACTION[mood]).format(n=w.name(nid))
+    reaction = T.fill(speech.pick(w, nid, T.CHAT_REACTION[mood]), n=w.name(nid))
     return f"{frame}，你和{w.name(nid)}聊起{topic}。{reaction}"
 
 
@@ -674,7 +674,7 @@ def notice_hesitation(w, nid: str, fid: str, kind: str):
     if not lvl or not w.roll(NOTICE_PCT[kind][lvl]):
         return
     # 天賦起作用時標成「天賦」片段，玩家看得出這是自己那份本事察覺到的
-    sim.beat(w, "talent", speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]).format(n=w.name(nid)))
+    sim.beat(w, "talent", T.fill(speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]), n=w.name(nid)))
     w.player["knows"][fid]["doubt"] = kind
 
 
@@ -684,7 +684,7 @@ def notice_holding_back(w, nid: str):
     lvl = min(2, mind.sense(w.player, "insight"))
     if not lvl or not w.roll(NOTICE_PCT["hold"][lvl]):
         return
-    sim.beat(w, "talent", speech.pick(w, f"_hold:{nid}", HOLDING_BACK).format(n=w.name(nid)))
+    sim.beat(w, "talent", T.fill(speech.pick(w, f"_hold:{nid}", HOLDING_BACK), n=w.name(nid)))
 
 
 NOTHING_NEW = ["「最近？沒什麼新鮮的。」", "「該說的都說了，鎮上這幾天就這樣。」", "「我知道的，你大概也都聽過了。」",
@@ -745,7 +745,7 @@ def h_ask_about(w, nid, ref, named: bool = False):
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
     shared = 0
     cold_to_you = w.opinion(nid, "player") < -30
-    feel_line = speech.pick(w, nid, FEEL[band]).format(t=w.npcs[ref]["call"] if named else T.known_label(w, ref), s=w.name(nid)) + "。"
+    feel_line = T.fill(speech.pick(w, nid, FEEL[band]), t=w.npcs[ref]["call"] if named else T.known_label(w, ref), s=w.name(nid)) + "。"
     # 對方先衝著你來（嫌你問東問西、根本不想理你）：就不再寫他聽到那個名字時神情怎麼變——兩種臉色擺在一起讀起來是矛盾的
     n0 = len(w.feed)
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
@@ -768,7 +768,7 @@ def h_ask_about(w, nid, ref, named: bool = False):
         if ref in w.npcs and (w.rng.random() < 0.7 or band in ("respect", "like")):
             # 跟上面寫神情用同一組門檻：神情軟下來，接的就是好話
             key = "warm" if band in ("respect", "like") else "cold" if band in ("hate", "dislike") else "neutral"
-            line = speech.pick(w, nid, T.IMPRESSION[key]).format(t=w.name(ref), role=w.npcs[ref]["role"])
+            line = T.fill(speech.pick(w, nid, T.IMPRESSION[key]), t=w.name(ref), role=w.npcs[ref]["role"])
             say(w, nid, f"{w.name(nid)}：{line}")
         else:
             say(w, nid, f"{w.name(nid)}：{voice(w, nid, 'deflect')}")
@@ -866,7 +866,7 @@ def h_tell(w, nid, fid):
         say(w, nid, f"{w.name(nid)}的臉色沉了下來：「你別胡說。」")
         w.adjust_opinion(nid, "player", -5)
     else:
-        say(w, nid, speech.pick(w, nid, HEARD_IT).format(n=w.name(nid)))
+        say(w, nid, T.fill(speech.pick(w, nid, HEARD_IT), n=w.name(nid)))
         w.adjust_opinion(nid, "player", 1)
 
 
@@ -1082,7 +1082,7 @@ def h_ask_loan(w, nid, _):
         elif before:
             kind, d = before
             pool = LATE_BEFORE if kind == "late" else FORGIVEN_BEFORE
-            say(w, nid, speech.pick(w, nid, pool).format(n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
+            say(w, nid, T.fill(speech.pick(w, nid, pool), n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
         elif not friend:
             say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
         else:

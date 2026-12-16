@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import random
-from string import Formatter
 
 from .content import text as T
 
@@ -309,13 +308,6 @@ def self_told(f: dict, speaker: str | None) -> bool:
     return bool(speaker) and f["roles"].get(SELF_ROLE.get(f["type"], "")) == speaker
 
 
-class _Safe(Formatter):
-    def get_value(self, key, args, kwargs):
-        if key not in kwargs:
-            raise KeyError(key)
-        return kwargs[key]
-
-
 def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", timed: bool = True,
            owner: str | None = None) -> str:
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
@@ -352,7 +344,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     if f["type"] == "arrival" and vals.get("who", "").startswith("一個"):
         tpl = ARRIVAL_NAMELESS      # 玩家叫不出名字的生面孔：不替他報名字
     try:
-        return _Safe().format(tpl, **vals) + T.slant_tail(f) + T.because_tail(w, f, speaker=speaker, listener=listener)
+        return T.fill(tpl, **vals) + T.slant_tail(f) + T.because_tail(w, f, speaker=speaker, listener=listener)
     except (KeyError, IndexError, ValueError):
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
 
@@ -445,10 +437,10 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         victims = _names(n, refs)
         span = "幾天" if steals[-1]["day"] - steals[0]["day"] <= 4 else "陣子"
         if len(set(refs)) == 1:
-            tpl = pick(w, owner, [f"{s}這{span}老是打{victims}那份錢的主意", f"{s}這{span}一再把手伸向{victims}的錢"])
+            tpl = pick(w, owner, [f"{s}這{span}老是打{victims}那份錢的主意", f"{s}這{span}一再把手伸向{T.of(victims)}錢"])
         else:
             tpl = pick(w, owner, [f"{s}這{span}手腳不乾淨，{victims}那兒都伸過手",
-                                  f"{victims}的錢，{s}這{span}都動過念頭",
+                                  f"{T.of(victims)}錢，{s}這{span}都動過念頭",
                                   f"{s}這{span}到處伸手，{victims}都差點遭殃"])
         if len(caught) >= 2:
             tpl += f"，光是當場被逮住就有{cn(len(caught))}回"
@@ -645,7 +637,7 @@ def source_phrase(w, nid, f) -> str:
         return pick(w, nid, SOURCE[src], optional=True) or ""
     if src in w.npcs and src != nid and chance(w, nid, 50):
         line = pick(w, nid, SOURCE["npc"], optional=True)
-        return line.format(x=w.name(src)) if line else ""
+        return T.fill(line, x=w.name(src)) if line else ""
     return ""
 
 
@@ -744,7 +736,7 @@ def overheard(w, a: str, b: str, f: dict, speaker: str, listener: str) -> str:
         pool = OVERHEARD_HUSH
     else:
         pool = OVERHEARD_PLAIN
-    frame = pick(w, "_overheard", pool).format(a=a, b=b)
+    frame = T.fill(pick(w, "_overheard", pool), a=a, b=b)
     return f"{frame}「{T.fact_text(w, f, speaker=speaker, listener=listener)}」"
 
 
@@ -941,7 +933,7 @@ def deed_remark(w, nid) -> str | None:
         heard = ""          # 自己就在這件事裡：不說「聽說」
     else:
         heard_pool = DEED_HEARD["npc"] if src in w.npcs else DEED_HEARD.get(src, DEED_HEARD["town"])
-        heard = pick(w, nid, heard_pool).format(x=w.name(src) if src in w.npcs else "")
+        heard = T.fill(pick(w, nid, heard_pool), x=w.name(src) if src in w.npcs else "")
     body = story_text(w, mine, speaker=nid, owner=nid)
     tail = pick(w, nid, DEED_TAIL[mood], optional=True) or ""
     # 聽來的才用問句跟你求證；親眼看見、自己在場的，就是直說

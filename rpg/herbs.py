@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 from . import sim, speech
+from .content import text as T
 
 TOOL = "herb_tools"
 TOOL_NAME = "一把藥鋤和一隻藥簍"
@@ -195,10 +196,10 @@ def gather(w):
         else:
             how = speech.pick(w, "_gather_how", GATHER_HOW)
         # 採到幾把是玩家自己數的（認錯的也算進去，自己分不出來）
-        sim.beat(w, "action", speech.pick(w, "_gather", GATHER_DONE).format(n=n, how=how))
+        sim.beat(w, "action", T.fill(speech.pick(w, "_gather", GATHER_DONE), n=n, how=how))
     else:
         why = "雨下個不停，山路又濕又滑" if w.weather == "雨" else "好找的都被人挖過了"
-        sim.beat(w, "action", GATHER_NONE.format(why=why))
+        sim.beat(w, "action", T.fill(GATHER_NONE, why=why))
     if w.roll_logged("herb_tool_break", CRUDE_BREAK_PCT if crude(w) else TOOL_BREAK_PCT, crude=crude(w)):
         made = crude(w)
         lose_tools(w)

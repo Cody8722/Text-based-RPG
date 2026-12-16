@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from . import sim, speech
+from .content import text as T
 
 ASK_SAME_NPC = 3        # 今天向同一個人打聽到第幾個人，對方開始反問
 ASK_SAME_NPC_STONEWALL = 4   # 到第幾個人，對方乾脆敷衍
@@ -54,14 +55,14 @@ def on_ask(w, nid: str, ref: str) -> str:
     if asked_here >= ASK_SAME_NPC_STONEWALL:
         mood = "stonewall"
         w.adjust_opinion(nid, "player", -3)
-        _say(w, nid, speech.pick(w, nid, STONEWALL).format(n=w.name(nid)))
+        _say(w, nid, T.fill(speech.pick(w, nid, STONEWALL), n=w.name(nid)))
         from . import rapport
 
         rapport.brushed_off(w, nid, "stonewall")     # 跟其他拒答一樣留痕：對方臉色、你的人物頁
     elif asked_here >= ASK_SAME_NPC:
         mood = "question"
         w.adjust_opinion(nid, "player", -2)
-        _say(w, nid, speech.pick(w, nid, QUESTION).format(n=w.name(nid)))
+        _say(w, nid, T.fill(speech.pick(w, nid, QUESTION), n=w.name(nid)))
     _maybe_spread(w, h)
     return mood
 
@@ -120,7 +121,7 @@ def remark(w, nid: str) -> str | None:
         done[f"fact:{fid}"] = 1
         about = f["roles"].get("about")
         if about == nid:
-            return speech.pick(w, nid, WARY_FACE).format(n=w.name(nid))
+            return T.fill(speech.pick(w, nid, WARY_FACE), n=w.name(nid))
         if speech.chance(w, nid, 30 + n["traits"]["gossip"] * 5):
-            return speech.pick(w, nid, HEARD).format(n=w.name(nid), a=w.name(about))
+            return T.fill(speech.pick(w, nid, HEARD), n=w.name(nid), a=w.name(about))
     return None

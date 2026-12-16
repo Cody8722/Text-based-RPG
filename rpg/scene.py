@@ -265,7 +265,7 @@ def _grudge_line(w, a: str, v: str) -> str:
     shout = GRUDGE_SHOUT.get(cause["type"], GRUDGE_DEFAULT) if cause else GRUDGE_DEFAULT
     if cause and cause["id"] in w.player["knows"]:
         # 玩家聽過那件事：想得起來的是玩家自己的版本
-        shout += REMEMBER.format(text=speech.spoken(w, cause, listener="player", owner="_scene"))
+        shout += T.fill(REMEMBER, text=speech.spoken(w, cause, listener="player", owner="_scene"))
     return shout
 
 
@@ -286,7 +286,7 @@ def beating_text(w, pd: dict) -> str:
     out = [head, bystanders(w, place, (a, v), names, refs, "threat" if mode == "threat" else "fight")]
     lvl = tie_level(w, v)
     if lvl is not None:
-        out.append((TIE.get(min(5, lvl)) or TIE_MET).format(v=lv))
+        out.append(T.fill((TIE.get(min(5, lvl)) or TIE_MET), v=lv))
     return "".join(out)
 
 
@@ -319,7 +319,7 @@ def _tie(w, v: str, name: str) -> str:
     lvl = tie_level(w, v)
     if lvl is None:
         return ""
-    return (TIE.get(min(5, lvl)) or TIE_MET).format(v=name)
+    return T.fill((TIE.get(min(5, lvl)) or TIE_MET), v=name)
 
 
 QUARREL_SHOUT = {
