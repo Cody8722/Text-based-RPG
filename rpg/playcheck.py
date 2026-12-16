@@ -37,7 +37,7 @@
 - R1 閒話與轉告讀得通（試玩抓到的「讀起來怪」寫成規則，修好的不再跑回來）：
   把對方自己經歷的事列成「告訴他」的選項；有人把玩家自己做的平常事（察看、被請吃飯）當成要小心的消息講給玩家聽；
   同一個人在同一段對話裡把同一筆失竊說成兩個犯人；引號沒配對、兩段引號黏在一起、說話沒有引號、
-  同一段字連著重複、「……起就躺在床上」少了起點；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
+  同一段字連著重複、「……起就躺在床上」少了起點；引號一開口就是標點或引號裡是空的（該說的事說不出來）；見聞錄寫「某人」，但這件事裡的人玩家其實都認得；
   「告訴」的對象是這件事的任何當事人（失主、抓賊的、被抓的、賊本人、債主；合併起來的故事也算）；
   「告訴」的句子出現「把……的事告訴了」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」；
   稱呼填進句子的接縫讀不通：「的的」（身分本身以「的」結尾又接「的」），同一句旁白裡同一種不認識的人
@@ -408,6 +408,7 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
+            _check_quote_open(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
             _check_own_news(run, w, beats, aid, before["knows"])
             # ---- R4
@@ -656,6 +657,17 @@ MARKER = re.compile(r"（[^（）」]{1,8}）")
 EYE_ASK = re.compile(r"(?:我親眼看見的|當時我就在旁邊|那天我可就在旁邊|看得清清楚楚)[^。」]*？")
 HEARSAY_VICTIM = re.compile(r"(?:滿街都在說|我聽說了|都跟我講了|聽[^，。「」]{1,6}說)，[^。」]*?"
                             r"(?:揍了我|打了我|打傷了我|對我動了手|跟我動了手|把我打|偷走了我|順走了我)")
+
+
+QUOTE_EMPTY_OPEN = re.compile(r"「[。，、；！？]|「」")
+
+
+def _check_quote_open(run: Run, w, beats, aid: str):
+    """R1：引號一開口就是標點，或引號裡什麼都沒有——該說的那件事說不出來（說話的主體是空的），
+    只剩加上去的句號和結尾語（試玩：被抓的小偷見面說「「。這年頭，肯伸手的人不多了。」」）。"""
+    for b in beats:
+        if QUOTE_EMPTY_OPEN.search(b["text"]):
+            run.flag("R1", "引號一開口就是標點（話裡該說的事是空的）", text=b["text"][:160], action=aid, day=w.day)
 
 
 def _check_gossip_voice(run: Run, w, beats, aid: str):
