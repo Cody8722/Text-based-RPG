@@ -659,6 +659,8 @@ def do_move(w: World, dest: str, gated: bool = False):
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
     visits[dest] = [w.clock, is_night]
+    from . import pins
+    pins.note_crowd(w, dest)      # 人多人少：角色自己看到的，記在 player["crowd"]（角色的認知）
     # 走路的這段工夫裡在目的地發生的事（路人小事、撞見的場面），寫在「你來到……」之後：
     # 人還沒到，不該先看到當地的景象（第三輪試玩）。換日的那句清晨仍在最前面。
     arrive = w.feed.pop()

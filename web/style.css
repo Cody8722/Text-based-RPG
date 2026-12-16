@@ -287,6 +287,13 @@ button.slot:hover { border-color: var(--accent); }
 .mm-list button.on { background: #a33a2a; color: #fbf3e6; border-color: #a33a2a; }
 .mm-plan { border: 1px solid #e0d4ba; border-radius: 4px; padding: 8px; margin: 8px 0; }
 .mm-plan.on { border-color: #a33a2a; }
+#mymap .pin { cursor: pointer; }
+#mymap .pin.focus circle:last-child { stroke: #a33a2a; stroke-width: 2; r: 4; }
+.mm-needs { margin-top: 10px; }
+.mm-need { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; cursor: pointer; background: #fff;
+  border: 1px solid #e0d4ba; border-left: 3px solid #a33a2a; border-radius: 3px; padding: 4px 8px; margin: 4px 0; }
+.pin-text { font-size: 14px; margin: 4px 0 8px; }
+.jplaces .jplace { opacity: 1; text-decoration: underline dotted; }
 .mm-plan .via { font-size: 13px; color: #6a5f52; margin: 4px 0 6px; }
 .walk-note { font-size: 13px; color: #6a5f52; margin: 4px 0; }
 @media (max-width: 640px) {
