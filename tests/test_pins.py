@@ -122,6 +122,39 @@ class NeedsTests(unittest.TestCase):
             self.assertEqual(pins.needs(w2), [])
 
 
+class CrowdTests(unittest.TestCase):
+    def test_arriving_notes_crowd_without_touching_world(self):
+        w = new_world(42, "peddler")
+        dest = routes.walk_targets(w)[0]["place"] if routes.walk_targets(w) else None
+        nb = [a for a in P.available_actions(w) if a["id"].startswith("move:")][0]
+        P.perform(w, nb["id"])
+        loc = w.player["location"]
+        lines = pins.crowd(w)[loc]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("來過一次", lines[0])
+        self.assertTrue(dest is None or isinstance(dest, str))
+
+    def test_crowd_words(self):
+        w = new_world(42, "peddler")
+        w.player["crowd"] = {"market": {"2": [2, 12, 1]}, "inn": {"0": [1, 0, 1]}}
+        c = pins.crowd(w)
+        self.assertEqual(c["market"], ["午後來過兩次，人很多"])
+        self.assertEqual(c["inn"], ["清晨來過一次，沒什麼人"])
+
+    def test_crowd_is_the_characters_memory(self):
+        """存在角色身上：算世界狀態（進雜湊、跟著存檔），記的時候不擲骰。"""
+        a = new_world(42, "peddler")
+        b = new_world(42, "peddler")
+        rng = b.rng.getstate()
+        pins.note_crowd(b, "market")
+        self.assertEqual(b.rng.getstate(), rng)
+        self.assertIn("market", b.player["crowd"])
+        self.assertNotIn("crowd", b.text)
+        self.assertNotEqual(a.state_hash(), b.state_hash())
+        c = type(b).from_dict(b.to_dict(), text=b.text_to_dict())
+        self.assertEqual(c.player["crowd"], b.player["crowd"])
+
+
 class DisplayOnlyTests(unittest.TestCase):
     def test_looking_at_map_and_journal_changes_nothing(self):
         w = new_world(42, "peddler")

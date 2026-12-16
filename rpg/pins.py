@@ -12,6 +12,9 @@
 - 警戒：最近出過事（打架、抓到賊、罰夜禁……）的釘另外標成警戒。
 - 自己的處境：欠誰的錢（在哪借的）、誰欠自己的錢、身子不好手上又沒藥時藥鋪在哪（要認得藥鋪）。
 - 見聞錄連到地點：見聞錄每一條附上它提到的地方（places），前端可以從那一條跳到地圖上的釘。
+- 人多人少：角色每到一個地方，記下那個時辰眼前有幾個人（player["crowd"]，Cody 2026-12-16 定：存在角色身上，
+  算角色的認知、在世界雜湊裡，之後推薦路線可以用到）。地圖上只說角色自己看到的，例如「午後來過兩次，人很多」。
+  記這筆不擲骰、不碰 world.rng；圖釘、處境、見聞錄連結仍然只是推出來的顯示。
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import hashlib
 
 from . import routes, speech, verdicts, view
 from .content import text as T
-from .content.locations import LOCATIONS
+from .content.locations import LOCATIONS, PERIODS
 
 PIN_DAYS = 20          # 幾天以前的事就不插釘了
 FRESH_DAYS = 3         # 這幾天內的事墨最濃
@@ -150,4 +153,41 @@ def needs(w) -> list[dict]:
                     f"{T.ref_name(w, ln['borrower'])}欠你{ln['due_amount']}文（在這裡借出去的）")
     if p["health"] < SICK_HEALTH and p["inventory"].get("medicine", 0) <= 0:
         add("medicine", "pharmacy", "身子不好，手上沒藥")
+    return out
+
+
+# ---------------------------------------------------------------- 人多人少（角色的認知）
+CROWD_WORDS = ((0, "沒什麼人"), (2, "有幾個人"), (5, "人很多"))   # 平均看到幾個人以上 → 說法
+TIMES = {1: "一次", 2: "兩次", 3: "三次"}
+
+
+def note_crowd(w, loc: str) -> None:
+    """角色到了 loc：記下這個時辰眼前有幾個人（角色自己看到的）。寫在 player["crowd"]，不擲骰。"""
+    if not routes.active(w) or loc not in w.map.get("places", {}):
+        return
+    seen = len(w.present_npcs(loc))
+    rec = w.player.setdefault("crowd", {}).setdefault(loc, {}).setdefault(str(w.period), [0, 0, 0])
+    rec[0] += 1            # 來過幾次
+    rec[1] += seen         # 一共看到幾個人
+    rec[2] = w.day         # 最近一次
+
+
+def _crowd_word(avg: float) -> str:
+    word = CROWD_WORDS[0][1]
+    for lo, wd in CROWD_WORDS:
+        if avg >= lo:
+            word = wd
+    return word
+
+
+def crowd(w) -> dict:
+    """{地點: ["午後來過兩次，人很多", ...]}，照時辰排。只有角色自己去過、看過的。"""
+    out = {}
+    for loc, per in sorted(w.player.get("crowd", {}).items()):
+        lines = []
+        for k in sorted(per, key=int):
+            n, total, _ = per[k]
+            lines.append(f"{PERIODS[int(k)]}來過{TIMES.get(n, f'{n}次')}，{_crowd_word(total / n)}")
+        if lines:
+            out[loc] = lines
     return out

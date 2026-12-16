@@ -270,6 +270,7 @@
     const box = $("#mm-plans");
     box.replaceChildren(el("h4", null, p.known ? p.name : `${p.name}一帶（只是聽說）`),
                         el("p", "pin-text", p.day ? `${dayLabel(p.day)}　${p.text}` : p.text));
+    for (const c of (mapData.crowd || {})[p.place] || []) box.append(el("p", "via", c));
     if (mapData.targets.some((t) => t.place === p.place)) {
       const b = el("button", null, `往${p.name}去`);
       b.onclick = () => pickPlace(p.place);
@@ -318,6 +319,11 @@
       box.append(card);
     });
     drawRoute(t.plans[0]);
+    const crowd = (mapData.crowd || {})[pid];
+    if (crowd && crowd.length) {
+      box.append(el("h5", null, "你來過時看到的"));
+      for (const c of crowd) box.append(el("p", "pin-text", c));
+    }
     const heard = (mapData.pins || []).filter((p) => p.place === pid && p.known);
     if (heard.length) {
       box.append(el("h5", null, "聽說這裡出過的事"));

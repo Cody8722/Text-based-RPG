@@ -124,6 +124,7 @@ def player_map(w) -> dict:
     full["walk"] = routes.view(w)
     full["pins"] = pins.rumor_pins(w)       # 傳聞圖釘（第 8 支）
     full["needs"] = pins.needs(w)           # 自己的處境
+    full["crowd"] = {k: v for k, v in pins.crowd(w).items() if k in full["places"]}   # 去過時看到的人多人少
     return full
 
 
