@@ -294,8 +294,10 @@ def gate_shut_text(w, here: str, dest: str, aim: str) -> str:
             around = f"附近只有{T.seen_name(w, people[0])}還沒睡"
         else:
             around = "附近還有幾個人沒睡"
-        if errand:
+        if errand and aim == "pharmacy":
             hint = "你是急著去抓藥的，這個理由守門的多半聽得進去"
+        elif errand:
+            hint = "你身上帶著病，這個理由守門的多半聽得進去"
         elif bonds.stage(w) >= 2:
             hint = "這一帶認得你的人不少，敲門說說情興許能過"
         elif prowess(w) >= 6:
@@ -306,9 +308,8 @@ def gate_shut_text(w, here: str, dest: str, aim: str) -> str:
         if nights <= 1:
             # 頭一回在夜裡碰上這道門關著：整個交代（門怎麼關的、離天亮多久、身邊有誰、能怎麼辦）
             return f"得出入{gate}。{wet}門閂從裡頭插上了，{inside}。{_until_dawn(w)}，{around}。{hint}。"
-        # 以前的晚上也在這道門前被擋過：從「第幾個晚上」說起，眼前的樣子併成一句；能怎麼辦只在是急事時再提
-        tail = f"。{hint}。" if errand else "。"
-        return f"得出入{gate}，這是你第{_nth(nights)}個晚上被這道門擋住，{wet}{inside}，{_until_dawn(w)}，{around}{tail}"
+        # 以前的晚上也在這道門前被擋過：從「第幾個晚上」說起，眼前的樣子併成一句；能怎麼辦頭一晚已經交代過
+        return f"得出入{gate}，這是你第{_nth(nights)}個晚上被這道門擋住，{wet}{inside}，{_until_dawn(w)}，{around}。"
     # 今晚又走到這道門前：說的是這一回跟上一回之間變了什麼，再加上今晚第幾回
     since = _since(done)
     count = f"這是今晚第{_nth(n)}回走到這道門前"
@@ -342,8 +343,10 @@ def gate_leave_text(w, here: str, aim: str) -> str:
     if n > 1:
         head += f"，今晚這已是第{_nth(n)}回在這道門前折返"
     go = f"{'冒著雨' if rain else '轉身'}退回{place}"
-    if night.errand(w, "player", aim):
+    if aim == "pharmacy":
         after = "藥只好等天亮再去抓了"
+    elif aim and night.errand(w, "player", aim):
+        after = f"拖著病，去{LOCATIONS.get(aim, {}).get('name', '那裡')}的事也只好等天亮"
     elif aim:
         after = f"去{LOCATIONS.get(aim, {}).get('name', '那裡')}的事只好等天亮"
     else:
