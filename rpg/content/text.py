@@ -108,6 +108,18 @@ def seen_name(w, ref):
     return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
 
 
+def seen_noun(w, ref):
+    """接在修飾語後面（「巡夜的＿」「旁邊的＿」「背著小包袱的＿」）怎麼叫這個人：認識的叫名字，沒對上臉的只說身分。
+    跟 seen_name 的差別：seen_name 給不認識的人「一個某某」，那是能單獨站著的說法；放在「的」後面就成了
+    「巡夜的一個巡檢所捕頭」。修飾語已經把人指出來了，後面只接身分本身。"""
+    if ref == "player":
+        return "你"
+    n = w.npcs.get(ref) if ref else None
+    if not n:
+        return _n(w, ref)
+    return n["call"] if ref in w.player["met"] else n["role"]
+
+
 def of(name: str) -> str:
     """「某人的」：身分本身以「的」結尾（替人收帳的）就不再疊一個「的」。"""
     return name if name.endswith("的") else name + "的"
@@ -292,6 +304,13 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
             return "你"     # 當面講到聽的人自己：叫「你」
         return seen_name(w, ref) if as_seen else _n(w, ref)
 
+    def gn(k):
+        """接在修飾語後面（「錢袋的＿」「巡夜的＿」）的叫法：親眼看到時不認識的人只接身分，不接「一個某某」。"""
+        ref = r.get(k)
+        if as_seen and ref and ref != speaker and ref != listener and ref != "player":
+            return seen_noun(w, ref)
+        return g(k)
+
     amt = d.get("amount")
     if t == "grudge":
         reason = _self_ref(w, d.get("reason", ""), speaker)
@@ -329,7 +348,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
             return f"{g('thief')}摸了{g('victim')}的錢袋想跑，被{g('catcher')}當場攔了下來。"
         return f"{g('thief')}想偷{g('victim')}的錢，被當場撞破。"
     if t == "thief_stopped":
-        return f"{g('helper')}在{_loc(f['place'])}攔下了摸走{g('target')}錢袋的{g('attacker')}，錢都還了回去。"
+        return f"{g('helper')}在{_loc(f['place'])}攔下了摸走{g('target')}錢袋的{gn('attacker')}，錢都還了回去。"
     if t == "quarrel":
         tail = ""
         if r.get("mediator"):
@@ -381,9 +400,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "private_shop_fined":
         what = {"wine": "私酒", "gamble": "小賭局", "pawn": "私下放錢"}.get(d.get("kind"), "私下的買賣")
         tail = "，沒賣完的酒也被拎走了" if d.get("seized") else ""
-        return f"{g('who')}在家裡的{what}被巡檢所的{g('guard')}查到，罰了{d.get('amount', 0)}文，只好收了{tail}。"
+        return f"{g('who')}在家裡的{what}被上門巡查的{gn('guard')}查到，罰了{d.get('amount', 0)}文，只好收了{tail}。"
     if t == "curfew_fine":
-        return f"{g('who')}深夜在街上被巡夜的{g('guard')}攔下，罰了{d.get('amount', 0)}文。"
+        return f"{g('who')}深夜在街上被巡夜的{gn('guard')}攔下，罰了{d.get('amount', 0)}文。"
     if t == "fled":
         how = "搭船" if d.get("via") == "boat" else "趁天沒亮出了鎮口"
         return f"{g('who')}{how}離開了青石鎮，沒說要去哪。"
@@ -420,7 +439,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"在{_loc(f['place'])}找到{d.get('what', '一點痕跡')}，看起來跟{g('suspect')}有關。"
     # ---- 說出口的話的後果（rpg/accuse.py、prying.py、promises.py）
     if t == "case_solved":
-        return f"偷{g('victim')}錢的{g('thief')}被抓了，贓款也從身上搜了出來。"
+        return f"偷{g('victim')}錢的{gn('thief')}被抓了，贓款也從身上搜了出來。"
     if t == "accusation_upheld":
         return f"{g('accuser')}當初跟捕頭指認{g('accused')}偷了{g('victim')}的錢，指認得沒錯。"
     if t == "false_accusation":
