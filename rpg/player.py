@@ -632,7 +632,9 @@ def check_collapse(w: World):
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
-def do_move(w: World, dest: str, gated: bool = False):
+def do_move(w: World, dest: str, gated: bool = False, before: int = 0):
+    """走到 dest。gated：已經在坊門前過了門（說情成了、翻過牆）；before：門前那一刻的事已經說完、
+    敲門翻牆還要花的格數——先讓這段工夫過去，再照「出發那一刻」的世界看這段路（撞不撞上巡夜）。"""
     opens = LOCATIONS[dest].get("open")
     if opens and w.period not in opens:
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
@@ -648,6 +650,10 @@ def do_move(w: World, dest: str, gated: bool = False):
             w.text["gate_night"] = w.day
             sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
         return
+    if before:
+        sim.advance(w, before)
+        if w.pending:             # 門前那段工夫裡眼前出了事：先顧眼前
+            return
     if night.curfew(w):
         curfew_patrol(w, dest)
     ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
@@ -696,28 +702,29 @@ def curfew_patrol(w: World, dest: str):
 
 
 def resolve_ward_gate(w: World, pd: dict, choice: str):
+    """在關著的坊門前選了說情、翻牆或回頭。
+
+    先後順序：門前那一刻（深夜、門關著、夜禁中）就決定過不過得去、會不會被巡夜撞見（擲骰、罰錢都在這一刻），
+    說完這一刻發生的事，才讓敲門、翻牆、走路的工夫往前推。往前推的時候跨過了天亮，換日的那幾句自然排在後面，
+    清晨的總結裡的錢數也已經是罰過之後的。不要先推時間再擲骰：推完可能已經天亮、門開了、巡夜也收了。"""
     dest = pd["dest"]
     p = w.player
     if p["location"] != pd.get("place"):
         return
     if choice == "plead":
-        sim.advance(w, GATE_TICKS["plead"])
-        if w.pending:
-            return
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
         if w.roll_logged("ward_plead", pct, place=p["location"]):
             sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
-            do_move(w, dest, gated=True)
+            do_move(w, dest, gated=True, before=GATE_TICKS["plead"])
         else:
             sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
+            sim.advance(w, GATE_TICKS["plead"])
     elif choice == "climb":
-        sim.advance(w, GATE_TICKS["climb"])
-        if w.pending:
-            return
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
             w.hurt("player", 3)
             sim.beat(w, "action", "你攀著牆頭往上爬，腳下一滑摔了下來，蹭破了一塊皮。")
+            sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
         if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
@@ -727,7 +734,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
                      + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
         else:
             sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
-        do_move(w, dest, gated=True)
+        do_move(w, dest, gated=True, before=GATE_TICKS["climb"])
     else:
         sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
 
