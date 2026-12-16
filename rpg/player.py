@@ -119,6 +119,10 @@ TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
 PEND_TICKS = {"comfort": 3, "accept": 4}
 GATE_TICKS = {"plead": 1, "climb": 2}     # 深夜在關著的坊門前：敲門說情、翻牆（night.py）
+GATE_SHUT = ["坊門已經上了閂，門縫裡透不出一點光。", "坊門早落了閂，門洞裡黑沉沉的。", "到了坊門前，兩扇門板合得嚴嚴的。",
+             "坊門關了，門上的鐵環冷冰冰的。"]
+GATE_AGAIN = ["坊門還閂著。", "又走到坊門前，門還是閂得死死的。", "坊門依舊緊閉，裡外都沒有動靜。",
+              "門閂一動也沒動過。", "還是那道關著的坊門。"]
 
 
 def action_ticks(aid: str, w: World | None = None):
@@ -637,7 +641,12 @@ def do_move(w: World, dest: str, gated: bool = False):
     if not gated and night.gate_shut(w) and night.crosses_gate(w, p["location"], dest):
         # 深夜坊門關了：走到門前才知道，要不要過、怎麼過由玩家決定（說情、翻牆、回頭，都是擲骰）
         w.pending = {"kind": "ward_gate", "dest": dest, "place": p["location"]}
-        sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。坊門已經上了閂，門縫裡透不出一點光。")
+        # 同一夜第一次碰上才整句交代；再走到門前只短短一句、輪著說（措辭的記性，放 World.text）
+        if w.text.get("gate_night") == w.day:
+            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，" + speech.pick(w, "_gate_again", GATE_AGAIN))
+        else:
+            w.text["gate_night"] = w.day
+            sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。" + speech.pick(w, "_gate_shut", GATE_SHUT))
         return
     if night.curfew(w):
         curfew_patrol(w, dest)
