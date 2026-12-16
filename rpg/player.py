@@ -698,7 +698,7 @@ def curfew_patrol(w: World, dest: str):
     if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, place=loc):
         return
     guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
-    who = T.seen_name(w, guard)
+    who = T.seen_noun(w, guard)          # 接在「巡夜的」後面
     errand = night.errand(w, "player", dest)
     if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
         sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。")
@@ -738,7 +738,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
             guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
             got = night.fine(w, "player", guard)
-            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_name(w, guard)}。"
+            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
                      + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
         else:
             sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")

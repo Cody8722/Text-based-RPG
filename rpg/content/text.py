@@ -108,6 +108,18 @@ def seen_name(w, ref):
     return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
 
 
+def seen_noun(w, ref):
+    """接在修飾語後面（「巡夜的＿」「旁邊的＿」「背著小包袱的＿」）怎麼叫這個人：認識的叫名字，沒對上臉的只說身分。
+    跟 seen_name 的差別：seen_name 給不認識的人「一個某某」，那是能單獨站著的說法；放在「的」後面就成了
+    「巡夜的一個巡檢所捕頭」。修飾語已經把人指出來了，後面只接身分本身。"""
+    if ref == "player":
+        return "你"
+    n = w.npcs.get(ref) if ref else None
+    if not n:
+        return _n(w, ref)
+    return n["call"] if ref in w.player["met"] else n["role"]
+
+
 def of(name: str) -> str:
     """「某人的」：身分本身以「的」結尾（替人收帳的）就不再疊一個「的」。"""
     return name if name.endswith("的") else name + "的"
