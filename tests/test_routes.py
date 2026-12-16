@@ -117,6 +117,59 @@ class KnownTests(unittest.TestCase):
         self.assertIsNone(view.build(w, [])["walk"])
 
 
+class NightGateRouteTests(unittest.TestCase):
+    """第六輪試玩第 2 項：深夜坊門關著，推薦路線把要過的關門算進去；「避開人多」不會比「最快」多敲門。"""
+
+    def nights(self, n=30):
+        for s in range(1, n + 1):
+            for bg in ("peddler", "scholar", "escort"):
+                w = new_world(s, bg)
+                while w.period != 5:
+                    sim.advance(w, 1)
+                    w.pending = None
+                for loc in w.map["places"]:          # 量路線：當作哪裡都去過（中途站最多）
+                    w.player.setdefault("visits", {})[loc] = [w.clock - 1, True]
+                yield w
+
+    def test_avoid_not_more_gates_than_fast(self):
+        worse = total = 0
+        for w in self.nights():
+            src = w.player["location"]
+            for dest in routes.known_places(w):
+                if dest == src:
+                    continue
+                g = {}
+                for k in ("fast", "avoid"):
+                    h = routes._shortest(w, src, dest, k)
+                    if h:
+                        g[k] = routes.shut_gates(w, src, h)
+                if len(g) == 2:
+                    total += 1
+                    worse += g["avoid"] > g["fast"]
+        self.assertGreater(total, 100)
+        self.assertLess(worse / total, 0.01, (worse, total))
+
+    def test_plans_report_shut_gates_only_at_night(self):
+        w = new_world(3, "peddler")
+        for t in routes.walk_targets(w):
+            for pl in t["plans"]:
+                self.assertEqual(pl["gates"], 0, "白天坊門開著")
+        found = False
+        for w in self.nights(6):
+            for t in routes.walk_targets(w):
+                for pl in t["plans"]:
+                    self.assertEqual(pl["gates"], routes.shut_gates(w, w.player["location"], pl["hops"]))
+                    found = found or pl["gates"] > 0
+        self.assertTrue(found)
+
+    def test_gate_cost_uses_only_what_the_map_shows(self):
+        """算坊門只看兩個地方在不在同一個坊（玩家地圖上畫得出來）跟時辰，不碰亂數。"""
+        w = next(self.nights(1))
+        state = w.rng.getstate()
+        routes.walk_targets(w)
+        self.assertEqual(w.rng.getstate(), state)
+
+
 class WalkTests(unittest.TestCase):
     def test_walk_to_far_place(self):
         for s in range(1, 30):
