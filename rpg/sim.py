@@ -110,6 +110,12 @@ def bed(n: dict) -> str:
 
 def npc_location(w: World, n: dict, period: int) -> str | None:
     loc = _npc_location(w, n, period)
+    if loc == "market" and n["status"] == "normal":
+        from . import night
+
+        if not night.market_open(w, period):
+            # 開市前、收市後市裡只剩空架子：擺攤的回自己住的地方，其他人回家
+            return bed(n) if n.get("home") == "market" else n["home"]
     if loc is not None and loc == n.get("home") and loc in OPEN_AIR and (
             period == DEEP_NIGHT_PERIOD or n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
         return bed(n)
@@ -136,11 +142,14 @@ def _npc_location(w: World, n: dict, period: int) -> str | None:
 
 def place_npcs(w: World):
     """每個時辰照行程表把人放到該去的地方。有地圖時是沿街走過去，走不完就停在路上（townmap.walk_npc）。"""
-    from . import townmap
+    from . import night, townmap
 
     for n in w.npcs.values():
         target = npc_location(w, n, w.period)
         if n["status"] == "normal":
+            here = n.get("location")
+            target = night.npc_night_target(w, n, target)    # 深夜出入坊門要敲門說情（有地圖才有）
+            night.npc_patrol(w, n, here, target)              # 夜禁時在街上走可能撞上巡夜
             townmap.walk_npc(w, n, target)
         else:
             n["location"] = target
@@ -765,7 +774,7 @@ def repaid_notice(w: World, ln: dict, fid: str | None = None):
 PURSE_LIGHTER = ["你摸了摸腰間，錢袋輕了一些——少了{amt}文，不知道什麼時候被人摸走的。",
                  "掏錢的時候你才發覺，錢袋裡少了{amt}文。剛才人擠，什麼也沒察覺。"]
 PURSE_LIGHTER_NIGHT = ["醒來一摸錢袋，少了{amt}文。夜裡睡得沉，什麼也沒察覺。",
-                       "天亮時你發現錢袋的繩子鬆了，裡頭少了{amt}文。"]
+                       "醒來時你發現錢袋的繩子鬆了，裡頭少了{amt}文。"]
 
 
 def purse_lighter(w: World, amt: int, asleep: bool = False):

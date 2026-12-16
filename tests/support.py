@@ -115,7 +115,7 @@ def check_invariants(tc, w: World, where: str = ""):
             if actor in death_day and int(fid[1:]) > death_day[actor][1]:
                 tc.fail(f"{msg} dead {actor} acted in {fid} ({f['type']})")
     if w.pending:
-        tc.assertIn(w.pending["kind"], {"beating", "theft_seen", "player_threat", "plea", "invite", "quarrel", "thief_run", "collapse"}, msg)
+        tc.assertIn(w.pending["kind"], {"beating", "theft_seen", "player_threat", "plea", "invite", "quarrel", "thief_run", "collapse", "ward_gate"}, msg)
 
 
 # ---------------- 假 Ollama ----------------

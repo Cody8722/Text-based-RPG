@@ -17,7 +17,8 @@ PREFER = ["pend:watch", "pend:silent", "pend:comfort", "pend:refuse", "pend:acce
 def resolve(w, seen):
     while w.pending:
         ids = [a["id"] for a in player_mod.available_actions(w)]
-        seen.append(dict(w.pending))
+        if w.pending["kind"] != "ward_gate":      # 深夜走到關著的坊門前是自己的事，不是鎮上的分岔
+            seen.append(dict(w.pending))
         player_mod.perform(w, next((x for x in PREFER if x in ids), ids[0]))
 
 
@@ -246,7 +247,7 @@ class StandingTests(unittest.TestCase):
 
     def test_a_friend_vouches_when_the_guard_comes_for_you(self):
         vouched = jailed = 0
-        for seed in range(50, 62):        # 純擲骰（約六成五肯作保）：十二個種子比六個穩，門檻照舊是一半
+        for seed in range(20, 60):        # 純擲骰（約六成五肯作保）：四十個種子比十二個穩（世界一換走向，十二個種子曾掉到三成），門檻照舊是一半
             w = new_world(seed, "drifter")
             nid = townsfolk(w, 1, seed)[0]
             befriend(w, [nid], talks=30, days=7, op=70)
@@ -263,7 +264,7 @@ class StandingTests(unittest.TestCase):
                 vouched += 1
                 self.assertTrue(any(w.facts[f]["type"] == "vouch" for f in w.player["knows"]))
                 self.assertIn("player", w.cases["cx"]["cleared"])
-        self.assertGreaterEqual(vouched, 6, (vouched, jailed))
+        self.assertGreaterEqual(vouched, 20, (vouched, jailed))
         # 沒人肯作保的陌生人：照樣被帶走
         w = new_world(57, "drifter")
         crime = w.add_fact("theft", {"thief": "player", "victim": "wang"}, place="market", secrecy="secret", importance=4)

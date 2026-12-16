@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import act, behaviors, bonds, dialogue, herbs, market, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
+from . import act, behaviors, bonds, dialogue, herbs, market, night, rapport, reactions, scene, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
 from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
@@ -118,6 +118,7 @@ TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["
 # 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
 PEND_TICKS = {"comfort": 3, "accept": 4}
+GATE_TICKS = {"plead": 1, "climb": 2}     # 深夜在關著的坊門前：敲門說情、翻牆（night.py）
 
 
 def action_ticks(aid: str, w: World | None = None):
@@ -132,7 +133,12 @@ def action_ticks(aid: str, w: World | None = None):
     if kind == "jail_wait":
         return "day"
     if kind == "pend":
-        return PEND_TICKS.get(aid.partition(":")[2], 0)
+        sub = aid.partition(":")[2]
+        pd = w.pending if w is not None else None
+        if pd and pd.get("kind") == "ward_gate" and sub in GATE_TICKS:
+            # 過了坊門就接著走完這一段路：按鈕標的是整段
+            return GATE_TICKS[sub] + townmap.move_ticks(w, w.player.get("location"), pd["dest"])
+        return PEND_TICKS.get(sub, 0)
     if kind == "jail_bribe":
         return 0          # 塞了錢，木柵當場就開
     if kind in FIXED_TICKS:
@@ -360,6 +366,10 @@ def pending_actions(w: World) -> list[dict]:
     elif pd["kind"] == "collapse":
         out.append(act_("pend:help", scene.help_label(w, pd), "pending"))
         out.append(act_("pend:watch", "看看旁人怎麼辦", "pending"))
+    elif pd["kind"] == "ward_gate":
+        out.append(act_("pend:plead", "敲門，跟守坊門的說說情", "pending"))
+        out.append(act_("pend:climb", "趁黑翻牆過去", "pending"))
+        out.append(act_("pend:leave", "算了，掉頭回去", "pending"))
     elif pd["kind"] == "player_threat":
         ln = w.loans.get(pd["loan"])
         if ln and p["money"] >= ln["due_amount"]:
@@ -590,12 +600,19 @@ def check_collapse(w: World):
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
 
-def do_move(w: World, dest: str):
+def do_move(w: World, dest: str, gated: bool = False):
     opens = LOCATIONS[dest].get("open")
     if opens and w.period not in opens:
         sim.beat(w, "action", f"{LOCATIONS[dest]['name']}的門關著，敲了半天也沒人應。")
         return
     p = w.player
+    if not gated and night.gate_shut(w) and night.crosses_gate(w, p["location"], dest):
+        # 深夜坊門關了：走到門前才知道，要不要過、怎麼過由玩家決定（說情、翻牆、回頭，都是擲骰）
+        w.pending = {"kind": "ward_gate", "dest": dest, "place": p["location"]}
+        sim.beat(w, "action", f"要往{LOCATIONS[dest]['name']}去，得出入坊門。坊門已經上了閂，門縫裡透不出一點光。")
+        return
+    if night.curfew(w):
+        curfew_patrol(w, dest)
     ticks = townmap.move_ticks(w, p["location"], dest)    # 有地圖時照街道上的路程，沒有就照舊一步
     p["location"] = dest
     p["talking_to"] = None
@@ -603,21 +620,75 @@ def do_move(w: World, dest: str):
     sim.advance(w, ticks)
     # 最近剛來過的地方就不再整段描寫，免得長街這種樞紐一直重複
     visits = p.setdefault("visits", {})
-    night = w.period in NIGHT_PERIODS
+    is_night = w.period in NIGHT_PERIODS
     last = visits.get(dest)
-    if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != night:
-        desc = LOCATIONS[dest]["night" if night else "day"]
+    if last is None or w.clock - last[0] > TICKS_PER_DAY or last[1] != is_night:
+        desc = LOCATIONS[dest]["night" if is_night else "day"]
         touch = speech.pick(w, "_touch", scene_touch_pool(dest, w.period, w.weather))
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。{desc}{touch}", scene="establish")
     else:
         sim.beat(w, "arrive", f"你來到{LOCATIONS[dest]['name']}。", scene="return")
-    visits[dest] = [w.clock, night]
+    visits[dest] = [w.clock, is_night]
     # 走路的這段工夫裡在目的地發生的事（路人小事、撞見的場面），寫在「你來到……」之後：
     # 人還沒到，不該先看到當地的景象（第三輪試玩）。換日的那句清晨仍在最前面。
     arrive = w.feed.pop()
     new = w.feed[mark:]
     at = mark + max((i + 1 for i, b in enumerate(new) if b["kind"] == "day"), default=0)
     w.feed.insert(at, arrive)
+
+
+def curfew_patrol(w: World, dest: str):
+    """深夜在街上走：可能撞上巡夜（擲骰），撞上了可能被放過、也可能被罰（都擲骰）。"""
+    guards = night.on_patrol(w)
+    loc = w.player["location"]
+    if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, place=loc):
+        return
+    guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
+    who = T.seen_name(w, guard)
+    errand = night.errand(w, "player", dest)
+    if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
+        sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。")
+        return
+    got = night.fine(w, "player", guard)
+    tail = f"罰了你{got}文。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"
+    sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}：「夜禁了還在街上晃？」{tail}")
+
+
+def resolve_ward_gate(w: World, pd: dict, choice: str):
+    dest = pd["dest"]
+    p = w.player
+    if p["location"] != pd.get("place"):
+        return
+    if choice == "plead":
+        sim.advance(w, GATE_TICKS["plead"])
+        if w.pending:
+            return
+        pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
+        if w.roll_logged("ward_plead", pct, place=p["location"]):
+            sim.beat(w, "action", "你敲了半天門，裡頭的人嘀咕了幾句，還是把閂拉開了一條縫，放你過去。")
+            do_move(w, dest, gated=True)
+        else:
+            sim.beat(w, "action", "你敲了半天門，裡頭的人隔著門板說：「夜禁了，天亮再走。」說什麼也不肯開。")
+    elif choice == "climb":
+        sim.advance(w, GATE_TICKS["climb"])
+        if w.pending:
+            return
+        pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
+        if not w.roll_logged("ward_climb", pct, place=p["location"]):
+            w.hurt("player", 3)
+            sim.beat(w, "action", "你攀著牆頭往上爬，腳下一滑摔了下來，蹭破了一塊皮。")
+            return
+        guards = night.on_patrol(w)
+        if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
+            guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
+            got = night.fine(w, "player", guard)
+            sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_name(w, guard)}。"
+                     + (f"罰了你{got}文才放你走。" if got else "翻遍你身上也沒摸出一文，罵了兩句才放你走。"))
+        else:
+            sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
+        do_move(w, dest, gated=True)
+    else:
+        sim.beat(w, "action", "你在門前站了一會兒，轉身回去了。")
 
 
 def do_look(w: World):
@@ -1136,6 +1207,8 @@ def _resolve_pending(w: World, pd: dict, choice: str):
         resolve_thief_run(w, pd, choice)
     elif pd["kind"] == "collapse":
         resolve_collapse(w, pd, choice)
+    elif pd["kind"] == "ward_gate":
+        resolve_ward_gate(w, pd, choice)
     else:
         bonds.resolve(w, pd, choice)
 

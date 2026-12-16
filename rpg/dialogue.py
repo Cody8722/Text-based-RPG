@@ -324,10 +324,18 @@ SUBMENU_GROUPS = ("ask", "tell", "accuse", "money", "promise")
 FIRST_LAYER_MAX = 10
 
 
+ROLE_COLLAPSE = 3     # 「其他」群組（身分、手藝的動作）有這麼多個以上也收成子選單（web/app.js 同一個數）
+
+
+def collapsed_groups(actions: list[dict]) -> set:
+    role = sum(1 for a in actions if a["group"] == "role")
+    return set(SUBMENU_GROUPS) | ({"role"} if role >= ROLE_COLLAPSE else set())
+
+
 def first_layer(actions: list[dict]) -> int:
     """畫面首層看得到幾個選項：攤開的群組每個動作各算一個，收合的群組只算一個入口。"""
-    return sum(1 for a in actions if a["group"] not in SUBMENU_GROUPS) + \
-        len({a["group"] for a in actions if a["group"] in SUBMENU_GROUPS})
+    sub = collapsed_groups(actions)
+    return sum(1 for a in actions if a["group"] not in sub) + len({a["group"] for a in actions if a["group"] in sub})
 
 
 # ---------------- 開始／進行 ----------------

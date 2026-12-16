@@ -364,6 +364,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":
         return f"{g('briber')}塞錢給{g('guard')}，把{g('prisoner')}從拘房弄了出來。"
+    if t == "curfew_fine":
+        return f"{g('who')}深夜在街上被巡夜的{g('guard')}攔下，罰了{d.get('amount', 0)}文。"
     if t == "fled":
         how = "搭船" if d.get("via") == "boat" else "趁天沒亮出了鎮口"
         return f"{g('who')}{how}離開了青石鎮，沒說要去哪。"
@@ -430,7 +432,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "found_purse":
         return f"{g('who')}在路邊撿到一個錢袋，裡頭有{amt}文。"
     if t == "fire":
-        return f"{g('owner')}的{_self_ref(w, d.get('property', '鋪子'), speaker)}半夜起了一場小火，燒掉不少東西。"
+        prop = owned_thing(w, d.get('property', '鋪子'), r.get('owner'))      # 「老何的船」不再疊成「老何的老何的船」
+        return f"{g('owner')}的{_self_ref(w, prop, speaker)}半夜起了一場小火，燒掉不少東西。"
     if t == "dog_bite":
         return f"{g('who')}被一條野狗咬傷了腿。"
     if t == "letter":

@@ -1,0 +1,162 @@
+"""坊門、市、夜禁與巡夜（rpg/night.py，地圖第 4 支）。"""
+
+import unittest
+
+import support  # noqa: F401  （載入時擋保留種子）
+
+from rpg import night, player as player_mod, sim, townmap
+from rpg.content.locations import LOCATIONS
+from rpg.world import TICKS_PER_DAY, TICKS_PER_PERIOD, new_world
+
+
+def deep_night(w):
+    """把時間推到下一個深夜（第 5 個時辰）剛開始。"""
+    while w.period != 5:
+        sim.advance(w, 1)
+        w.pending = None
+
+
+def gate_pair(w):
+    """玩家所在地點旁邊，一個要出入坊門才到得了的地方。"""
+    here = w.player["location"]
+    for q in townmap.neighbors(w, here):
+        if night.crosses_gate(w, here, q) and not LOCATIONS[q].get("open"):
+            return here, q
+    return here, None
+
+
+class MarketHoursTests(unittest.TestCase):
+    def test_nobody_heads_to_market_outside_hours(self):
+        """開市前、收市後，照作息沒有人要去市集（擺攤的回住處、其他人回家）。"""
+        for s in range(1, 9):
+            w = new_world(s, "scholar")
+            for _ in range(18):
+                sim.advance(w, TICKS_PER_PERIOD)
+                w.pending = None
+                for p in range(6):
+                    if p in night.MARKET_OPEN:
+                        continue
+                    for n in w.npcs.values():
+                        if n["status"] == "normal":
+                            self.assertNotEqual(sim.npc_location(w, n, p), "market", (s, n["id"], p))
+
+    def test_old_town_market_unchanged(self):
+        w = new_world(3, "scholar", map_version=0)
+        self.assertTrue(night.market_open(w, 0))
+        self.assertFalse(night.gate_shut(w, 5))
+        self.assertFalse(night.curfew(w))
+
+
+class WardGateTests(unittest.TestCase):
+    def setup_gate(self):
+        for s in range(1, 30):
+            w = new_world(s, "scholar")
+            for loc in LOCATIONS:
+                w.player["location"] = loc
+                deep_night(w)
+                w.player["location"] = loc
+                here, q = gate_pair(w)
+                if q:
+                    return w, here, q
+        self.fail("找不到要過坊門的鄰居")
+
+    def test_closed_gate_opens_a_choice(self):
+        w, here, q = self.setup_gate()
+        clock = w.clock
+        player_mod.perform(w, f"move:{q}")
+        self.assertEqual(w.pending["kind"], "ward_gate")
+        self.assertEqual(w.player["location"], here)
+        self.assertEqual(w.clock, clock, "走到門前才知道，還沒花時間")
+        ids = [a["id"] for a in player_mod.available_actions(w)]
+        self.assertEqual(ids, ["pend:plead", "pend:climb", "pend:leave"])
+
+    def test_leave_stays_and_plead_rolls_logged(self):
+        w, here, q = self.setup_gate()
+        player_mod.perform(w, f"move:{q}")
+        player_mod.perform(w, "pend:leave")
+        self.assertEqual(w.player["location"], here)
+        self.assertIsNone(w.pending)
+        player_mod.perform(w, f"move:{q}")
+        player_mod.perform(w, "pend:plead")
+        tags = [r["tag"] for r in w.flags["_roll_log"]]
+        self.assertIn("ward_plead", tags)
+        self.assertIn(w.player["location"], (here, q))
+
+    def test_plead_label_covers_the_walk(self):
+        w, here, q = self.setup_gate()
+        player_mod.perform(w, f"move:{q}")
+        want = player_mod.GATE_TICKS["plead"] + townmap.move_ticks(w, here, q)
+        self.assertEqual(player_mod.action_ticks("pend:plead", w), want)
+
+    def test_daytime_no_gate(self):
+        w = new_world(5, "scholar")
+        sim.advance(w, TICKS_PER_PERIOD)
+        w.pending = None
+        if w.period in night.GATE_SHUT:
+            sim.advance(w, TICKS_PER_PERIOD)
+        here = w.player["location"]
+        for q in townmap.neighbors(w, here):
+            self.assertFalse(night.gate_shut(w) and night.crosses_gate(w, here, q))
+
+
+class CurfewTests(unittest.TestCase):
+    def test_fine_goes_to_the_guard(self):
+        w = new_world(8, "scholar")
+        w.player["money"] = 50
+        guard = night.on_patrol(w)[0]
+        before = w.money(guard) + w.player["money"]
+        got = night.fine(w, "player", guard)
+        self.assertGreater(got, 0)
+        self.assertEqual(w.money(guard) + w.player["money"], before, "罰的錢不憑空消失")
+        self.assertTrue(any(f["type"] == "curfew_fine" for f in w.facts.values()))
+
+    def test_errand_gets_let_go_more_often(self):
+        self.assertGreater(night.ERRAND_LET_GO_PCT, night.LET_GO_PCT)
+        w = new_world(8, "scholar")
+        self.assertTrue(night.errand(w, "player", "pharmacy"))
+        self.assertFalse(night.errand(w, "player", "tavern"))
+
+    def test_curfew_rolls_logged_for_player(self):
+        hits = 0
+        for s in range(1, 13):
+            w = new_world(s, "scholar")
+            deep_night(w)
+            here = w.player["location"]
+            q = next((q for q in townmap.neighbors(w, here) if not night.crosses_gate(w, here, q)
+                      and not LOCATIONS[q].get("open")), None)
+            if not q:
+                continue
+            player_mod.perform(w, f"move:{q}")
+            hits += sum(1 for r in w.flags.get("_roll_log", []) if r["tag"] == "curfew_patrol")
+        self.assertGreater(hits, 0)
+
+    def test_npcs_get_fined_sometimes_and_money_is_kept(self):
+        fines = 0
+        for s in range(1, 9):
+            w = new_world(s, "scholar")
+            for _ in range(10 * 6):
+                sim.advance(w, TICKS_PER_PERIOD)
+                w.pending = None
+            fines += sum(1 for f in w.facts.values() if f["type"] == "curfew_fine")
+            for f in w.facts.values():
+                if f["type"] == "curfew_fine":
+                    self.assertIn(f["roles"]["guard"], night.PATROL)
+        self.assertGreater(fines, 0)
+
+    def test_quiet_deep_night(self):
+        """深夜比入夜在街上走動的人少（夜禁、坊門）。"""
+        moved = {4: 0, 5: 0}
+        for s in range(1, 7):
+            w = new_world(s, "scholar")
+            for _ in range(6 * 8):
+                before = {k: n.get("location") for k, n in w.npcs.items()}
+                sim.advance(w, TICKS_PER_PERIOD)
+                w.pending = None
+                if w.period in moved:
+                    moved[w.period] += sum(1 for k, n in w.npcs.items()
+                                           if n["status"] == "normal" and n.get("location") != before.get(k))
+        self.assertLess(moved[5], moved[4])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -25,7 +25,7 @@ from rpg import speech
 
 GOLDEN_SEED = 42
 GOLDEN_STEPS = 200
-GOLDEN = "22cbfd053003fefc"      # 鎮有了地圖：走路照街上的路程花時間、相鄰地點照地圖、NPC 沿街走；睡得早的人身邊也算半夜回來睡的人（第 3 支）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
+GOLDEN = "e687049df0086cc2"      # 市只在上午到傍晚開、深夜坊門關與夜禁巡夜（第 4 支；第 3 支是地圖接進世界）；state_hash() 的前 16 碼；見檔頭「什麼時候該更新」
 # 沒有地圖的舊鎮（舊存檔、map_version=0）：不碰地圖的規則照舊。加地圖之前是 c4eb4f7ee803309d；
 # 第 3 支另外修了「睡得早，半夜才回來睡的人不算在身邊」（舊鎮也適用），所以換成這個。
 GOLDEN_OLD_TOWN = "18d8fcf2d23705db"
