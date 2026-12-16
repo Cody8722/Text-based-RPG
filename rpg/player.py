@@ -571,6 +571,7 @@ def after_action(w: World):
     market.maybe_alms(w)
     privshop.notice_player(w)
     check_collapse(w)
+    trails.sync_places(w)          # 玩家眼前把人叫走、帶走的：在場的人看得到往哪去（不碰亂數）
 
 
 def spread_town_news(w: World):
@@ -938,7 +939,8 @@ def do_trailask(w: World, fid: str):
     sim.advance(w, COST["look"])
 
 
-TRACE_HIT = "有人說，剛才是看見{who}打這兒過，{where}。"
+TRACE_HIT = "有人說，{when}是看見{who}打這兒過，往{where}那邊去了。"
+TRACE_LOST = ["有人說是見過{who}打這兒過，可往哪邊去就沒留意了。", "旁人記得{who}來過，走的時候往哪去，誰也說不上來。"]
 TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。",
               "問了兩三個人，都搖頭，說沒留意{who}。", "有人說好像見過{who}，再細問又說記不清了。",
               "旁邊的人各忙各的，誰也說不上{who}來沒來過。"]
@@ -951,10 +953,13 @@ def do_trace(w: World, nid: str):
     who = T.known_label(w, nid)
     pct = trails.strength(w, "scent", loc, nid) / 100
     if w.roll_logged("trace", pct, place=loc, who=nid):
-        n = w.npcs[nid]
-        there = n.get("location") or townmap.nearest_place(w, n.get("road"))
-        where = "往" + LOCATIONS[there]["name"] + "那邊去了" if there and there != loc else "沒走遠"
-        sim.beat(w, "action", T.fill(TRACE_HIT, who=who, where=where))
+        # 這裡的人看得到的是他離開這裡（或從門前走過）時往哪去——他的下一站，不是他現在在哪
+        rec = trails.heading_from(w, nid, loc)
+        if rec and rec[1] in LOCATIONS:
+            when = "剛才" if w.clock - rec[0] <= TICKS_PER_PERIOD else ("早些時候" if rec[0] // TICKS_PER_DAY == w.clock // TICKS_PER_DAY else "前些時候")
+            sim.beat(w, "action", T.fill(TRACE_HIT, who=who, when=when, where=LOCATIONS[rec[1]]["name"]))
+        else:
+            sim.beat(w, "action", T.fill(speech.pick(w, "_trace_lost", TRACE_LOST), who=who))
     else:
         sim.beat(w, "action", T.fill(speech.pick(w, "_trace_miss", TRACE_MISS), who=who))
     sim.advance(w, COST["look"])
