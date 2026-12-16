@@ -89,5 +89,31 @@ class OwnNewsTests(unittest.TestCase):
         self.assertTrue(run.viol["R3"]["討債的一方用欠債人的口氣講"])
 
 
+    def _retell(self, old_known: bool):
+        """玩家先知道 aniu 被偷的新一段；aniu 再講一段更早的。"""
+        w = new_world(11, "scholar")
+        old = w.add_fact("theft", {"thief": "zhou", "victim": "aniu"}, place="dock", data={"amount": 5}, log=False)
+        w.facts[old]["day"] = w.day - 6
+        new = w.add_fact("theft", {"thief": "zhou", "victim": "aniu"}, place="dock", data={"amount": 7}, log=False)
+        w.learn("player", new, "witness")
+        if old_known:
+            rumor = w.add_fact("theft", {"thief": "zhou", "victim": "aniu"}, place="dock", data={"amount": 5},
+                               truth=False, rumor_of=old, log=False)
+            w.learn("player", rumor, "linshen")
+        knew = set(w.player["knows"])
+        w.learn("player", old, "aniu")
+        run = PC.Run(11, "scholar", "random", 30)
+        PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('aniu')}：「某某。」", "speaker": w.name("aniu")}],
+                           "chat", knew)
+        return run.viol.get("R3", {}).get("人物重講玩家早就知道的自己的事")
+
+    def test_retell_of_known_segment_flagged(self):
+        self.assertTrue(self._retell(old_known=True))
+
+    def test_older_segment_player_never_heard_is_news(self):
+        """玩家沒聽過的一段（例如當面招認、苦主把另一回說成同一個人）不算重講。"""
+        self.assertFalse(self._retell(old_known=False))
+
+
 if __name__ == "__main__":
     unittest.main()
