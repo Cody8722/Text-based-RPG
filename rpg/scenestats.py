@@ -54,7 +54,7 @@ def choose_haunt(w, state: dict) -> str:
     target = "tavern" if w.period in (3, 4) else "market"
     if w.player["location"] == target:
         return "wait"
-    nxt = econ.path_step(w.player["location"], target)
+    nxt = econ.path_step(w, w.player["location"], target)
     return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
 
 

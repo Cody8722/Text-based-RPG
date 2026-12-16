@@ -7,6 +7,7 @@ fixtures/save_v2_slots.json（存檔槽分支，有包裝、一個時辰 2 格�
 fixtures/save_v3.json（版本 3 的 main 真的玩出來的 slot1.json；措辭的記性還在 world.player 裡）。
 fixtures/save_v4.json（版本 4 的 main 44c22ca 真的玩出來的 slot1.json；郎中，還沒有藥草、藥鋤、雜貨攤存貨）。
 fixtures/save_v5.json（版本 5 的 main 5df2a36 真的玩出來的 slot1.json；郎中，身上有一批採回來的藥草，一批只記兩個數）。
+fixtures/save_v6.json（版本 6 的 main b311ea3 真的玩出來的 slot1.json；書生，還沒有地圖）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -30,6 +31,7 @@ V2_SLOTS = os.path.join(ROOT, "tests", "fixtures", "save_v2_slots.json")
 V3 = os.path.join(ROOT, "tests", "fixtures", "save_v3.json")
 V4 = os.path.join(ROOT, "tests", "fixtures", "save_v4.json")
 V5 = os.path.join(ROOT, "tests", "fixtures", "save_v5.json")
+V6 = os.path.join(ROOT, "tests", "fixtures", "save_v6.json")
 TEXT_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
 
 
@@ -198,6 +200,29 @@ class MigrationTests(unittest.TestCase):
         for _ in range(40):
             acts = player_mod.available_actions(w)
             player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
+
+    def test_v6_reads_as_map_version_0(self):
+        """版本 6 → 7：舊存檔沒有地圖，讀進來是地圖版本 0（照舊長街掛全部、一步照舊花那麼久）；存檔內容一字不動，世界雜湊也不變。"""
+        from rpg import townmap
+        from rpg.content.locations import LOCATIONS
+        from rpg.world import COST
+
+        raw = read_json(V6)
+        self.assertEqual(raw["version"], 6, "the fixture really is the old format")
+        self.assertNotIn("map", raw["world"])
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (6, SAVE_VERSION))
+        self.assertEqual(d["world"], raw["world"])
+        w = World.from_dict(d["world"], text=d["text"])
+        self.assertEqual(townmap.version(w), 0)
+        loc = w.player["location"]
+        self.assertEqual(townmap.neighbors(w, loc), LOCATIONS[loc]["neighbors"])
+        self.assertEqual(townmap.move_ticks(w, loc, LOCATIONS[loc]["neighbors"][0]), COST["move"])
+        for _ in range(40):
+            acts = player_mod.available_actions(w)
+            player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
+        self.assertEqual(townmap.version(w), 0)
+        self.assertTrue(all(n.get("road") is None for n in w.npcs.values()))
 
     def test_wording_memory_survives_save_and_load(self):
         d = tempfile.mkdtemp()

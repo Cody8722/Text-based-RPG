@@ -717,7 +717,9 @@ def w_report(w, n):
 def r_report(w, n):
     fid = n["to_report"].pop(0)
     if w.npcs["zhao"]["location"] != n["location"]:
-        n["location"] = "yamen" if w.npcs["zhao"]["location"] == "yamen" else w.npcs["zhao"]["location"]
+        z = w.npcs["zhao"]
+        n["location"] = "yamen" if z["location"] in (None, "yamen") and z["status"] == "normal" else z["location"]
+        # 捕頭還走在路上（地圖上一個時辰走不到）：去衙門等
     view = views.retell(w, n["id"], "zhao", fid)
     if not w.learn("zhao", fid, n["id"], view=view) and view and view.get("actor"):
         zv = w.npcs["zhao"]["knows"][fid].get("view")

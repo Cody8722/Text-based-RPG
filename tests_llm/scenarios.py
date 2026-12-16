@@ -34,7 +34,7 @@ class Scenario:
 
 def stage(seed: int, bg: str, place: str, period: int, weather: str, cast: dict[str, str], met=()):
     """建一個世界，把時間撥到某個時辰的開頭、指定天氣，讓指定的人站在指定的地方；不在名單上的人離開這個地點。"""
-    w = new_world(seed, bg)
+    w = new_world(seed, bg, map_version=0)   # 說書人的情境照舊鎮的走法寫（長街連鎮口），跟有沒有地圖無關
     w.pending = None
     w.clock = (w.day - 1) * TICKS_PER_DAY + period * TICKS_PER_PERIOD
     w.weather = weather

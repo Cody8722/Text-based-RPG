@@ -33,7 +33,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 6
+SAVE_VERSION = 7
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -109,7 +109,13 @@ def _v5_to_v6(d: dict) -> dict:
     return dict(d, version=6)
 
 
-MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5, 5: _v5_to_v6}
+def _v6_to_v7(d: dict) -> dict:
+    """版本 7：世界多一張鎮的地圖（world.map）。舊存檔沒有地圖，讀進來是「地圖版本 0」——
+    照舊是長街掛全部的那個鎮、一步照舊花那麼久（rpg/townmap.py）。不補欄位，其他一字不動。"""
+    return dict(d, version=7)
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5, 5: _v5_to_v6, 6: _v6_to_v7}
 
 
 def migrate(d: dict) -> tuple[dict, int]:

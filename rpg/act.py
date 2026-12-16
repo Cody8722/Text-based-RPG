@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from . import intent as intent_mod
-from . import mind, sim, views
+from . import mind, sim, townmap, views
 from .content.locations import LOCATIONS
 from .content.nature import CAUSES
 
@@ -304,26 +304,6 @@ def wants_to_go(w, t: str) -> str | None:
     return None
 
 
-def route(src: str, dest: str) -> list[str]:
-    """從 src 走到 dest 的路（不含 src）。地圖很小，直接廣度優先。"""
-    prev, todo = {src: None}, [src]
-    while todo:
-        cur = todo.pop(0)
-        if cur == dest:
-            break
-        for nb in LOCATIONS[cur]["neighbors"]:
-            if nb not in prev:
-                prev[nb] = cur
-                todo.append(nb)
-    if dest not in prev:
-        return []
-    path, cur = [], dest
-    while cur != src:
-        path.append(cur)
-        cur = prev[cur]
-    return path[::-1]
-
-
 def go_toward(w, dest: str):
     """往一個地方去：一次走一段（跟點地名一樣花一次移動的時間）；不相鄰就先到路上的下一個地方。"""
     from . import player as player_mod
@@ -332,7 +312,7 @@ def go_toward(w, dest: str):
     if dest == here:
         sim.beat(w, "system", f"你就在{LOCATIONS[here]['name']}。")
         return
-    path = route(here, dest)
+    path = townmap.route(w, here, dest)
     if not path:
         sim.beat(w, "action", "你想了想，不知道該往哪裡去。")
         return

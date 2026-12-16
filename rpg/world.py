@@ -67,6 +67,8 @@ class World:
         self.day_offset = 0                 # 玩家抵達前，世界先自己跑了幾天
         self.things: dict[str, dict] = {}   # 世界裡實際存在的東西（體內的、隨身的、地上的），上帝視角
         self.thing_seq = 0
+        # 鎮的地圖（rpg/townmap.py）：新開的局在 new_world 長一張；版本 0＝沒有地圖、照舊長街掛全部（舊存檔）
+        self.map: dict = {"version": 0}
         # 措辭的記性（誰最近說過哪句、文字亂數的計數、聽過哪些鎮上瑣事、誰已經跟玩家提過哪件事）：只影響「怎麼說」，不是世界狀態。
         # 不在 to_dict()／state_hash() 裡——換一套措辭，世界雜湊照樣一樣；存檔時另外存在同一個檔案的 "text" 欄位。
         self.text: dict = empty_text_memory()
@@ -147,6 +149,8 @@ class World:
         return bool(n) and n["status"] == "normal"
 
     def present_npcs(self, loc: str) -> list[str]:
+        if loc is None:                    # 走在路上的人不在任何地點，彼此也不算碰在一起
+            return []
         return [i for i, n in self.npcs.items() if n["status"] == "normal" and n["location"] == loc]
 
     # ---------------- 金錢（永不為負） ----------------
@@ -323,11 +327,13 @@ class World:
         "seed", "world_id", "clock", "npcs", "player", "facts", "fact_seq", "loans", "loan_seq",
         "cases", "case_seq", "properties", "event_log", "feed", "pending", "weather", "prosperity",
         "medicine_stock", "trader_next_day", "genes", "mischief_log", "stats", "drifter_seq", "flags", "day_offset",
-        "things", "thing_seq",
+        "things", "thing_seq", "map",
     ]
 
     def to_dict(self) -> dict:
         d = {k: copy.deepcopy(getattr(self, k)) for k in self._FIELDS}
+        if d["map"].get("version", 0) == 0:
+            del d["map"]                   # 沒有地圖（舊鎮）：存檔與雜湊跟加地圖之前一模一樣
         st = self.rng.getstate()
         d["rng_state"] = [st[0], list(st[1]), st[2]]
         return d
@@ -337,7 +343,7 @@ class World:
         """text：措辭的記性（存檔的 "text" 欄位）。舊的 world dict 把它放在 player 裡，這裡一併搬出來。"""
         w = cls.__new__(cls)
         w.flows = None
-        defaults = {"things": {}, "thing_seq": 0}     # 舊存檔沒有這些欄位
+        defaults = {"things": {}, "thing_seq": 0, "map": {"version": 0}}     # 舊存檔沒有這些欄位
         for k in cls._FIELDS:
             setattr(w, k, copy.deepcopy(d[k]) if k in d else copy.deepcopy(defaults[k]))
         w.rng = random.Random()
@@ -427,13 +433,18 @@ def make_npc(world: World, npc_id: str, spec: dict) -> dict:
 
 
 def new_world(seed: int | None = None, background: str | None = None, skills=(), talent: str = "",
-              talent_llm=None) -> World:
+              talent_llm=None, map_version: int = 1) -> World:
+    """map_version=0：不長地圖，照舊是長街掛全部的鎮（跟舊存檔一樣；測試拿來確認沒有地圖時世界一模一樣）。"""
     from . import genes, holdout, player as player_mod
 
     if seed is None:
         seed = holdout.random_seed()
     holdout.guard_world(seed)
     w = World(seed)
+    from . import townmap
+
+    if map_version:
+        w.map = townmap.new_map(seed)      # 地圖用自己的亂數（map:{seed}），不碰 world.rng
     for nid, spec in NPCS.items():
         w.npcs[nid] = make_npc(w, nid, spec)
     for a, b, v in RELATIONS:

@@ -106,7 +106,10 @@ rpg/
                   誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；
                   藥鋤三條來路：鎮民的攤子、行商（較貴）、自己綁（木柄上山砍、舊鐵跟船家或行商買；較爛），沒人賣時鎮民每天擲骰接手
   mapgen.py       城鎮地圖產生器：地形＋種子＋城鎮規劃 → 有坊有市的鎮（噪聲、河、坊、市、城門、橋、地點、街道圖、硬條件）；
-                  地圖自己的亂數 `map:{seed}`，不碰 world.rng；目前還沒接進世界（`python -m rpg.cli mapgen --seed N --svg 地圖.svg --log`）
+                  地圖自己的亂數 `map:{seed}`，不碰 world.rng（`python -m rpg.cli mapgen --seed N --svg 地圖.svg --log`）
+  townmap.py      地圖接進世界：新局長一張鎮存在 `world.map`（進存檔、進雜湊）；相鄰地點照地圖、走路照街上路程花時間（七格街一格）；
+                  NPC 沿街走，一個時辰走不完就停在路上的節點（`location` 是 None、`road` 記節點）。
+                  舊存檔沒有地圖＝「地圖版本 0」：照舊 `LOCATIONS` 的 neighbors、一步 `COST["move"]`，跟地圖有關的規則都照舊
   mapsvg.py       把地圖畫成上帝視角的除錯 SVG（看圖工具用；會看到所有地點，不給玩家）
   mapdecor.py     地圖的畫面裝飾（顯示層）：坊裡的屋舍院落巷弄、鎮外的路田村渡口、山形；自己的亂數、不進世界不進存檔
   mapview.py      地圖給網頁的平面圖投影（只有形狀、公開的地點招牌與畫面裝飾；不給街道圖節點、邊長、生成細節）；/api/map/preview?seed=N
@@ -193,6 +196,7 @@ docs/reviews/     舊 MVP 的審查文件
 `rpg/savefile.py`：一個存檔是 `{"version": N, "meta": {...}, "world": {...}}`。`world` 是 `World.to_dict()`——事實、知識、RNG 狀態都在裡面，一起存一起讀；
 `meta` 只是選槽位畫面用的摘要（出身、日子、地點、種子、存檔時間，都是玩家自己知道的），讀檔不會拿它改世界。
 改 world 結構時：`SAVE_VERSION` 加一，在 `MIGRATIONS` 補一個「舊版 dict → 新版 dict」的函式，並在 `tests/fixtures/` 放一份舊版存檔、在 `test_savefile.py` 測它。
+版本 7 起 `world.map` 是鎮的地圖；沒有這個欄位的舊檔是地圖版本 0（舊的長街），不會替舊局補長地圖。
 讀到舊版存檔時，原檔先備份再用新格式寫回。比遊戲新的版本會被拒絕（顯示訊息，不崩、不覆蓋）。
 
 ## 6. 重要檔案位置（速查）
