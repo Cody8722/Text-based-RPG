@@ -729,7 +729,13 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             sim.beat(w, "action", "你攀著牆頭翻了過去，落地時四下黑漆漆的，沒人看見。")
         do_move(w, dest, gated=True)
     else:
-        sim.beat(w, "action", "你在門前站了一會兒，轉身回去了。")
+        sim.beat(w, "action", speech.pick(w, "_gate_leave", GATE_LEAVE))
+
+
+# 在關著的坊門前轉身回去：同一句輪著說（措辭記性在 World.text，不進世界狀態）
+GATE_LEAVE = ["你在門前站了一會兒，轉身回去了。", "你望了望那道門，還是折了回去。",
+              "你沒再敲門，轉身往回走。", "門是過不去了，你只好原路回去。",
+              "你在門洞底下站了片刻，掉頭走了。"]
 
 
 def do_look(w: World):
@@ -933,7 +939,9 @@ def do_trailask(w: World, fid: str):
 
 
 TRACE_HIT = "有人說，剛才是看見{who}打這兒過，{where}。"
-TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。"]
+TRACE_MISS = ["你問了問，沒人留意{who}有沒有打這兒經過。", "旁人想了半天，都說沒瞧見{who}。",
+              "問了兩三個人，都搖頭，說沒留意{who}。", "有人說好像見過{who}，再細問又說記不清了。",
+              "旁邊的人各忙各的，誰也說不上{who}來沒來過。"]
 
 
 def do_trace(w: World, nid: str):

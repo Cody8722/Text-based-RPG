@@ -87,6 +87,21 @@ class WardGateTests(unittest.TestCase):
         w.text.pop("gate_night", None)
         self.assertEqual(w.state_hash(), hash_now)
 
+    def test_leave_line_rotates(self):
+        """在坊門前轉身回去：同一句不連著說；措辭記性不進世界雜湊。"""
+        w, here, q = self.setup_gate()
+        leaves = []
+        for _ in range(4):
+            player_mod.perform(w, f"move:{q}")
+            player_mod.perform(w, "pend:leave")
+            leaves.append(" ".join(b["text"] for b in w.feed))
+        for t in leaves:
+            self.assertTrue(any(x in t for x in player_mod.GATE_LEAVE), t)
+        self.assertEqual(len(set(leaves)), 4, "轉身回去的那句輪著說")
+        hash_now = w.state_hash()
+        w.text.get("said", {}).clear() if isinstance(w.text.get("said"), dict) else None
+        self.assertEqual(w.state_hash(), hash_now)
+
     def test_leave_stays_and_plead_rolls_logged(self):
         w, here, q = self.setup_gate()
         player_mod.perform(w, f"move:{q}")
