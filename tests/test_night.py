@@ -278,5 +278,41 @@ class GateAtDawnTests(unittest.TestCase):
         self.assertGreater(seen, 0)
 
 
+class PatrolCallTests(unittest.TestCase):
+    """第六輪試玩第 12 項：沒認得的巡夜的人叫身分（「巡夜的衙役」），不是「巡夜的一個巡檢所捕頭」。"""
+
+    def test_stranger_guard_called_by_role(self):
+        from rpg.content import text as T
+
+        w = new_world(8, "scholar")
+        for g in night.PATROL:
+            if g in w.player["met"]:
+                w.player["met"].remove(g)
+            self.assertEqual(T.seen_noun(w, g), w.npcs[g]["role"])
+            self.assertNotIn("一個", T.seen_noun(w, g))
+
+    def test_curfew_lines_read_right(self):
+        seen = 0
+        for s in range(1, 40):
+            w = new_world(s, "scholar")
+            deep_night(w)
+            here = w.player["location"]
+            q = next((q for q in townmap.neighbors(w, here) if not night.crosses_gate(w, here, q)
+                      and not LOCATIONS[q].get("open")), None)
+            if not q:
+                continue
+            for k in range(20):
+                w2 = new_world(s, "scholar")
+                deep_night(w2)
+                for _ in range(k):
+                    w2.rng.random()
+                beats = player_mod.perform(w2, f"move:{q}")
+                for b in beats:
+                    if "巡夜的" in b["text"]:
+                        seen += 1
+                        self.assertNotIn("巡夜的一個", b["text"])
+        self.assertGreater(seen, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
