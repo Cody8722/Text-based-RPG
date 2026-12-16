@@ -236,12 +236,10 @@ def deeds(w, limit: int = 40) -> list[dict]:
             last[2] += 1
         else:
             merged.append([d, t, 1])
-    from .bonds import CN_NUM
-
     def times(t: str, k: int) -> str:
         if k < 2:
             return t
-        n = CN_NUM.get(k, str(k))
+        n = T.cn_count(k)
         return t[:-1] + f"，這天一共{n}回。" if t.endswith("。") else t + f"（這天一共{n}回）"
 
     return [{"day": w.display_day(d), "text": times(t, k)} for d, t, k in merged[:limit]]

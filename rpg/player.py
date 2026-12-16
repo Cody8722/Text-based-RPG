@@ -166,7 +166,7 @@ def time_label(ticks) -> str | None:
         return None
     if ticks >= TICKS_PER_PERIOD:
         n = round(ticks / TICKS_PER_PERIOD)
-        return "一個時辰" if n == 1 else f"{'兩三四五'[min(n, 5) - 2]}個時辰"
+        return f"{T.cn_count(n)}個時辰"
     return {1: "片刻", 2: "小半個時辰", 3: "半個時辰"}.get(ticks, "大半個時辰")
 
 

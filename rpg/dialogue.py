@@ -978,7 +978,6 @@ SHALLOW_DAYS = {2: 5}    # 不到朋友、不收利錢的話：幾天就得還�
 SHALLOW_INTEREST = {2: 10}   # 不到朋友、要利錢的話：幾成（其他層次 20%），期限照七天
 INTEREST_PCT = 30        # 要利錢還是縮短期限：擲骰；貪的人多半要利錢
 OVERDUE_SCALE = 0.2      # 外頭有過了期沒還的帳：肯借的機率再打這個折
-CN_DAYS = {3: "三", 4: "四", 5: "五", 7: "七"}
 CN_PCT = {10: "一成", 20: "兩成", 30: "三成"}
 QIAN_DAYS, QIAN_DAYS_CN, QIAN_INTEREST = 4, "四", 30
 CN_AMT = {50: "五十", 100: "一百"}
@@ -1040,7 +1039,6 @@ def qian_hint(w, nid) -> str:
 LATE_BEFORE = ["{n}擺擺手：「上回借你的錢，說好的日子你拖了{d}天才還。這回就免了吧。」",
                "{n}搖搖頭：「上回那筆，過了日子{d}天我才拿回來。不是我小氣，這回……還是算了。」",
                "{n}嘆了口氣：「上回說好幾天還，結果晚了{d}天。我這點本錢，經不起再等一回。」"]
-LATE_CN = dict(zip(range(1, 11), "一兩三四五六七八九十"))
 FORGIVEN_BEFORE = ["{n}擺擺手：「上回那筆我都沒跟你計較了，這回就別再開口了。」"]
 
 
@@ -1082,7 +1080,7 @@ def h_ask_loan(w, nid, _):
         elif before:
             kind, d = before
             pool = LATE_BEFORE if kind == "late" else FORGIVEN_BEFORE
-            say(w, nid, T.fill(speech.pick(w, nid, pool), n=nm, d=LATE_CN.get(d, "好幾" if d > 10 else str(d))) + qian_hint(w, nid))
+            say(w, nid, T.fill(speech.pick(w, nid, pool), n=nm, d=T.cn_count(d)) + qian_hint(w, nid))
         elif not friend:
             say(w, nid, f"{nm}搖搖頭：「咱們還沒熟到這個份上。等哪天交情夠了，手頭緊再跟我說。」" + qian_hint(w, nid))
         else:
@@ -1098,7 +1096,7 @@ def h_ask_loan(w, nid, _):
     deed(w, fid)
     lid = w.add_loan(nid, "player", got, days, interest, fact_id=fid)
     due = w.loans[lid]["due_amount"]
-    dn = CN_DAYS.get(days, str(days))
+    dn = T.cn_count(days)
     if friend:
         say(w, nid, f"{nm}數了{got}文塞給你：「先拿去用。{dn}天之內還我就成，不收你利錢。過了日子，我可是會來討的。」")
     elif interest:

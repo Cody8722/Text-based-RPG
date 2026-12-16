@@ -158,7 +158,6 @@ def needs(w) -> list[dict]:
 
 # ---------------------------------------------------------------- 人多人少（角色的認知）
 CROWD_WORDS = ((0, "沒什麼人"), (2, "有幾個人"), (5, "人很多"))   # 平均看到幾個人以上 → 說法
-TIMES = {1: "一次", 2: "兩次", 3: "三次"}
 
 
 def note_crowd(w, loc: str) -> None:
@@ -187,7 +186,7 @@ def crowd(w) -> dict:
         lines = []
         for k in sorted(per, key=int):
             n, total, _ = per[k]
-            lines.append(f"{PERIODS[int(k)]}來過{TIMES.get(n, f'{n}次')}，{_crowd_word(total / n)}")
+            lines.append(f"{PERIODS[int(k)]}來過{T.cn_count(n)}次，{_crowd_word(total / n)}")
         if lines:
             out[loc] = lines
     return out

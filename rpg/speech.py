@@ -80,7 +80,7 @@ def pick_cooled(w, owner: str, pool: list[str], days: int) -> str | None:
 
 
 def cn(k: int) -> str:
-    return "一兩三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好多"
+    return T.cn_count(k)
 
 
 def event_day(w, f: dict) -> int:
