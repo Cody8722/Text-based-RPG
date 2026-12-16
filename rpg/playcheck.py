@@ -125,7 +125,7 @@ SAMPLES = 3                            # 每種違規留幾個樣本
 # 做活的動作（進帳算「做活」）
 WORK_KINDS = {"cure", "stall", "work_dock", "work", "gruel", "convoy", "diagnose"}
 ROLLED_KINDS: set = set()          # 結果是擲骰決定、但沒記進 _roll_log 的（報告裡另外標出來；目前沒有）
-COLLAPSE_TEXT = "眼前一黑"              # player.check_collapse 的那一句：昏倒是世界決定的被迫長時段
+COLLAPSE_TAG = "collapse"              # player.check_collapse 那一句的標籤：昏倒是世界決定的被迫長時段
 LOAN_KINDS = {"borrow", "collect", "ask_loan"}     # 借來的、收回自己借出去的：不是賺的，也不算機運
 DAILY_WORK_CAP = 60                    # 不是做活、也沒擲骰的進帳，一天超過這個數就報錯（做活單日最高見報告）
 RICH_CAP = 700                         # 老實做活單局上限（可玩標準第四節）
@@ -417,9 +417,10 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                 break
             v = resp["view"]
             beats = v["beats"]
+            raw = getattr(game, "last_beats", None) or []     # 同一串片段的原始樣子（帶 tag 標籤，不送前端）
             # ---- T1（先看回報，再記這一步每個人在哪）
             if kind == "trace":
-                _check_trace(run, w, aid, beats, before["loc"], state)
+                _check_trace(run, w, aid, raw, before["loc"], state)
             # ---- S1
             _check_scene_follow(run, w, beats, aid, before.get("scene"))
             _check_onlookers(run, w, beats, aid, before.get("pending"))
@@ -433,7 +434,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                     run.flag("A3", "動作沒有歸類", action=aid, label=act["label"])
                 else:
                     bad = check_time(kind, ticks, before["clock"], w.clock)
-                    forced = COLLAPSE_TEXT in prose or (P.jailed(w) and not before["jailed"])
+                    forced = any(_tag(b, "what") == COLLAPSE_TAG for b in raw) or (P.jailed(w) and not before["jailed"])
                     if bad and forced:
                         # 昏倒、被抓走：世界決定的被迫長時段，事先標不出來；只要求一次不超過一天
                         over = w.clock - before["clock"] - allowance(ticks, before["clock"])
@@ -493,7 +494,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             # ---- I1
             _check_intent(run, w, state)
             # ---- N1
-            _check_night_order(run, w, beats, aid, before["roll_last"], before["walk_dest"])
+            _check_night_order(run, w, raw, aid, before["roll_last"], before["walk_dest"])
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -1216,7 +1217,11 @@ def _check_ways(run: Run, w, state: dict):
             run.flag("W1", "認得的地方走不到", place=LOCATIONS[x]["name"],
                      here=LOCATIONS.get(w.player.get("location"), {}).get("name"), day=w.day)
 # ---------------------------------------------------------------- T1：追查報的是下一站
-TRACE_WENT = ("打這兒過，往", "那邊去了")
+
+
+def _tag(b: dict, key: str):
+    """片段的結構化標籤（sim.beat 的 tag）：檢查讀這個，不從句子裡猜。"""
+    return (b.get("tag") or {}).get(key)
 
 
 def _track_npcs(w, seen: dict):
@@ -1231,13 +1236,10 @@ def _track_npcs(w, seen: dict):
 def _check_trace(run: Run, w, aid: str, beats, here: str, state: dict):
     """T1：追查問到了，說的去處要是他離開這裡後第一個到的地方，不能跳過中間待過的地方。"""
     nid = aid.partition(":")[2]
-    by_name = {LOCATIONS[x]["name"]: x for x in LOCATIONS}
     for b in beats:
-        i = b["text"].find(TRACE_WENT[0])
-        j = b["text"].find(TRACE_WENT[1], i + 1)
-        if i < 0 or j < 0:
+        if _tag(b, "what") != "trace_hit" or _tag(b, "who") != nid:
             continue
-        said = by_name.get(b["text"][i + len(TRACE_WENT[0]):j])
+        said = _tag(b, "place")          # 標籤記的是報出來的那一站（不再從句子裡剪地名）
         seq = state.get("_npc_seen", {}).get(nid, [])
         from . import trails
 
@@ -1728,7 +1730,6 @@ def _check_self_beats(run: Run, w, beats, aid: str):
 
 GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen")          # 坊門關著才有的擲骰
 CURFEW_TAGS = ("curfew_patrol", "curfew_let_go", "ward_climb_seen")   # 夜禁中才有的擲骰
-NIGHT_WORDS = ("巡夜", "夜禁")
 
 
 def _check_night_order(run: Run, w, beats, aid: str, last_before, walk_dest=None):
@@ -1746,15 +1747,17 @@ def _check_night_order(run: Run, w, beats, aid: str, last_before, walk_dest=None
     kind, _, arg = aid.partition(":")
     goal = arg.partition(":")[0] if kind == "goto" else walk_dest if kind == "walk_on" else None
     if goal in LOCATIONS and (w.pending or {}).get("kind") == "ward_gate":
-        said = [b["text"] for b in beats if b["kind"] == "action"]
-        if said and LOCATIONS[goal]["name"] not in said[-1]:
-            run.flag("N1", "自動走路停在坊門前，說的不是要去的地方", goal=LOCATIONS[goal]["name"], text=said[-1][:160],
-                     action=aid, day=w.day)
+        # 停在坊門前的那一句，標籤的 goal 要是自動走路真正要去的地方，而且句子要說得出那個地方的名字
+        stop = [b for b in beats if _tag(b, "what") == "gate_shut"]
+        if not stop or _tag(stop[-1], "goal") != goal or LOCATIONS[goal]["name"] not in stop[-1]["text"]:
+            run.flag("N1", "自動走路停在坊門前，說的不是要去的地方", goal=LOCATIONS[goal]["name"],
+                     said=LOCATIONS.get(_tag(stop[-1], "goal") if stop else None, {}).get("name"),
+                     text=(stop[-1]["text"] if stop else "")[:160], action=aid, day=w.day)
     dawn = next((i for i, b in enumerate(beats) if b["kind"] == "day"), None)
     if dawn is None:
         return
     for b in beats[dawn + 1:]:
-        if b["kind"] == "action" and any(x in b["text"] for x in NIGHT_WORDS):
+        if _tag(b, "night"):
             run.flag("N1", "天亮之後的旁白還在講巡夜、夜禁", text=b["text"][:160], action=aid, day=w.day)
 
 

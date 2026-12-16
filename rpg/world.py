@@ -336,6 +336,8 @@ class World:
 
     def to_dict(self) -> dict:
         d = {k: copy.deepcopy(getattr(self, k)) for k in self._FIELDS}
+        # 片段的標籤（sim.beat 的 tag）只是輸出層、只給 playcheck 讀：不進存檔，存檔的形狀跟加標籤之前一樣
+        d["feed"] = [{k: v for k, v in b.items() if k != "tag"} for b in d["feed"]]
         if d["map"].get("version", 0) == 0:
             del d["map"]                   # 沒有地圖（舊鎮）：存檔與雜湊跟加地圖之前一模一樣
         st = self.rng.getstate()

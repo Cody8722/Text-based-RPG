@@ -23,13 +23,25 @@ DEEP_NIGHT_PERIOD = 5
 
 
 # ---------------- 對玩家的輸出片段 ----------------
-def beat(w: World, kind: str, text: str, fid: str | None = None, **extra):
+def beat(w: World, kind: str, text: str, fid: str | None = None, tag: dict | None = None, **extra):
     """extra：給說書人的結構資訊（例如抵達片段的 scene="establish"／"return"），不影響世界。
+    tag：這一句的結構化標籤（輸出層，見 TAG_KEYS）：句子在講什麼（what）、跟夜禁坊門有沒有關（night）、
+    要去哪（goal）、說到哪個地方（place）、說的是誰（who）。只給 playcheck 讀，不送前端、不進存檔、不回頭影響世界。
     here：這個片段發生的當下，玩家身邊有誰（動作花了時間、有人照作息離開之後，說書人仍知道剛才誰在場）。
     tick：這個片段發生在哪一刻（playcheck 用來判斷「同一刻」；不進前端）。"""
     loc = w.player.get("location")
     here = w.present_npcs(loc) if loc else []
-    w.feed.append({"kind": kind, "text": text, "fid": fid, "here": here, "tick": w.clock, **extra})
+    b = {"kind": kind, "text": text, "fid": fid, "here": here, "tick": w.clock, **extra}
+    if tag:
+        bad = set(tag) - TAG_KEYS
+        if bad:
+            raise ValueError(f"未知的標籤欄位：{sorted(bad)}")
+        b["tag"] = dict(tag)
+    w.feed.append(b)
+
+
+# 句子標籤的欄位（白名單；新增欄位要在這裡登記，playcheck 才讀得到）
+TAG_KEYS = {"what", "night", "goal", "place", "who"}
 
 
 def player_here(w: World, place: str) -> bool:
