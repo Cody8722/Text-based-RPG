@@ -209,3 +209,143 @@ def trace_hit_text(w, loc: str, nid: str, who: str, where: str, when: str = "剛
 
 def _days(k: int) -> str:
     return f"{_count(k)}天" if 1 <= k <= 10 else "好些天"
+
+
+# ---------------------------------------------------------------- 走到關著的坊門前、轉身回去
+# 原本是 #103 留下的輪替：GATE_SHUT 四句、GATE_AGAIN 五句、GATE_LEAVE 五句輪著說。輪替只是把同一句拆成幾句，
+# 說的內容跟當下無關（下雨、剛被拒、剛摔下來、是去抓藥、今晚第幾回到這門前，句子都一樣）。
+# 這裡改成跟說情、翻牆同一個做法：每一截都由當下的狀態決定。
+
+def gate_visit(w, here: str) -> int:
+    """今晚走到這道門前第幾回（含這一回）；今晚頭一回時，順便記下這是第幾個晚上在這道門前被擋住。
+    措辭的記性：放 World.text，不進世界狀態。"""
+    rec = w.text.get("gate_visits")
+    if not isinstance(rec, dict) or rec.get("day") != w.day:
+        rec = w.text["gate_visits"] = {"day": w.day, "places": {}}
+    rec["places"][here] = rec["places"].get(here, 0) + 1
+    if rec["places"][here] == 1:
+        nights = w.text.setdefault("gate_nights", {})
+        nights[here] = nights.get(here, 0) + 1
+    return rec["places"][here]
+
+
+def _nights(w, here: str) -> int:
+    """第幾個晚上在這道門前被擋住（含今晚）。"""
+    return (w.text.get("gate_nights") or {}).get(here, 0)
+
+
+def _visits(w, here: str) -> int:
+    rec = w.text.get("gate_visits")
+    if not isinstance(rec, dict) or rec.get("day") != w.day:
+        return 0
+    return rec["places"].get(here, 0)
+
+
+def _tonight(w, here: str) -> dict:
+    """今晚在這道門前已經發生過的事（從隱藏的擲骰紀錄數，只讀）。"""
+    rows = [r for r in w.flags.get("_roll_log", []) if r.get("day") == w.day and r.get("period") == w.period
+            and r.get("place") == here]
+    return {"plead_no": sum(1 for r in rows if r["tag"] == "ward_plead" and not r.get("hit")),
+            "fell": sum(1 for r in rows if r["tag"] == "ward_climb" and not r.get("hit"))}
+
+
+def _until_dawn(w) -> str:
+    """深夜這個時辰過了多少：離天亮還遠還是快了。"""
+    from .world import TICKS_PER_PERIOD
+
+    into = w.clock % TICKS_PER_PERIOD
+    if into <= 1:
+        return "夜禁才開始沒多久，離天亮還早"
+    if into >= TICKS_PER_PERIOD - 2:
+        return "東邊的天色已經有點發灰，再熬一會兒門就開了"
+    return "離天亮還有好一陣"
+
+
+def _inside(w, dest: str) -> str:
+    """門那頭有沒有人醒著：有就透出一點燈光，沒有就黑沉沉的（照門那頭實際在的人）。"""
+    if _asked_people(w, dest):
+        return "門縫裡還漏出一點燈光"
+    return "門縫裡透不出一點光"
+
+
+def _awake_here(w, here: str) -> list[str]:
+    return _asked_people(w, here)
+
+
+def gate_shut_text(w, here: str, dest: str, aim: str) -> str:
+    """走到關著的坊門前（還沒選說情、翻牆或回頭）。here：玩家所在；dest：門那頭的下一站；aim：真正要去的地方。"""
+    from . import bonds, night
+    from .player import prowess
+
+    n = gate_visit(w, here)
+    ward = ward_name(w, here, dest)
+    gate = f"{ward}的坊門" if ward else "坊門"
+    rain = w.weather == "雨"
+    done = _tonight(w, here)
+    errand = night.errand(w, "player", aim)
+
+    if n == 1:
+        nights = _nights(w, here)
+        inside = _inside(w, dest)
+        people = _awake_here(w, here)
+        if not people:
+            around = "四下一個人也沒有"
+        elif len(people) == 1:
+            around = f"附近只有{T.seen_name(w, people[0])}還沒睡"
+        else:
+            around = "附近還有幾個人沒睡"
+        if errand:
+            hint = "你是急著去抓藥的，這個理由守門的多半聽得進去"
+        elif bonds.stage(w) >= 2:
+            hint = "這一帶認得你的人不少，敲門說說情興許能過"
+        elif prowess(w) >= 6:
+            hint = "牆不算高，憑你的身手翻過去不難"
+        else:
+            hint = "鎮上還沒幾個人認得你，敲門未必有人肯開"
+        wet = "雨水順著門板往下淌，" if rain else ""
+        if nights <= 1:
+            # 頭一回在夜裡碰上這道門關著：整個交代（門怎麼關的、離天亮多久、身邊有誰、能怎麼辦）
+            return f"得出入{gate}。{wet}門閂從裡頭插上了，{inside}。{_until_dawn(w)}，{around}。{hint}。"
+        # 以前的晚上也在這道門前被擋過：從「第幾個晚上」說起，眼前的樣子併成一句；能怎麼辦只在是急事時再提
+        tail = f"。{hint}。" if errand else "。"
+        return f"得出入{gate}，這是你第{_nth(nights)}個晚上被這道門擋住，{wet}{inside}，{_until_dawn(w)}，{around}{tail}"
+    # 今晚又走到這道門前：說的是這一回跟上一回之間變了什麼，再加上今晚第幾回
+    since = _since(done)
+    count = f"這是今晚第{_nth(n)}回走到這道門前"
+    wet = "，門板還在淌水" if rain else ""
+    return f"{gate}還閂著{wet}，" + (f"{since}，{count}。" if since else f"{count}。")
+
+
+def _since(done: dict) -> str:
+    if done["plead_no"]:
+        return "剛才敲門沒人肯開" if done["plead_no"] == 1 else f"今晚敲了{_count(done['plead_no'])}回都沒人肯開"
+    if done["fell"]:
+        return "牆根下還留著你剛才蹭下來的磚灰"
+    return ""
+
+
+def gate_leave_text(w, here: str, aim: str) -> str:
+    """在關著的坊門前轉身回去。"""
+    from . import night
+    from .content.locations import LOCATIONS
+
+    n = _visits(w, here)
+    done = _tonight(w, here)
+    rain = w.weather == "雨"
+    place = LOCATIONS.get(here, {}).get("name", "原處")
+    if done["fell"]:
+        head = "摔疼的地方還在發燙"
+    elif done["plead_no"]:
+        head = "門是敲不開了"
+    else:
+        head = "你在門前站了一會兒"
+    if n > 1:
+        head += f"，今晚這已是第{_nth(n)}回在這道門前折返"
+    go = f"{'冒著雨' if rain else '轉身'}退回{place}"
+    if night.errand(w, "player", aim):
+        after = "藥只好等天亮再去抓了"
+    elif aim:
+        after = f"去{LOCATIONS.get(aim, {}).get('name', '那裡')}的事只好等天亮"
+    else:
+        after = "這趟只好等天亮再走"
+    return f"{head}，{go}，{after}。"

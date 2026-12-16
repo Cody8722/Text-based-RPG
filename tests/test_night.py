@@ -70,37 +70,56 @@ class WardGateTests(unittest.TestCase):
         ids = [a["id"] for a in player_mod.available_actions(w)]
         self.assertEqual(ids, ["pend:plead", "pend:climb", "pend:leave"])
 
-    def test_gate_line_not_repeated_same_night(self):
-        """同一夜一再走到關著的坊門前：第一次整句交代，之後只短短一句、輪著說；措辭不進世界雜湊。"""
+    def test_gate_line_follows_state(self):
+        """走到關著的坊門前：句子照當下的狀態組（第七輪前 Cody 定：拿掉輪替）。
+        今晚第幾回、剛才敲門被拒，句子跟著變；狀態一樣，句子就一樣；措辭記性不進世界雜湊。"""
+        from rpg import outcomes
         w, here, q = self.setup_gate()
-        texts = []
-        for _ in range(4):
-            player_mod.perform(w, f"move:{q}")      # 每一步的 feed 只有這一步的片段
-            texts.append(" ".join(b["text"] for b in w.feed))
-            player_mod.perform(w, "pend:leave")
-        self.assertTrue(any(x in texts[0] for x in player_mod.GATE_SHUT))
-        for t in texts[1:]:
-            self.assertFalse(any(x in t for x in player_mod.GATE_SHUT), t)
-            self.assertTrue(any(x in t for x in player_mod.GATE_AGAIN), t)
-        self.assertEqual(len({t for t in texts[1:]}), 3, "短句也輪著說")
+        player_mod.perform(w, f"move:{q}")
+        first = " ".join(b["text"] for b in w.feed)
+        self.assertIn("得出入", first)
+        self.assertIn("坊門", first)
+        player_mod.perform(w, "pend:leave")
+        player_mod.perform(w, f"move:{q}")
+        second = " ".join(b["text"] for b in w.feed)
+        self.assertIn("還閂著", second)
+        self.assertIn("第二回", second)
         hash_now = w.state_hash()
-        w.text.pop("gate_night", None)
+        w.text.pop("gate_visits", None)
+        w.text.pop("gate_nights", None)
         self.assertEqual(w.state_hash(), hash_now)
+        # 同樣的狀態寫出同樣的話（只讀狀態，不擲骰、不碰 world.rng）
+        rng = w.rng.getstate()
+        w.text.pop("gate_nights", None)
+        a = outcomes.gate_shut_text(w, here, q, q)
+        w.text.pop("gate_visits", None)
+        w.text.pop("gate_nights", None)
+        b = outcomes.gate_shut_text(w, here, q, q)
+        self.assertEqual(a, b)
+        self.assertEqual(w.rng.getstate(), rng)
 
-    def test_leave_line_rotates(self):
-        """在坊門前轉身回去：同一句不連著說；措辭記性不進世界雜湊。"""
+    def test_gate_line_after_refused(self):
+        """剛敲門沒人開，再走到門前時說的是這件事；轉身回去也說得出原因。"""
         w, here, q = self.setup_gate()
-        leaves = []
-        for _ in range(4):
-            player_mod.perform(w, f"move:{q}")
-            player_mod.perform(w, "pend:leave")
-            leaves.append(" ".join(b["text"] for b in w.feed))
-        for t in leaves:
-            self.assertTrue(any(x in t for x in player_mod.GATE_LEAVE), t)
-        self.assertEqual(len(set(leaves)), 4, "轉身回去的那句輪著說")
-        hash_now = w.state_hash()
-        w.text.get("said", {}).clear() if isinstance(w.text.get("said"), dict) else None
-        self.assertEqual(w.state_hash(), hash_now)
+        player_mod.perform(w, f"move:{q}")
+        w.flags.setdefault("_roll_log", []).append(
+            {"tag": "ward_plead", "hit": False, "day": w.day, "period": w.period, "place": here, "pct": 40})
+        player_mod.perform(w, "pend:leave")
+        leave = " ".join(b["text"] for b in w.feed)
+        self.assertIn("敲不開", leave)
+        player_mod.perform(w, f"move:{q}")
+        again = " ".join(b["text"] for b in w.feed)
+        self.assertIn("剛才敲門沒人肯開", again)
+
+    def test_gate_line_rain_and_errand(self):
+        """下雨、去抓藥：門前那句說得出來，轉身回去也說藥只好天亮再抓。"""
+        from rpg import outcomes
+        w, here, q = self.setup_gate()
+        w.weather = "雨"
+        t = outcomes.gate_shut_text(w, here, q, "pharmacy")
+        self.assertIn("雨", t)
+        self.assertIn("抓藥", t)
+        self.assertIn("天亮再去抓", outcomes.gate_leave_text(w, here, "pharmacy"))
 
     def test_leave_stays_and_plead_rolls_logged(self):
         w, here, q = self.setup_gate()
