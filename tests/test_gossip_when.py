@@ -81,9 +81,11 @@ class PlaycheckR5Tests(unittest.TestCase):
         w.pending = None
         self.run = PC.Run(11, "scholar", "random", 30)
 
-    def speak(self, text, knew, state):
+    def speak(self, text, knew, state, whens=None):
+        """原始片段（帶標籤）：說話的人是 id；話裡的時間詞講哪件事，照說話層記下的 whens 標籤。"""
         w = self.w
-        beats = [{"kind": "speech", "text": f"{w.name('linshen')}：「{text}」", "speaker": w.name("linshen")}]
+        beats = [{"kind": "speech", "text": f"{w.name('linshen')}：「{text}」", "speaker": "linshen",
+                  "tag": {"whens": whens} if whens else {}}]
         PC._check_when(self.run, w, beats, "chat", knew, state)
         return self.run.viol["R5"]
 
@@ -97,9 +99,19 @@ class PlaycheckR5Tests(unittest.TestCase):
         right = speech.when(w, w.facts[fid]["day"])
         wrong = "今天" if right != "今天" else "前陣子"
         who = w.name("xiaoli")
-        self.assertFalse(self.speak(f"{who}{right}出了事", knew, {}))
-        self.assertFalse(self.speak(f"{wrong}天氣好。{who}{right}出了事", knew, {}))     # 沒講到事情裡的人的句子不算
-        self.assertTrue(self.speak(f"{who}{wrong}出了事", knew, {}))
+        self.assertFalse(self.speak(f"{who}{right}出了事", knew, {}, [[right, fid]]))
+        self.assertFalse(self.speak(f"{wrong}天氣好。{who}{right}出了事", knew, {}, [[right, fid]]))   # 沒講那件事的時間詞不算
+        self.assertTrue(self.speak(f"{who}{wrong}出了事", knew, {}, [[wrong, fid]]))
+
+    def test_tag_comes_from_speech_layer(self):
+        """說話層講一件事時，時間詞自己記下講的是哪件事（不用從句子裡猜）。"""
+        w = self.w
+        fid = w.add_fact("theft", {"thief": "xiaoli", "victim": "chenbo"}, place="market", data={"amount": 8}, log=False)
+        w.clock += 2 * TICKS_PER_DAY
+        from rpg import sim
+
+        sim.beat(w, "speech", "「" + speech.spoken(w, w.facts[fid], speaker="linshen") + "」")
+        self.assertIn([speech.when(w, w.facts[fid]["day"]), fid], w.feed[-1]["tag"]["whens"])
 
     def test_flags_day_number(self):
         run = self.run

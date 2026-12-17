@@ -40,11 +40,39 @@ class R1Tests(unittest.TestCase):
         self.assertEqual(dict(ok), {})
 
     def test_own_deed_as_warning(self):
-        got = run_on(self.w, [sp("孫掌櫃看了看你：「我聽說了，你仔細察看了我，之後怎麼樣就不清楚了。你自己小心點。」"),
-                              sp("老何看了看你：「我昨天請你到家裡吃了頓飯。你自己小心點。」")])
+        """「替你擔心」的口氣（speech.deed_remark 記下的 mood 標籤）講的那件事，玩家要是吃虧的一方。"""
+        w = self.w
+        look = w.add_fact("act", {"actor": "player", "target": "sun"}, data={"verb": "examine"}, log=False)
+        meal = w.add_fact("invited", {"host": "laohe", "guest": "player"}, log=False)
+        robbed = w.add_fact("theft", {"thief": "feng", "victim": "player"}, data={"amount": 5}, log=False)
+
+        def remark(text, mood, fid):
+            return {"kind": "speech", "text": text, "tag": {"what": "deed_remark", "mood": mood, "facts": [fid]}}
+
+        got = run_on(w, [remark("孫掌櫃看了看你：「我聽說了，你仔細察看了我。你自己小心點。」", "sorry", look),
+                         remark("老何看了看你：「我昨天請你到家裡吃了頓飯。你自己小心點。」", "sorry", meal)])
         self.assertEqual(got["把玩家自己做的事當消息講給玩家"], 2)
-        ok = run_on(self.w, [sp("孫掌櫃看了看你：「我聽說了，你前天被人摸走5文，賊還沒抓到。錢袋可得看緊點。」")])
+        ok = run_on(w, [remark("孫掌櫃看了看你：「我聽說了，你前天被人摸走5文，賊還沒抓到。錢袋可得看緊點。」",
+                               "sorry_money", robbed)])
         self.assertEqual(dict(ok), {})
+
+    def test_deed_remark_tagged_at_source(self):
+        """鎮民提起玩家的事那句，說話層自己記下口氣與講的是哪件事。"""
+        from rpg import sim, speech
+
+        w = self.w
+        fid = w.add_fact("theft", {"thief": "feng", "victim": "player"}, place="market", data={"amount": 5}, log=False)
+        w.learn("sun", fid, "town")
+        for _ in range(20):
+            line = speech.deed_remark(w, "sun")
+            if line:
+                break
+            w.text.pop("remarked", None)
+        self.assertTrue(line)
+        sim.beat(w, "speech", line)
+        tag = w.feed[-1]["tag"]
+        self.assertEqual((tag["what"], tag["facts"]), ("deed_remark", [fid]))
+        self.assertTrue(tag["mood"].startswith("sorry"))
 
     def test_two_thieves_same_talk(self):
         w = self.w

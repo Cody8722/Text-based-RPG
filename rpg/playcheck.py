@@ -11,6 +11,11 @@
 - random：每一步從清單裡隨便按一個；偶爾用一句話自由行動、在交談中隨口說一句。抓崩潰、卡死、過期選項。
 - honest：老實過日子（`econ.choose` 的做活腳本），另外每天找人聊兩句。看核心循環與進帳。
 
+句子的結構從標籤讀（rpg/tags.py、sim.TAG_KEYS）：產生句子零件的地方（叫人名的函式、說話層挑時間詞與口氣、
+場面開場與旁人反應、照條件挑的描寫、自由行動的結果）在產生那一截文字時自己記下「這是誰、講哪件事、是什麼」，
+檢查讀這些標籤，不從句子裡猜。刻意比對文字的只剩讀起來的樣子本身：「的的」「。。」、引號、疊字、數字寫法、
+「對你自己」、重複句，以及要獨立於被檢查的程式去判斷的幾項（A9 敘事有沒有交代後果、R3 自己的事當閒話講）。
+
 檢查項目（編號對照 docs/playable-standard.md 第三節）：
 - A1 不崩不卡：例外、清單上的動作被拒、清單空了、清單裡沒有能讓時間往前走的動作、時間很久沒動。
 - A2 只收當下有效的動作：每一步把上一步清單裡、這一步已經不在的 id 送一次，必須被拒；
@@ -62,9 +67,9 @@
   後面的片段就不能再有他開口、他出手（收帳、動手、偷、請客）、他的臉色變化或旁白裡他在做事。
   只看「同一刻」：一個動作跨了幾個時辰，人回來了照常可以出現；別人嘴裡提到他（引號裡）、回想與聽來的消息不算。不比對句子。
 - S1 當街的場面接得順（第五輪試玩）：玩家對眼前的場面（打人、逼債、吵架、扒手、有人倒下）做了決定之後，
-  敘事又用開場那種寫法把事情講一遍（比對的是程式裡的開場句型表與親眼所見句型表，不是寫死的句子）；
-  或是選完之後完全沒交代當事人後來怎麼了；開場寫的旁人反應不是這種場面會有的（勸架的話拿去對倒在地上的人說，
-  比對的是旁人反應表裡別種場面才有的說法）。
+  敘事又用開場那種寫法把事情講一遍（開場句型、親眼所見句型寫出來時自己記下 opening 標籤）；
+  或是選完之後完全沒交代當事人後來怎麼了（片段標籤裡點到的人有沒有當事人）；開場寫的旁人反應不是這種場面會有的
+  （勸架的話拿去對倒在地上的人說；旁人反應寫出來時記下是哪一種場面的反應表）。
 
 - N1 夜裡坊門與巡夜對得上（第六輪試玩）：坊門前說情、翻牆、撞上巡夜、被罰，只能在坊門關著、夜禁中的那一刻擲骰
   （看隱藏的擲骰紀錄記下的時辰，不比對句子）；同一步裡天亮的那句之後，旁白不能再出現巡夜、夜禁的事；
@@ -355,7 +360,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
         start_day = w.day
         known = set(w.player["met"])                      # A4：玩家認得的人
         names = npc_names(w)
-        _absorb_heard(resp["view"], names, known)
+        _absorb_heard(resp["view"], getattr(game, "last_beats", None) or [], names, known)
         opts_since: tuple | None = None                   # A2：自由行動選項第一次出現時的（地點, 時刻）
         _check_ways(run, w, state)                        # W1：開局就查一次
         fact_mark = 0                                     # R2：上一步看到第幾條事實（開局前的歷史也查一次）
@@ -422,9 +427,9 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             if kind == "trace":
                 _check_trace(run, w, aid, raw, before["loc"], state)
             # ---- S1
-            _check_scene_follow(run, w, beats, aid, before.get("scene"))
-            _check_onlookers(run, w, beats, aid, before.get("pending"))
-            _check_scenery(run, w, getattr(game, "last_beats", None) or [], aid)
+            _check_scene_follow(run, w, raw, aid, before.get("scene"))
+            _check_onlookers(run, w, raw, aid, before.get("pending"))
+            _check_scenery(run, w, raw, aid)
             prose = "\n".join(b["text"] for b in beats)
             said = prose + "\n" + (act["label"] if act else "")      # 玩家按的按鈕本身也是交代（「給他10文」）
             # ---- A3
@@ -457,9 +462,9 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                 break
             # ---- A4
             names = npc_names(w)            # 新面孔會加進來
-            _check_names(run, w, v, beats, names, known, aid, before["met"])
+            _check_names(run, w, v, raw, names, known, aid, before["met"])
             # ---- R2
-            _check_persona(run, w, beats, actions, names, fact_mark, aid)
+            _check_persona(run, w, raw, actions, names, fact_mark, aid)
             fact_mark = len(w.facts)
             _check_self_beats(run, w, beats, aid)
             if w.day != before["day"]:
@@ -467,14 +472,14 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                     if k in INTERNAL_KEYS:
                         run.flag("A4", "畫面資料裡有內部欄位", key=k, path="/".join(map(str, path)))
             # ---- R1
-            _check_wording(run, w, v, beats, aid)
+            _check_wording(run, w, v, raw, aid)
             _check_double_stop(run, w, v, beats, aid)
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
             _check_quote_open(run, w, beats, aid)
             _check_tell(run, w, v, beats, aid)
-            _check_own_news(run, w, beats, aid, before["knows"])
+            _check_own_news(run, w, raw, aid, before["knows"])
             # ---- R4
             _check_gone(run, w, aid)
             # ---- R7
@@ -488,7 +493,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                 _check_pins(run, w)
             _check_told_party(run, w, beats, aid)
             # ---- R5
-            _check_when(run, w, beats, aid, before["knows"], state, v["actions"])
+            _check_when(run, w, raw, aid, before["knows"], state, v["actions"])
             # ---- L1
             _check_ledger(run, w, v, aid, state)
             # ---- I1
@@ -577,10 +582,6 @@ def _check_repeats(run: Run):
 
 
 # ---------------------------------------------------------------- R1：閒話與轉告讀得通
-SORRY_TAILS = ("你自己小心點", "能躲就躲", "沒傷著哪吧", "錢袋可得看緊點")
-# 玩家自己做的事，被當成消息講回給玩家（「你仔細察看了我」「我昨天請你到家裡吃了頓飯」）
-OWN_DEED = re.compile(r"(?:^|[，。；—「])(?:我聽說了，|滿街都在說，|我親眼看見的，|那天我可就在旁邊——)?"
-                      r"(?:你(?:仔細察看了|用[^，。]{0,8}替|動手打了)|[^，。]{0,6}請你到家裡吃了頓飯)")
 DOUBLED = re.compile(r"((?!一)[\u4e00-\u9fff]{3,})\1")   # 「一小包一小包」這種疊字不算
 SPEECH_NO_QUOTE = re.compile(r"^[^「」：]{1,8}：[^「]")
 NO_START = re.compile(r"(?:^|[，。；「、])[^，。；「」]{1,4}起就躺在床上")
@@ -716,10 +717,22 @@ def _check_wording(run: Run, w, v, beats, aid: str):
                 run.flag("R1", "「起就躺在床上」少了起點", text=t[:160], action=aid, day=w.day)
         if b["kind"] != "speech" or "「" not in t:
             continue
-        quote = t.split("「", 1)[1]
-        # (b) 玩家自己做的平常事，被當成要小心的消息講回給玩家
-        if any(x in quote for x in SORRY_TAILS) and OWN_DEED.search("「" + quote):
-            run.flag("R1", "把玩家自己做的事當消息講給玩家", text=t[:160], action=aid, day=w.day)
+        qstart = t.index("「") + 1
+        quote = t[qstart:]
+        # 句子裡點到的人是誰：叫人名的函式寫下的 mentions（位置 → 人）；標籤沒記到的（「我」「你」）才照叫法對回去
+        spots = [(m["at"], m["at"] + len(m["text"]), m["id"]) for m in _tag(b, "mentions") or []]
+
+        def who(span_start: int, word: str, default=False):
+            pos = qstart + span_start + (len(word) - len(word.lstrip()))
+            got = next((nid for a, e, nid in spots if a <= pos < e), None)
+            return got if got else calls.get(word.strip(), default)
+        # (b) 玩家自己做的平常事，被當成要小心的消息講回給玩家：用「替你擔心」的口氣（deed_remark 記下的 mood），
+        # 講的那件事（facts）裡玩家卻不是吃虧的一方（苦主、欠債的、出事的那個人）
+        if (_tag(b, "mood") or "").startswith("sorry"):
+            for fid in _tag(b, "facts") or []:
+                r = (w.facts.get(fid) or {}).get("roles", {})
+                if "player" not in (r.get("victim"), r.get("debtor"), r.get("who")):
+                    run.flag("R1", "把玩家自己做的事當消息講給玩家", text=t[:160], action=aid, day=w.day)
         # (c) 同一段對話、同一筆失竊、兩個犯人
         if convo is None:
             continue
@@ -727,12 +740,14 @@ def _check_wording(run: Run, w, v, beats, aid: str):
             single = _single_theft_victims(w)
         for rx in THEFT:
             for m in rx.finditer(quote):
-                thief = calls.get(m.group("t").strip())
-                for vname in m.group("v").replace("好幾家", "").split("、"):
-                    vname = vname.strip()
+                thief = who(m.start("t"), m.group("t"), None)
+                off = m.start("v")
+                for raw_v in m.group("v").split("、"):
+                    vname = raw_v.replace("好幾家", "").strip()
                     for wd in WHEN_WORDS:
                         vname = vname.replace(wd, "")
-                    vid = calls.get(vname, False) if vname != "我" else talking
+                    vid = (who(off + raw_v.find(vname), vname) if vname else False) if vname != "我" else talking
+                    off += len(raw_v) + 1
                     if not thief or vid is False or vid not in single:
                         continue
                     prev = convo["said"].setdefault(vid, thief)
@@ -828,8 +843,6 @@ def _opening_shapes() -> list:
     return out
 
 
-_SHAPES: list = []
-
 
 def _scene_before(w, aid: str):
     """這一步是不是在對眼前的場面做決定：回傳（種類, 當事人之後的叫法）。"""
@@ -838,11 +851,11 @@ def _scene_before(w, aid: str):
     pd = w.pending
     if not pd or pd.get("kind") not in scene.SCENE_KINDS or not aid.startswith("pend:"):
         return None
-    return pd["kind"], [scene.again(w, pd[k]) for k in SCENE_PARTIES if pd.get(k)], pd.get("place")
+    return pd["kind"], [pd[k] for k in SCENE_PARTIES if pd.get(k)], pd.get("place")
 
 
-# S2：描寫裡說「人很多」的字眼，對照片段發生當下在場的人（beat 的 here）；說「叫賣」對照市開了沒。
-# 比對的是字眼，不是程式裡的句子表：句子怎麼改寫都一樣抓得到。
+# S2：照條件挑出來的描寫（scenery.choose 記下的 claims 標籤）拿片段那一刻的樣子對照：在場的人（beat 的 here）、市開了沒。
+# 沒帶條件的句子沒有標籤可讀，照舊比對字眼（下面兩張表）：說「人很多」對照在場的人，說「叫賣」對照市開了沒。
 CROWD_CLAIMS = ("來來往往", "人來人往", "過往的人", "人擠人", "水洩不通", "坐得滿滿", "最熱鬧", "叫賣聲、討價還價聲",
                 "苦力們赤著上身", "人聲一點也沒小下去", "越晚越有精神", "到處都忙了起來")
 MARKET_CLAIMS = ("叫賣", "討價還價", "吆喝著半價")
@@ -856,8 +869,22 @@ def _check_scenery(run: Run, w, raw, aid: str):
     loc = w.player.get("location")
     for b in raw:
         t = re.sub(r"「[^」]*」", "", b.get("text") or "")
+        tick = b.get("tick")
+        period = (tick % TICKS_PER_DAY) // TICKS_PER_PERIOD if isinstance(tick, int) else w.period
+        here = [x for x in b.get("here") or [] if x in w.npcs and not w.npcs[x].get("bedridden")]
+        # 帶條件挑出來的那幾截（scenery.choose 記下的 claims：說了哪個地方此刻人多不多、開沒開），
+        # 拿片段發生那一刻的樣子對照；對照過的那一截從文字裡拿掉，下面的字眼比對只管沒帶條件的句子
+        for at, cond, frag in _tag(b, "claims") or []:
+            if frag not in t:
+                continue
+            t = t.replace(frag, "")
+            if b.get("kind") in SCENE_BEAT_KINDS and at == loc and cond.get("lo", 0) >= 1 and not here:
+                run.flag("S2", "眼前沒有人，描寫卻說人很多", claim=frag, place=L.get(loc, {}).get("name", loc),
+                         period=w.period, text=(b.get("text") or "")[:160], action=aid, day=w.day)
+            if at == "market" and cond.get("open") and not night.market_open(w, period):
+                run.flag("S2", "市還沒開（或已經收了），描寫卻有買賣聲", claim=frag, period=period,
+                         text=(b.get("text") or "")[:160], action=aid, day=w.day)
         if b.get("kind") in SCENE_BEAT_KINDS:
-            here = [x for x in b.get("here") or [] if x in w.npcs and not w.npcs[x].get("bedridden")]
             claim = next((c for c in CROWD_CLAIMS if c in t), None)
             if claim and not here:
                 run.flag("S2", "眼前沒有人，描寫卻說人很多", claim=claim, place=L.get(loc, {}).get("name", loc),
@@ -865,9 +892,7 @@ def _check_scenery(run: Run, w, raw, aid: str):
             if "人擠人" in t and (loc not in ("street", "market") or w.period in NIGHT_PERIODS):
                 run.flag("S2", "不是白天的街市，卻寫「人擠人」", place=L.get(loc, {}).get("name", loc), period=w.period,
                          text=t[:160], action=aid, day=w.day)
-            _check_same_intro(run, w, t, aid)
-        tick = b.get("tick")
-        period = (tick % TICKS_PER_DAY) // TICKS_PER_PERIOD if isinstance(tick, int) else w.period
+            _check_same_intro(run, w, re.sub(r"「[^」]*」", "", b.get("text") or ""), aid)
         market_beat = b.get("kind") == "day" or (b.get("kind") in SCENE_BEAT_KINDS and loc == "market")
         claim = next((c for c in MARKET_CLAIMS if c in t), None)
         if market_beat and claim and not night.market_open(w, period):
@@ -897,20 +922,21 @@ def _check_same_intro(run: Run, w, t: str, aid: str):
 def _check_scene_follow(run: Run, w, beats, aid: str, sc):
     if not sc:
         return
-    if not _SHAPES:
-        _SHAPES.extend(_opening_shapes())
-    kind, calls, place = sc
+    kind, parties, place = sc
     if place != w.player["location"]:
         # 場面開出來之後，玩家同一步被帶離現場（例如昏倒被抬走）：選項還留著但人不在了。另一個問題，只列「注意」
         run.flag("note", "場面開出來之後玩家已經不在現場", kind=kind, action=aid, day=w.day)
         return
-    prose = [b["text"] for b in beats if b["kind"] in ("witness", "action")]
-    for t in prose:
-        if any(sh.match(t) for sh in _SHAPES):
-            run.flag("S1", "選完之後又用開場的寫法講一遍", kind=kind, action=aid, text=t[:160], day=w.day)
-            break
-    if not any(c in t for t in prose for c in calls):
-        run.flag("S1", "選完之後沒交代當事人後來怎麼了", kind=kind, action=aid, text=" / ".join(prose)[:160], day=w.day)
+    prose = [b for b in beats if b["kind"] in ("witness", "action")]
+    # 開場的寫法：出句子的地方（場面開場、親眼所見的 WITNESS 句型）自己記下 opening 標籤
+    again = next((b for b in prose if _tag(b, "opening")), None)
+    if again:
+        run.flag("S1", "選完之後又用開場的寫法講一遍", kind=kind, action=aid, text=again["text"][:160], day=w.day)
+    # 有沒有交代當事人：片段標籤裡記下點到的人（叫名字或叫身分都算），不從句子裡找叫法
+    told = {m["id"] for b in prose for m in _tag(b, "mentions") or [] if not m["quoted"]}
+    if not told & set(parties):
+        run.flag("S1", "選完之後沒交代當事人後來怎麼了", kind=kind, action=aid,
+                 text=" / ".join(b["text"] for b in prose)[:160], day=w.day)
 
 
 def scene_sort(pd: dict) -> str | None:
@@ -929,15 +955,13 @@ def _check_onlookers(run: Run, w, beats, aid: str, prev_pending):
     if not pd or pd is prev_pending or not scene_sort(pd):
         return
     mine = scene_sort(pd)
-    own = {line.replace("{x}", "") for pool in scene.BYSTANDER[mine].values() for line in pool}
-    alien = {line.replace("{x}", "") for k, by in scene.BYSTANDER.items() if k != mine
-             for pool in by.values() for line in pool} - own
-    # 開出這個場面的是這一步最後一段親眼所見（同一步裡先開了一個、又被另一個蓋過時，只看後開的那個）
+    # 開出這個場面的是這一步最後一段親眼所見（同一步裡先開了一個、又被另一個蓋過時，只看後開的那個）。
+    # 旁人反應是哪一種場面的：scene.bystanders 寫出那一句時自己記下（bystander 標籤）
     opened = [b for b in beats if b["kind"] == "witness"][-1:]
     for b in opened:
-        hit = next((a for a in alien if a in b["text"]), None)
-        if hit:
-            run.flag("S1", "旁人的反應跟場面對不上", kind=mine, said=hit, action=aid, text=b["text"][:160], day=w.day)
+        odd = [k for k in _tag(b, "bystander") or [] if k != mine]
+        if odd:
+            run.flag("S1", "旁人的反應跟場面對不上", kind=mine, said=odd, action=aid, text=b["text"][:160], day=w.day)
 
 
 # 「告訴」的句子：外層「你把……的事告訴了誰」裡又有「把」、「把自己把」、外層套著「你丟的錢」「欠你」讀不出誰是誰
@@ -1033,48 +1057,41 @@ def _learned_from(w, knew: set) -> dict:
     return out
 
 
-def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: list | None = None):
+def _check_when(run: Run, w, raw, aid: str, knew: set, state: dict, actions: list | None = None):
     """R5：這一步跟玩家講了事的人，話裡的時間詞要對得上那些事實際發生的日子。"""
     from . import speech
 
     p = w.player
-    by_name = {w.name(nid): nid for nid in w.npcs}
     learned = _learned_from(w, knew)
     told = state.setdefault("r5_told", {})      # (講的人, 故事) → 上一回講的日子
     # 人說出口的話（引號裡）、玩家要說出去的事（「告訴」的選項）不報「第幾日」：那是見聞錄、人物頁的記法
-    for b in beats:
+    for b in raw:
         _, inside = _quoted_split(b["text"])
         if DAY_NUMBER.search(inside):
             run.flag("R5", "說出口的話裡有「第幾日」", text=b["text"][:160], action=aid, day=w.day)
     for a in actions or ():
         if a["id"].startswith("tell:") and DAY_NUMBER.search(a["label"]):
             run.flag("R5", "「告訴」的選項裡有「第幾日」", label=a["label"], day=w.day)
-    for b in beats:
+    for b in raw:
+        # 話裡的時間詞讀標籤：說話層挑時間詞的時候記下了這個詞講的是哪件事（speech.when_of）。
+        # 這裡獨立照那件事的原始日子（傳聞回溯到原本那件事）與說話那天算一次，對不上就報
+        spoken_day = _tick_when(b.get("tick"))[0] or w.day
+        for word, fid in _tag(b, "whens") or []:
+            if fid not in w.facts:
+                continue
+            ok = {_when_word(d, _root_day(w, w.facts[fid])) for d in (spoken_day, w.day)}
+            if word not in ok:
+                run.flag("R5", "時間詞跟事情發生的日子對不上", said=[word], happened=sorted(ok),
+                         text=b["text"][:160], action=aid, day=w.day)
+    for b in raw:
         if b["kind"] != "speech" or "「" not in b["text"]:
             continue
-        nid = by_name.get(b.get("speaker"))
+        nid = b.get("speaker")
         if nid not in learned:
             continue
         quote = b["text"].split("「", 1)[1]
         keys = {speech.story_key(f) for f in learned[nid]}
-        # 一句話裡也可能順口提到兩人都知道的舊事（見面提起你做過的事）：那些事的日子也算
-        both = [w.facts[f] for f in p["knows"] if f in w.npcs[nid]["knows"] and f in w.facts]
-        # 說話的那天：玩家聽到的那天（動作做到過了半夜，畫面出來時已經換日）
         today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
-        # 談話跨過半夜時，這一步聽到的幾件事可能分屬兩天（前一句在前一天說的）：每一天都算
-        days = {p["knows"][f["id"]]["day"] for f in learned[nid]}
-        allowed = {_when_word(d, _root_day(w, x)) for d in days for x in both + learned[nid]}
-        # 只看講到這些事的句子（句子裡有事情裡的人）：「今天又出來轉轉？」這種招呼不算
-        refs = {r for f in learned[nid] for r in f["roles"].values()}
-        who = {w.name(r) for r in refs if r in w.npcs} | {w.npcs[r]["name"] for r in refs if r in w.npcs}
-        who |= {"我"} if nid in refs else set()
-        who |= {"你"} if "player" in refs else set()
-        # 「……」也算一句話的結尾：口頭禪（「小虎昨天又沒吃飯……」）接著講正事時，口頭禪裡的時間詞不是在講這件事
-        used = {wd for sent in re.split(r"[。！？；」]|……", quote) if any(x and x in sent for x in who)
-                for wd in WHEN_WORDS if wd in sent}
-        if used - allowed:
-            run.flag("R5", "時間詞跟事情發生的日子對不上", said=sorted(used - allowed), happened=sorted(allowed),
-                     text=b["text"][:160], action=aid, day=w.day)
         if any(x in quote for x in RECALL_WORDS) and any(told.get((nid, k)) == today for k in keys):
             run.flag("R5", "同一天才講過，卻說「上回跟你提的」", text=b["text"][:160], action=aid, day=w.day)
     for nid, facts in learned.items():      # 這一步講完了才記：同一步裡的幾段話是同一回
@@ -1082,15 +1099,14 @@ def _check_when(run: Run, w, beats, aid: str, knew: set, state: dict, actions: l
             told[(nid, speech.story_key(f))] = p["knows"][f["id"]]["day"]
 
 
-def _check_own_news(run: Run, w, beats, aid: str, knew: set):
+def _check_own_news(run: Run, w, raw, aid: str, knew: set):
     """R3（第三、四輪試玩）：人物把自己的事當新聞講——自己進鎮、玩家早就知道的自己的事（隔十幾天再講一次，沒有新進展）；
     講自己的事站錯了邊（討債的自己說「被找上門」）。"""
     from . import speech
 
-    by_name = {w.name(nid): nid for nid in w.npcs}
     learned = _learned_from(w, knew)
-    for b in beats:
-        nid = by_name.get(b.get("speaker"))
+    for b in raw:
+        nid = b.get("speaker")          # 說話的人讀原始片段記下的人（不從畫面上的名字反查）
         if b["kind"] != "speech" or nid not in learned:
             continue
         sample = dict(text=b["text"][:160], action=aid, day=w.day)
@@ -1107,9 +1123,10 @@ def _check_own_news(run: Run, w, beats, aid: str, knew: set):
             if before and max(_root_day(w, f) for f in told) < max(_root_day(w, x) for x in before) and \
                     all(w.root_fact(f["id"])["id"] in known_roots for f in told):
                 run.flag("R3", "人物重講玩家早就知道的自己的事", type=told[-1]["type"], **sample)
+        again = _tag(b, "again")
         for f in mine:
             dun = f["type"] in speech.DUNNING and any(f["roles"].get(r) == nid for r in speech.DUNNER_ROLES)
-            if dun and any(x in b["text"] for x in speech.FAMILY_AGAIN["debt"]):
+            if dun and again and again[0] == "debt" and again[1] != "dunner":
                 run.flag("R3", "討債的一方用欠債人的口氣講", **sample)
 
 
@@ -1168,7 +1185,6 @@ def _check_gone(run: Run, w, aid: str):
     marks = _gone_marks(w, feed)
     if not marks:
         return
-    names = npc_names(w)
     for x, i in marks.items():
         t0 = feed[i].get("tick")
         for b in feed[i + 1:]:
@@ -1185,12 +1201,10 @@ def _check_gone(run: Run, w, aid: str):
                 # 片段指著的是更早的事（熟人來開口，說的是前幾天那一架）不算他這一刻還在出手
                 # 偷聽到、回想的是先前的事（聽來的消息不算，見檔頭 R4 說明）：只看寫「眼前正在發生」的片段
                 what = "人走了還在出手"
-            elif b["kind"] == "rapport" and any(n in b["text"] for n in names.get(x, ())):
+            elif b["kind"] == "rapport" and x in {m["id"] for m in _tag(b, "mentions") or []}:
                 what = "人走了還寫他的臉色變化"
-            elif b["kind"] in PRESENT_KINDS:
-                narr, _ = _quoted_split(b["text"])
-                if any(n in narr for n in names.get(x, ())):
-                    what = "人走了旁白裡還有他"
+            elif b["kind"] in PRESENT_KINDS and x in {m["id"] for m in _tag(b, "mentions") or [] if not m["quoted"]}:
+                what = "人走了旁白裡還有他"      # 標籤記下的點名（名字或身分都算），引號外
             if what:
                 run.flag("R4", what, action=aid, day=w.day, who=w.name(x), gone=feed[i]["text"][:80], text=b["text"][:120])
                 break
@@ -1315,37 +1329,61 @@ def _heard_count(w) -> int:
     return sum(1 for k in w.player["knows"].values() if k.get("src") not in ("self", "player", None))
 
 
-def _absorb_heard(v: dict, names, known: set):
-    """玩家看得到的地方出現過的名字（別人的話裡、見聞錄、人物頁），之後就算認得。"""
-    for b in v.get("beats", []):
-        _, inside = _quoted_split(b["text"])
-        known |= names_in(inside, names)
+def _named(b: dict, quoted: bool | None = None) -> set[str]:
+    """片段標籤裡叫出名字的人（how=name）；quoted＝只要引號裡的／只要引號外的。"""
+    return {m["id"] for m in _tag(b, "mentions") or [] if m["how"] == "name" and m["id"] in NPC_IDS_OK
+            and (quoted is None or m["quoted"] == quoted)}
+
+
+NPC_IDS_OK = type("_Any", (), {"__contains__": lambda self, x: x not in (None, "player")})()
+
+
+def _absorb_heard(v: dict, raw, names, known: set):
+    """玩家看得到的地方出現過的名字（別人的話裡、見聞錄、人物頁），之後就算認得。
+    片段裡別人說出口的名字讀標籤；見聞錄不是片段，照舊看文字。"""
+    for b in raw:
+        known |= _named(b, quoted=True)
     for e in v.get("journal", []):
         known |= names_in(str(e.get("text", "")), names)
 
 
-def _check_names(run: Run, w, v, beats, names, known: set, aid: str, met_before: set):
-    """A4：引號外的敘事、選項、在場清單出現玩家還不認得的人名。"""
+def _label_audit(run: Run, w, raw, names, aid: str):
+    """標籤漏記：句子裡出現的人名，標籤裡要找得到是誰點的（找不到就是有產生人名的地方繞過了叫人名的函式）。
+    這一項守的是標籤本身齊不齊，不是拿字眼判斷誰越權。"""
+    for b in raw:
+        text = b.get("text") or ""
+        for a, z, _who in _tag(b, "verbatim") or []:      # 玩家自己打的字：名字是玩家自己說的
+            text = text[:a] + "　" * (z - a) + text[z:]
+        outside, _inside = _quoted_split(text)          # 別人說出口的名字不判越權（只用來記「聽過」），不查
+        tagged = _named(b)
+        for nid in names_in(outside, names) - tagged:
+            run.flag("A4", "標籤漏記：句子裡有人名，標籤沒記是誰", name=w.npcs[nid]["call"], kind=b.get("kind"),
+                     text=(b.get("text") or "")[:160], action=aid, day=w.day)
+
+
+def _check_names(run: Run, w, v, raw, names, known: set, aid: str, met_before: set):
+    """A4：引號外的敘事、選項、在場清單出現玩家還不認得的人名。片段的部分讀標籤（mentions：誰、怎麼叫、在不在引號裡）。"""
     talked = aid.split(":", 1)[1] if aid.startswith("talk:") else None
     introduced = set(w.player["met"]) - met_before      # 這一步當面報了名字的人（「說自己叫阿牛」）
     known |= T.heard_names(w)       # 聽過名字就算叫得出（PR 27「認得」：見過臉、聽過名字各自成立）
-    for b in beats:
-        outside, inside = _quoted_split(b["text"])
-        if b.get("speaker"):
-            outside += "\n" + b["speaker"]
+    for b in raw:
+        outside = _named(b, quoted=False)
+        if b.get("speaker") in w.npcs:
+            outside.add(b["speaker"])          # 畫面上說話的人前面掛著名字
         if b["kind"] in FACE_KINDS:
             # 親眼看到、親耳聽到的當場：只聽過名字、沒對上臉的人，也不能直接叫出名字
-            for nid in names_in(outside, names) - met_before - set(w.player["met"]) - {talked}:
+            for nid in outside - met_before - set(w.player["met"]) - {talked}:
                 run.flag("A4", "當場的人沒對上臉就叫出名字", name=w.npcs[nid]["call"], kind=b["kind"],
                          text=b["text"][:160], action=aid, day=w.day)
-        new = names_in(outside, names) - known - met_before - {talked} - introduced
-        if aid.split(":")[0] in TALK_TOPIC_KINDS or (aid == "do" and "聊起" in b["text"]):
+        new = outside - known - met_before - {talked} - introduced
+        if aid.split(":")[0] in TALK_TOPIC_KINDS or (aid == "do" and _tag(b, "what") == "chat_topic"):
             new = set()     # 閒聊的旁白在轉述對方聊到的人（「你和小李聊起趙捕頭的臭脾氣」）：名字是對方說出口的
             # （用一句話說「跟他聊聊」也是同一段閒聊）
         for nid in new:
             run.flag("A4", "敘事叫出不認得的人名", name=w.npcs[nid]["call"], kind=b["kind"], text=b["text"][:160],
                      action=aid, day=w.day)
-        known |= names_in(inside, names) | names_in(outside, names)
+        known |= _named(b)
+    _label_audit(run, w, raw, names, aid)
     shown_now = known | set(w.player["met"])
     for a in v["actions"]:
         for nid in names_in(a["label"], names) - shown_now:
@@ -1373,66 +1411,56 @@ PERSONA_ROLES = {
 PERSONA_WORDS = ("先欠著", "家裡吃", "上我那兒吃", "錢以後再說", "到我那兒吃")
 
 
-def _said_by(text: str, speaker: str, by_name: dict) -> list[tuple[str, str]]:
-    """把一段文字裡每一句「」配上說話的人：引號前面那段敘事最後提到的人；沒提到人就是同一個說話的人
-    （「……話還沒說完，吳伯擠了過來：「……」」換成吳伯在說）。巢狀的『』算在外層那句裡。"""
-    out, depth, lead, buf, who = [], 0, [], [], speaker
-    for ch in text:
+def _voices(b: dict) -> list[tuple[str, int, int]]:
+    """片段裡每一段頂層「」是誰說的：（說話的人, 引號開始, 引號結束）。
+    第一段是片段的說話人（sim.beat 之後記下的 speaker）；之後的段落看引號前那一小句裡，標籤記下最後點到的人
+    （「……話還沒說完，吳伯擠了過來：「……」」換成吳伯在說）；沒點到人就還是同一個人。"""
+    text = b.get("text") or ""
+    ments = [m for m in _tag(b, "mentions") or [] if not m["quoted"]]
+    who = b.get("speaker")
+    out, depth, start, clause_start = [], 0, 0, 0
+    for i, ch in enumerate(text):
         if ch == "「":
             if depth == 0:
-                # 第一句就是這個片段的說話人；之後的句子看引號前最後一個小句開頭是誰（「吳伯擠了過來：」）
-                head = "".join(lead).rstrip("：:")
-                clause = min((head.rsplit(sep, 1)[-1] for sep in "。，；！？"), key=len) if out else ""
-                hits = [(clause.find(nm), -len(nm), nm) for nm in by_name if nm in clause]
-                if hits:
-                    who = by_name[min(hits)[2]]
-                lead, buf = [], []
-            else:
-                buf.append(ch)
+                if out or who is None:
+                    hit = [m for m in ments if clause_start <= m["at"] < i] or \
+                        ([m for m in ments if m["at"] < i] if who is None else [])
+                    if hit:
+                        who = hit[-1]["id"]
+                start = i
             depth += 1
         elif ch == "」":
             depth = max(0, depth - 1)
             if depth == 0:
-                out.append((who, "".join(buf)))
-            else:
-                buf.append(ch)
-        elif depth:
-            buf.append(ch)
-        else:
-            lead.append(ch)
+                out.append((who, start, i))
+                clause_start = i + 1
+        elif depth == 0 and ch in "。，；！？":
+            clause_start = i + 1
     return out
 
 
-def _check_persona(run: Run, w, beats, actions, names, fact_mark: int, aid: str):
-    """R2：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。"""
+def _check_persona(run: Run, w, raw, actions, names, fact_mark: int, aid: str):
+    """R2：NPC 用第三人稱講自己；孩子、臥床的人做了身分做不來的事。
+    誰在說哪一段讀標籤（說話人、點名的位置）；講到自己的名字也讀標籤（那段話裡點名點到說話的人自己）。"""
     from . import limits
 
-    by_name = {nm: nid for nid, ns in names.items() for nm in ns}
-    # 認說話的人時，跟常用字撞名的稱呼（石頭）也要算：「石頭擠了過來：「……」」是石頭在說
-    attrib = dict(by_name)
-    for nid, n in w.npcs.items():
-        for nm in (n.get("call"), n.get("name")):
-            if nm in AMBIGUOUS_NAMES:
-                attrib.setdefault(nm, nid)
-    for b in beats:
-        text = b["text"]
-        speaker = by_name.get(b.get("speaker") or "")
-        if not speaker and "「" in text:
-            head = text.split("「", 1)[0]
-            speaker = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if head.startswith(nm)), None)
-        if not speaker or "「" not in text:
+    for b in raw:
+        text = b.get("text") or ""
+        if "「" not in text:
             continue
-        for who, said in _said_by(text, speaker, attrib):
-            for place in PLACE_NAMES:
-                said = said.replace(place, "　")
-            if any(nm in said for nm in names.get(who, ())):
+        ments = _tag(b, "mentions") or []
+        for who, a, z in _voices(b):
+            if who not in w.npcs:
+                continue
+            if any(m["id"] == who and m["how"] == "name" and a < m["at"] < z for m in ments):
                 run.flag("R2", "NPC 用第三人稱講自己", who=w.npcs[who]["call"], text=text[:160], action=aid, day=w.day)
-            if limits.kinds(w, who) and any(x in said for x in PERSONA_WORDS):
+            if limits.kinds(w, who) and any(x in text[a:z] for x in PERSONA_WORDS):
                 run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=text[:160], day=w.day)
-    for b in beats:          # 交情升級那句沒有引號前的名字格式不同：直接看開頭
+    for b in raw:          # 交情升級那句沒有引號：說的是句首點到的那個人
         if b["kind"] == "rapport":
-            who = next((by_name[nm] for nm in sorted(by_name, key=len, reverse=True) if b["text"].startswith(nm)), None)
-            if who and limits.kinds(w, who) and any(x in b["text"] for x in PERSONA_WORDS):
+            first = min(_tag(b, "mentions") or [], key=lambda m: m["at"], default=None)
+            who = first["id"] if first else None
+            if who in w.npcs and limits.kinds(w, who) and any(x in b["text"] for x in PERSONA_WORDS):
                 run.flag("R2", "孩子或臥床的人說出做不到的事", who=w.npcs[who]["call"], text=b["text"][:160], day=w.day)
     for fid in list(w.facts)[fact_mark:]:
         f = w.facts[fid]
@@ -1553,8 +1581,7 @@ def risky_outcome(w, before_facts: set, beats, start_loc: str) -> str | None:
             return f["type"]
         if f["type"] == "act" and f["data"].get("verb") in ("strike", "take", "give"):
             return "act:" + f["data"]["verb"]
-    text = "".join(b.get("text") or "" for b in beats)
-    if "要給什麼、給多少" in text:
+    if "give" in _outcomes(beats):
         return "give"
     for a in P.available_actions(w):
         if a.get("group") == "clarify" and any(x in a["label"] for x in ("動手打", "拿走", "給對方東西", "下手偷")):
@@ -1602,15 +1629,28 @@ def shape_outcome(w, before_facts: set, beats, start_loc: str) -> str:
     picks = [a["id"] for a in P.available_actions(w) if a.get("group") == "clarify"]
     if any(x in ("buy_med", "buy_tools", "drink") or x.startswith(("eat", "drink")) for x in picks):
         return "買賣"     # 對上了跟這個人（或這裡）原本就有的買賣
-    if "無從講起" in text:
+    said = _outcomes(beats)
+    if ("none_here", "buy") in said:
         return "無從講起"
-    if "對不上" in text:
+    if "no_one" in said:
         return "對不上"
-    if "並沒有" in text or "可撿" in text:
+    if "none_to_take" in said:
         return "照實說"
-    if "從何下手" in text:
+    if "unread" in said:
         return "讀不懂"
     return "其他：" + text[-30:]
+
+
+def _outcomes(beats) -> set:
+    """這一步的結果類別：出句子的地方自己記下的 outcome 標籤（沒有東西可買時連同想做的那件事）。"""
+    got = set()
+    for b in beats:
+        o = _tag(b, "outcome")
+        if o:
+            got.add(o)
+            if o == "none_here":
+                got.add((o, _tag(b, "what")))
+    return got
 
 
 # ---------------------------------------------------------------- I2：追問選項只列做得到、說到了的動作
