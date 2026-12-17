@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from . import intent as intent_mod
-from . import mind, sim, townmap, views
+from . import mind, sim, tags, townmap, views
 from .content.locations import LOCATIONS
 from .content.nature import CAUSES
 
@@ -23,7 +23,8 @@ PHYSICAL = {"vibration", "blunt", "cut", "heat", "cold", "qi"}
 # ---------------------------------------------------------------- 入口
 def do(w, text: str, llm=None):
     p = w.player
-    sim.beat(w, "player_say", f"你打算：{clean(text)}")
+
+    sim.beat(w, "player_say", f"你打算：{tags.note(w, clean(text), verbatim='player')}")
     t = intent_mod.normalize((text or "").strip()[:200])
     # 先看玩家是不是想去別處、或想做一件選單上本來就有的事（幹活、吃飯、睡覺……）：對上了就照那個做，不硬套成察看／動手
     if (dest := wants_to_go(w, t)) is not None:
@@ -58,11 +59,12 @@ def do(w, text: str, llm=None):
         return
     if not it and not _confirming(opts) and (who := absent_person(w, t)):
         w.flags["_do_opts"] = []
-        sim.beat(w, "system", f"{who}不在這裡。")
+
+        sim.beat(w, "system", f"{tags.note(w, who, verbatim='player')}不在這裡。")   # 名字是玩家自己說出口的
         return
     if not it and not opts and reads:
         w.flags["_do_opts"] = []      # 說明白了要動手／拿／給，可是「他」已經不在眼前（或分不出是哪一位）：不改找旁邊的人
-        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。")
+        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。", tag={"outcome": "no_one"})
         return
     if not it and not opts and intent_mod.first_verb(tv) == "treat" and not intent_mod.can_heal(w):
         w.flags["_do_opts"] = []      # 想醫治，可是不懂醫藥、身上也沒藥：老實說，不列做不到的選項
@@ -76,7 +78,7 @@ def do(w, text: str, llm=None):
             sim.beat(w, "system", "你想做的是哪一個？")
         else:
             sim.beat(w, "system", "你想了想，一時不知道該從何下手。"
-                     "（可以說說想去哪裡、想找誰、想看看什麼，或直接從選項裡挑。）")
+                     "（可以說說想去哪裡、想找誰、想看看什麼，或直接從選項裡挑。）", tag={"outcome": "unread"})
         return
     w.flags["_do_opts"] = []
     resolve(w, it)
@@ -225,7 +227,7 @@ def offer_gift(w, nid: str, it: dict):
         fit = [a for a in acts if a["id"] == f"give:{it['amount']}"]
         acts = fit or acts
     w.flags["_do_opts"] = [{"action": a["id"], "label": a["label"]} for a in acts[:4]]
-    sim.beat(w, "system", lead + "（要給什麼、給多少，請從談話選項裡挑。）")
+    sim.beat(w, "system", lead + "（要給什麼、給多少，請從談話選項裡挑。）", tag={"outcome": "give"})
 
 
 # ---------------------------------------------------------------- 察看
@@ -459,7 +461,8 @@ def social(w, text: str):
         if nid not in set(w.present_npcs(w.player["location"])):
             def nobody(w):     # 說了一個名字要找、要轉告，可是玩家還不認得這個人：喊一聲，沒人應
                 w.flags["_do_opts"] = []
-                sim.beat(w, "system", f"你喊了一聲「{word}」，這裡沒有人應。")
+
+                sim.beat(w, "system", f"你喊了一聲「{tags.note(w, word, verbatim='player')}」，這裡沒有人應。")
             return nobody
         to = {"nid": nid, "how": "name", "word": word}
     about = next((h for h in ms if h is not to and (to is None or h["nid"] != to["nid"])
@@ -471,7 +474,8 @@ def social(w, text: str):
     if to is not None and to["how"] == "away":
         def gone(w):      # 對象認得但不在眼前：老實說不在（不說他在哪裡）
             w.flags["_do_opts"] = []
-            sim.beat(w, "system", f"{to['word']}不在這裡。")
+
+            sim.beat(w, "system", f"{tags.note(w, to['word'], verbatim='player')}不在這裡。")   # 名字是玩家自己說出口的
         return gone
     kind = "work" if work and not ask else "tell" if tell and not ask else "ask"
     if kind == "work" and to is None:
@@ -500,7 +504,8 @@ def social(w, text: str):
         if not here:
             sim.beat(w, "system", "這裡沒有人可以說話。")
             return
-        lead = f"你還認不出哪一位是{to['word']}。" if to is not None else ""
+        # 名字是玩家自己說出口的（照錄）
+        lead = f"你還認不出哪一位是{tags.note(w, to['word'], verbatim='player')}。" if to is not None else ""
         verb = {"ask": "打聽", "tell": "說這件事", "work": "幫手"}[kind]
         tail = f"{_about_label(w, about_id)}的事" if kind == "ask" and about_id else ""
         w.flags["_do_opts"] = [{**it, "target": c["id"],
@@ -641,7 +646,8 @@ def offer_everyday(w, kind: str, t: str = "", nid: str | None = None):
     w.flags["_do_opts"] = []
     if kind == "sleep" and w.period in player_mod.NIGHT_PERIODS:
         none_here = "這裡找不到睡的地方。"
-    sim.beat(w, "system", acts[0]["label"] + "。" if acts else none_here or "這裡沒有什麼可做的。")
+    sim.beat(w, "system", acts[0]["label"] + "。" if acts else none_here or "這裡沒有什麼可做的。",
+             tag={"outcome": "none_here", "what": kind})
 
 
 # ---------------------------------------------------------------- 成分讀出來的幾件事：講價的對象、撿東西、替人做事
@@ -667,7 +673,7 @@ def pick_up(w, deed: dict):
     if loose:
         return resolve(w, {"verb": "take", "target": loose[0]["id"], "theft": False, "text": goods, "modality": None,
                            "means": None, "purpose": None, "hypothesis": None})
-    sim.beat(w, "action", f"你低頭找了找，這裡並沒有{goods}可撿。")
+    sim.beat(w, "action", f"你低頭找了找，這裡並沒有{goods}可撿。", tag={"outcome": "none_to_take"})
 
 
 def help_deed(w, deed: dict, t: str):
@@ -677,7 +683,7 @@ def help_deed(w, deed: dict, t: str):
 
     nid = _deed_person(w, deed["who"], t)
     if not nid:
-        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。")
+        sim.beat(w, "system", "你看了看四周，對不上你說的是哪一位。", tag={"outcome": "no_one"})
         return
     if w.player.get("talking_to") != nid:
         dialogue.start_talk(w, nid)

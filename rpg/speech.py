@@ -105,6 +105,14 @@ def when(w, day: int) -> str:
     return "前陣子"
 
 
+def when_of(w, f: dict) -> str:
+    """說到某件事時用的時間詞，順手在句子標籤記下這個詞講的是哪件事（tags.py；playcheck R5 讀）。"""
+    from . import tags
+
+    word = when(w, event_day(w, f))
+    return tags.note(w, word, whens=[word, f["id"]])
+
+
 def namer(w, speaker: str | None, listener: str = "player"):
     def n(ref):
         if not ref:
@@ -320,7 +328,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     d = f["data"]
     vals = {k: n(v) for k, v in f["roles"].items()}
     vals.update({
-        "when": when(w, event_day(w, f)) if timed else "",
+        "when": when_of(w, f) if timed else "",
         "place": T._loc(f["place"]),
         "amt": d.get("amount", "幾"),
         "charge": f"「{d.get('charge', '犯事')}」",
@@ -340,7 +348,7 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     if not timed and "{when}起" in tpl:
         # 「……起就」少了起點讀不通：不報時間的說法（選項、玩家轉述），這句還是照說話這天說「前天起」——
         # 人說話不會報「第幾日」，那是見聞錄、人物頁的記法
-        vals["when"] = when(w, event_day(w, f))
+        vals["when"] = when_of(w, f)
     if f["type"] == "arrival" and vals.get("who", "").startswith("一個"):
         tpl = ARRIVAL_NAMELESS      # 玩家叫不出名字的生面孔：不替他報名字
     try:
@@ -498,7 +506,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             how = "是有人塞了錢才放的" if o["type"] == "bribe" else "已經放出來了"
             parts.append(f"{'後來' if parts else ''}被{guard}抓進巡檢所關了幾天，{how}")
         elif parts:
-            parts.append(f"{when(w, event_day(w, a)) if timed else '後來'}被{guard}抓進巡檢所了")
+            parts.append(f"{when_of(w, a) if timed else '後來'}被{guard}抓進巡檢所了")
         else:
             parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
     elif outs:
@@ -573,10 +581,15 @@ def story_text(w, facts: list[dict], speaker: str | None = None, listener: str =
     latest = facts[-1]
     body = spoken(w, latest, speaker=speaker, listener=listener, timed=timed, owner=owner)
     if fam == "health" and latest["type"] == "death" and any(f["type"] in ("ill", "worse") for f in facts[:-1]):
-        body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when(w, event_day(w, latest)) if timed else '最後'}還是走了"
+        body = f"{n(latest['roles'].get('who'))}病了好一陣子，{when_of(w, latest) if timed else '最後'}還是走了"
     elif len(facts) > 1 and FAMILY_AGAIN.get(fam) and (fam != "debt" or sum(f["type"] in DUNNING for f in facts) >= 2):
         # 債的故事：真的被催討過兩回以上，才說「不是頭一回被找上門」（借了又還清不算）
-        body += "，" + pick(w, owner, again_pool(facts, fam, speaker))
+        from . import tags
+
+        pool = again_pool(facts, fam, speaker)
+        side = "dunner" if pool is AGAIN_BY_DUNNER else "fighter" if pool is AGAIN_BY_FIGHTER else "plain"
+        # 句子標籤：「不是頭一回」這半句站在哪一邊說（playcheck R3 讀，不比對句子）
+        body += "，" + tags.note(w, pick(w, owner, pool), again=[fam, side])
     return body
 
 
@@ -975,4 +988,8 @@ def deed_remark(w, nid) -> str | None:
     tail = pick(w, nid, DEED_TAIL[mood], optional=True) or ""
     # 聽來的才用問句跟你求證；親眼看見、自己在場的，就是直說
     asks = look != "sorry" and src not in ("witness", "self") and nid not in latest["roles"].values()
-    return f"{name}{pick(w, nid, DEED_LOOK[look])}：「{heard}{body}{'？' if asks else '。'}{tail}」"
+    line = f"{name}{pick(w, nid, DEED_LOOK[look])}：「{heard}{body}{'？' if asks else '。'}{tail}」"
+    # 記下這句是哪個口氣（好、壞、替玩家擔心）、講的是哪件事：playcheck 照事實裡玩家的身分對照（R1）
+    from . import tags
+
+    return tags.note(w, line, what="deed_remark", mood=mood, facts=latest["id"])

@@ -32,16 +32,32 @@ def beat(w: World, kind: str, text: str, fid: str | None = None, tag: dict | Non
     loc = w.player.get("location")
     here = w.present_npcs(loc) if loc else []
     b = {"kind": kind, "text": text, "fid": fid, "here": here, "tick": w.clock, **extra}
+    from . import tags
+
+    got = tags.collect(w, text)          # 產生這句零件時記下的來源（點了誰、講哪件事……，見 tags.py）
     if tag:
         bad = set(tag) - TAG_KEYS
         if bad:
             raise ValueError(f"未知的標籤欄位：{sorted(bad)}")
-        b["tag"] = dict(tag)
+        got.update(tag)
+    if got:
+        b["tag"] = got
     w.feed.append(b)
 
 
 # 句子標籤的欄位（白名單；新增欄位要在這裡登記，playcheck 才讀得到）
-TAG_KEYS = {"what", "night", "goal", "place", "who"}
+TAG_KEYS = {"what", "night", "goal", "place", "who",
+            # 第二批（tags.collect 從來源紀錄收進來的）：
+            "mentions",      # 點了誰：[{id, how: name/role, text, at, quoted}]
+            "facts",         # 說到哪幾件事（fid）
+            "whens",         # 用了哪個時間詞：[[詞, 那件事的 fid]]
+            "claims",        # 照條件挑的描寫說了什麼：[[哪個地方, 條件（人數階 lo/hi、open、night……）, 那一截文字]]
+            "opening",       # 用了場面開場的句型（場面或事實的種類）
+            "bystander",     # 旁人反應出自哪一種場面的反應表
+            "mood",          # 鎮民提起玩家的事時的口氣（speech.deed_remark：bad…、good、sorry…）
+            "outcome",       # 自由行動結果的種類（no_one、unread、give、none_here、none_to_take）
+            "verbatim",      # 照錄的話（玩家自己打的字）在句子裡的位置：[[起, 迄, 誰說的]]
+            "again"}         # 「不是頭一回了」那半句：[故事種類, 站哪一邊說（dunner／fighter／plain）]         # 「不是頭一回了」那半句：[故事種類, 站哪一邊說（dunner／fighter／plain）]
 
 
 def player_here(w: World, place: str) -> bool:
@@ -62,9 +78,10 @@ def emit(w: World, fid: str, place: str | None):
         if follow is not None:
             # 玩家剛在這裡看完開場、做了決定：只寫接下來怎麼了，不把開場再講一遍（""＝玩家自己那句已經交代了）
             if follow:
-                beat(w, "witness", follow, fid)
+                beat(w, "witness", follow, fid, tag={"what": "scene_follow"})
             return
-        beat(w, "witness", text or T.fact_text(w, f, as_seen=True), fid)
+        # 照開場句型（WITNESS）寫的那一句：記下「這是開場的寫法」，接場面時不該再出現
+        beat(w, "witness", text or T.fact_text(w, f, as_seen=True), fid, tag={"opening": [f["type"]]} if text else None)
     elif place and w.player["location"] and f["type"] in T.DISTANT and place in townmap.neighbors(w, w.player["location"]):
         beat(w, "distant", T.DISTANT[f["type"]], None)
 

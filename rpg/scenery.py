@@ -41,7 +41,19 @@ def state(w, loc: str | None) -> dict:
     if loc == "market":
         is_open = night.market_open(w, w.period)
     return {"people": n, "crowd": level(n), "period": w.period, "night": w.period in NIGHT_PERIODS,
-            "open": is_open, "rain": w.weather == "雨"}
+            "open": is_open, "rain": w.weather == "雨", "_w": w, "_loc": loc}
+
+
+def _claim(st: dict, entry, at: str | None = None) -> str:
+    """挑中的那一句：帶條件的，記下它說了此刻什麼（人數階、開沒開、晝夜……、看的是哪個地方），
+    playcheck 拿片段發生那一刻的樣子對照（S2）。只記不改：不擲骰、不碰世界。"""
+    text = text_of(entry)
+    if isinstance(entry, tuple) and st.get("_w") is not None:
+        from . import tags
+
+        cond = {k: v for k, v in entry[1].items() if k != "at"}
+        tags.note(st["_w"], text, claims=[at or entry[1].get("at") or st.get("_loc"), cond, text])
+    return text
 
 
 def fits(cond: dict, st: dict) -> bool:
@@ -61,7 +73,7 @@ def text_of(entry) -> str:
 
 def choose(entries, st: dict) -> list[str]:
     """條件成立的那幾句（沒帶條件的句子一律成立）。"""
-    return [text_of(e) for e in entries if not isinstance(e, tuple) or fits(e[1], st)]
+    return [_claim(st, e) for e in entries if not isinstance(e, tuple) or fits(e[1], st)]
 
 
 def choose_at(w, entries, loc: str | None) -> list[str]:
@@ -73,7 +85,8 @@ def choose_at(w, entries, loc: str | None) -> list[str]:
             cache[place] = state(w, place)
         return cache[place]
 
-    return [text_of(e) for e in entries if not isinstance(e, tuple) or fits(e[1], st_of(e[1].get("at") or loc))]
+    return [_claim(st_of(e[1].get("at") or loc) if isinstance(e, tuple) else {}, e)
+            for e in entries if not isinstance(e, tuple) or fits(e[1], st_of(e[1].get("at") or loc))]
 
 
 def first(entries, st: dict) -> str:

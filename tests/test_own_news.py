@@ -77,15 +77,16 @@ class OwnNewsTests(unittest.TestCase):
         fid = w.add_fact("trader", {"trader": "hu"}, place="gate", log=False)
         knew = set(w.player["knows"])
         w.learn("player", fid, "hu")
-        PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('hu')}：「某某。」", "speaker": w.name("hu")}],
+        PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('hu')}：「某某。」", "speaker": "hu"}],
                            "chat", knew)
         self.assertTrue(run.viol["R3"]["人物把自己進鎮當新聞講"])
         dun = w.add_fact("debt_threat", {"collector": "liu6", "debtor": "aniu", "lender": "qian"}, place="dock", log=False)
         knew = set(w.player["knows"])
         w.learn("player", dun, "liu6")
         line = speech.FAMILY_AGAIN["debt"][0]
+        # 「不是頭一回了」那半句站哪一邊說：說話層挑句子時記下（again 標籤），檢查讀標籤
         PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('liu6')}：「某某，{line}。」",
-                                     "speaker": w.name("liu6")}], "chat", knew)
+                                     "speaker": "liu6", "tag": {"again": ["debt", "plain"]}}], "chat", knew)
         self.assertTrue(run.viol["R3"]["討債的一方用欠債人的口氣講"])
 
 
@@ -103,7 +104,7 @@ class OwnNewsTests(unittest.TestCase):
         knew = set(w.player["knows"])
         w.learn("player", old, "aniu")
         run = PC.Run(11, "scholar", "random", 30)
-        PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('aniu')}：「某某。」", "speaker": w.name("aniu")}],
+        PC._check_own_news(run, w, [{"kind": "speech", "text": f"{w.name('aniu')}：「某某。」", "speaker": "aniu"}],
                            "chat", knew)
         return run.viol.get("R3", {}).get("人物重講玩家早就知道的自己的事")
 

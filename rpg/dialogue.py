@@ -349,7 +349,7 @@ def start_talk(w, nid):
     if first:
         p["met"].append(nid)
         n["met_player"] = True
-        sim.beat(w, "action", f"{n['appearance']}這人是{n['call']}，{n['role']}。", None)
+        sim.beat(w, "action", f"{n['appearance']}這人是{w.name(nid)}，{n['role']}。", None)
     rapport.note_exchange(w, nid)
     t = tier(w, nid)
     greeted = p.setdefault("greeted", {})
@@ -415,7 +415,9 @@ def do_talk(w, action_id, text=None):
     kind, _, arg = action_id.partition(":")
     if action_id == "say":
         kind, arg = route_free_text(w, nid, text or "")
-        sim.beat(w, "player_say", f"你說：「{clean_text(text or '')}」")
+        from . import tags
+
+        sim.beat(w, "player_say", f"你說：「{tags.note(w, clean_text(text or ''), verbatim='player')}」")
     n = w.npcs[nid]
     p = w.player
     if kind == "end_talk":
@@ -489,6 +491,11 @@ def chat_scene(w, nid) -> str:
     else:
         mood = tier(w, nid)
     reaction = T.fill(speech.pick(w, nid, T.CHAT_REACTION[mood]), n=w.name(nid))
+    from . import tags
+
+    # 話題是對方聊起的：裡頭出現的人名是對方說出口的（句子標籤記成閒聊話題，playcheck A4 讀）
+    tags.note(w, f"聊起{topic}", what="chat_topic")
+    tags.note(w, topic, verbatim=nid)      # 話題是對方聊起的（話題裡的人名是對方說出口的）
     return f"{frame}，你和{w.name(nid)}聊起{topic}。{reaction}"
 
 
@@ -745,7 +752,7 @@ def h_ask_about(w, nid, ref, named: bool = False):
     band = "respect" if op >= 50 else "like" if op >= 20 else "hate" if op <= -40 else "dislike" if op <= -15 else "plain"
     shared = 0
     cold_to_you = w.opinion(nid, "player") < -30
-    feel_line = T.fill(speech.pick(w, nid, FEEL[band]), t=w.npcs[ref]["call"] if named else T.known_label(w, ref), s=w.name(nid)) + "。"
+    feel_line = T.fill(speech.pick(w, nid, FEEL[band]), t=w.name(ref) if named else T.known_label(w, ref), s=w.name(nid)) + "。"
     # 對方先衝著你來（嫌你問東問西、根本不想理你）：就不再寫他聽到那個名字時神情怎麼變——兩種臉色擺在一起讀起來是矛盾的
     n0 = len(w.feed)
     mood = prying.on_ask(w, nid, ref)   # 打聽是會被看在眼裡的：問多了，對方反問你、敷衍你
@@ -1186,7 +1193,7 @@ def h_train(w, nid, _):
     w.adjust_opinion(nid, "player", 3)
     after = round(prowess(w), 1)
     msg = "你覺得出拳比以前穩了。" if after - before >= 0.3 else "練到後來，你覺得自己好像卡在某個地方，怎麼都過不去。"
-    sim.beat(w, "action", f"鐵師傅讓你扎馬步、打木樁，一個時辰下來，汗水濕透了衣裳。{msg}")
+    sim.beat(w, "action", f"{w.name('tie')}讓你扎馬步、打木樁，一個時辰下來，汗水濕透了衣裳。{msg}")
     w.player["talking_to"] = None
     sim.advance(w, COST["train"])
 

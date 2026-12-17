@@ -137,7 +137,11 @@ class World:
         if ref == "player":
             return "你"
         n = self.npcs.get(ref)
-        return n["call"] if n else ref
+        if not n:
+            return ref
+        from . import tags
+
+        return tags.named(self, ref, n["call"], "name")     # 句子標籤：記下點了誰（只在記憶體裡）
 
     def active(self, npc_id: str) -> bool:
         n = self.npcs.get(npc_id)

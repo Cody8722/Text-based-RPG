@@ -181,11 +181,20 @@ class PlaycheckR2Tests(unittest.TestCase):
                                  len(w.facts) if mark is None else mark, "x")
         return run.viol.get("R2", {})
 
+    @staticmethod
+    def said(w, kind, tpl, nid):
+        """照遊戲的做法出一個片段：名字由叫人名的函式產生（記下是誰），sim.beat 收成標籤。"""
+        from rpg import sim
+
+        n = w.name(nid)
+        sim.beat(w, kind, tpl.format(n=n))
+        return w.feed[-1]
+
     def test_catches_third_person_self(self):
         w = new_world(5, "drifter")
-        bad = self.run_check(w, [{"kind": "speech", "text": "林嬸嘆了口氣：「林嬸的病一天比一天重。」"}])
+        bad = self.run_check(w, [self.said(w, "speech", "{n}嘆了口氣：「{n}的病一天比一天重。」", "linshen")])
         self.assertIn("NPC 用第三人稱講自己", bad)
-        ok = self.run_check(w, [{"kind": "speech", "text": "老王嘆了口氣：「我在老王酒館丟了17文。」"}])
+        ok = self.run_check(w, [self.said(w, "speech", "{n}嘆了口氣：「我在老王酒館丟了17文。」", "wang")])
         self.assertFalse(ok)
 
     def test_catches_what_a_child_cannot_do(self):
@@ -193,7 +202,7 @@ class PlaycheckR2Tests(unittest.TestCase):
         mark = len(w.facts)
         w.add_fact("loan", {"lender": "xiaohu", "borrower": "aniu"}, data={"amount": 15, "due": w.day + 3}, log=False)
         self.assertIn("孩子或臥床的人做了身分做不來的事", self.run_check(w, mark=mark))
-        bad = self.run_check(w, [{"kind": "rapport", "text": "林嬸拍拍你的肩：「往後手頭緊，跟我說一聲，先欠著也不打緊。」"}])
+        bad = self.run_check(w, [self.said(w, "rapport", "{n}拍拍你的肩：「往後手頭緊，跟我說一聲，先欠著也不打緊。」", "linshen")])
         self.assertIn("孩子或臥床的人說出做不到的事", bad)
         mark = len(w.facts)
         w.add_fact("fight", {"attacker": "xiaohu", "victim": "tie"}, data={"winner": "xiaohu"}, log=False)

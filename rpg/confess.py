@@ -53,7 +53,7 @@ def confession(w, nid: str) -> str | None:
         if line is None and w.roll_logged("confess", pct(w, nid), who=nid, fact=f["id"]):
             w.learn("player", f["id"], nid)
             amt = f["data"].get("amount", 0)
-            body = T.fill(speech.pick(w, nid, LINES), when=speech.when(w, speech.event_day(w, f)), place=_loc(f["place"]), amt=amt)
+            body = T.fill(speech.pick(w, nid, LINES), when=speech.when_of(w, f), place=_loc(f["place"]), amt=amt)
             line = f"{w.name(nid)}{speech.pick(w, nid, LOOK)}：「{body}」"
     return line
 

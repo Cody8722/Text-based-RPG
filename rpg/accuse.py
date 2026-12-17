@@ -31,9 +31,9 @@ FIND_BASE = 45                # 被指認的人真拿了錢：捕頭搜得出贓
 FIND_SHIFT = 15               # 每改口一次，搜贓機率少這麼多
 SHIFT_WEIGHT = 12             # 每改口一次，這句指認在捕頭的懷疑分數裡少這麼多分
 
-DROPPED = ["趙捕頭差人捎話給你：「{a}那邊問過了，查無實據。這事先擱著，有真憑實據再來說。」",
-           "巡檢所的人捎來趙捕頭的話：「{a}問過了，搜不出東西。你要是只憑猜，往後少說兩句。」"]
-FOUND = "趙捕頭差人捎話給你：「{a}那邊搜過了——贓款就在身上。人已經帶回巡檢所。」"
+DROPPED = ["{z}差人捎話給你：「{a}那邊問過了，查無實據。這事先擱著，有真憑實據再來說。」",
+           "巡檢所的人捎來{z}的話：「{a}問過了，搜不出東西。你要是只憑猜，往後少說兩句。」"]
+FOUND = "{z}差人捎話給你：「{a}那邊搜過了——贓款就在身上。人已經帶回巡檢所。」"
 
 FIRST = "{z}瞇起眼睛看了你一會兒：「{r}？……我會查。可你要是冤枉好人，可別怪我不客氣。」"
 REPEAT = ["{z}抬了抬眼皮：「{r}？你已經說過了。同一句話說兩遍，不會更像真的。」",
@@ -170,7 +170,7 @@ def conclude(w):
                 case["status"] = "pending_arrest"
                 sim.do_arrest(w, case["id"], acc)
                 if case.get("arrested") == acc:
-                    sim.beat(w, "notice", T.fill(FOUND, a=w.name(acc)))
+                    sim.beat(w, "notice", T.fill(FOUND, a=w.name(acc), z=w.name("zhao")))
                 continue
         did = w.add_fact("inquiry_dropped", {"guard": "zhao", "accused": acc, "accuser": "player", "victim": inq["victim"]},
                          place="yamen", data={"crime": inq["crime"]}, secrecy="public", importance=2,
@@ -180,7 +180,7 @@ def conclude(w):
             case.setdefault("cleared", []).append(acc)
         if acc in w.npcs and w.active(acc):
             w.learn(acc, did, "zhao")
-        sim.beat(w, "notice", T.fill(speech.pick(w, "zhao", DROPPED), a=w.name(acc)), did)
+        sim.beat(w, "notice", T.fill(speech.pick(w, "zhao", DROPPED), a=w.name(acc), z=w.name("zhao")), did)
     w.flags["_inquiries"] = keep
 
 
