@@ -257,7 +257,7 @@ def rival_remark(w, nid: str) -> str | None:
     if done.get("rival_day") == w.day:
         return None
     done["rival_day"] = w.day
-    return T.fill(speech.pick(w, nid, RIVAL_REMARK[stage]), n=w.name(nid))
+    return T.fill(speech.pick(w, nid, RIVAL_REMARK[stage]), n=T.seen_name(w, nid))
 
 
 def note_competition(w, domain: str, pay: int):
@@ -317,7 +317,8 @@ def after_action(w):
         if asleep(w, nid):
             continue
         shop = next((x["name"] for x in w.properties.values() if x["owner"] == nid), "我這兒")
-        sim.beat(w, "speech", T.fill(RIVAL_LINES[r.pop("say")], n=w.name(nid), shop=shop))
+        # 還叫不出名字的同行（只見過臉、或頭一回碰面）：旁白照外貌、身分叫，不直接叫出名字（「認得」規則）
+        sim.beat(w, "speech", T.fill(RIVAL_LINES[r.pop("say")], n=T.seen_name(w, nid), shop=shop))
 
 
 # ---------------------------------------------------------------- 藥價
