@@ -14,14 +14,41 @@ from .world import TICKS_PER_PERIOD
 
 ACT_CHANCE = 0.33
 
+# 違規或冒險的行為（2026-12-20 Cody：行為表也照分類，改走擲骰入口，照「一局 30 天裡多常」倒算每次的機率）。
+# 這個人此刻有多想做（下面的權重表，性子 × 處境 × 地點）換成「照這樣下去，30 天裡至少做一次的機率」：
+#   照這個人此刻的處境，一直這樣下去 30 天裡大約會做「權重 × RISK_RATE」次；
+#   每個出手的時辰的機率＝1 − e^(−30 天的次數 ÷ ACT_TICKS_30)（違規冒險那一類，最高 60%）。
+# 走投無路的時候權重高，幾個時辰內就可能出手；處境一變權重就掉下來，所以實際 30 天的次數遠比這個少。
+# 係數照「鎮上 30 天的次數跟改前差不多」調（90 局實測：偷 5.7→5.8 次、打架 1.1→1.2 次）；要讓偷竊、打架更少見，調小係數就好。
+RISK_BEHAVIORS = ("steal", "fight")
+RISK_RATE = {"steal": 6.5, "fight": 3.5}
+ACT_TICKS_30 = 65        # 一個人 30 天裡大約有幾個時辰會「做點什麼」（6 個時辰 × 30 天 × 約 36%）
+
+
+def risk_pct(w, n, b: str) -> float:
+    """n 這個時辰做違規冒險行為 b 的機率（%），0＝根本不會想（不擲骰）。"""
+    import math
+
+    fn_w = BEHAVIORS[b][0]
+    weight = fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, n["id"], b)
+    if weight <= 0:
+        return 0
+    return 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30))
+
 
 def maybe_act(w, nid):
     n = w.npcs[nid]
     chance = ACT_CHANCE + n["stress"] / 400 + care.act_boost(w, n)    # 家人病危時更常出門張羅（care.py）
-    if w.rng.random() >= chance:
+    if not w.roll(chance * 100, "choice"):
         return
+    for b in RISK_BEHAVIORS:
+        pct = risk_pct(w, n, b)
+        # 照 30 天倒算出來的每個時辰機率多半很小，所以下限給到 0.001（權重是 0 的人不擲）
+        if pct > 0 and w.roll(pct, "risk", lo=0.001):
+            BEHAVIORS[b][1](w, n)
+            return
     choice = w.pick_weighted([(b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, nid, b))
-                              for b, (fn_w, _) in BEHAVIORS.items()])
+                              for b, (fn_w, _) in BEHAVIORS.items() if b not in RISK_BEHAVIORS])
     if choice:
         BEHAVIORS[choice][1](w, n)
 
@@ -867,10 +894,21 @@ def w_bribe(w, n):
     return 0
 
 
+# 官差收錢放人＝官差公然違法，是罕見的大事（2026-12-20 Cody）：照一局 30 天倒算。
+OFFICER_BRIBE_P30 = 3          # 一局 30 天裡大約 3% 的局，官差會收錢放人（改前 30 天約 7%、60 天約 14%）
+BRIBE_TRIES_30 = 0.15          # 一局 30 天裡鎮民大約去塞幾次錢（300 局實測）；倒算出每次約 18%
+
+
+def officer_takes_bribe(w) -> bool:
+    from .world import rare_pct
+
+    return w.roll(rare_pct(OFFICER_BRIBE_P30, BRIBE_TRIES_30), "rare", hi=60)
+
+
 def r_bribe(w, n):
     for o in w.npcs.values():
         if o["status"] == "jailed" and (o["id"] in w.family_of(n["id"]) or w.opinion(n["id"], o["id"]) >= 60):
-            if w.roll(tr(w.npcs["xiaoli"], "greed") * 9, "risk"):
+            if officer_takes_bribe(w):
                 w.transfer(n["id"], "xiaoli", 30)
                 o["status"] = "normal"
                 o["jail_until"] = 0
