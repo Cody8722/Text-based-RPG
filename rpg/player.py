@@ -11,7 +11,7 @@ import math
 from . import act, behaviors, bonds, dialogue, herbs, market, night, outcomes, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, scene_touch_pool
-from .world import COST, TICKS_PER_DAY, TICKS_PER_PERIOD, World
+from .world import COST, PERIODS_PER_DAY, TICKS_PER_DAY, TICKS_PER_PERIOD, World
 
 BACKGROUNDS = {
     "scholar": {"name": "落魄書生", "money": 40, "prowess": 3.0,
@@ -925,12 +925,33 @@ def trace_actions(w: World) -> list[dict]:
             out.append(act_(f"trailask:{fid}", f"問問這附近有沒有人看見，第{w.display_day(tr['day'])}日是誰摸了你的錢", "trace"))
     asked = p.get("traced") or {}
     here = set(w.present_npcs(loc))
+    seek = []
     for nid in p["met"]:
         n = w.npcs.get(nid)
         if not n or n["status"] != "normal" or nid in here or asked.get(nid) == [w.day, w.period, loc]:
             continue
-        out.append(act_(f"trace:{nid}", f"打聽{T.known_label(w, nid)}剛才是不是打這兒經過", "trace"))
+        seek.append(nid)
+    # 「打聽某某剛才是不是打這兒經過」是同一件事，人只是要問的對象：選單上收成一個入口（群組 seek），
+    # 按開了是一張名單，每個名字是一個動作。名單把你正在追查的人排前面（第六輪第 18 項，Cody 選 AC）。
+    order = {nid: i for i, nid in enumerate(seek)}
+    seek.sort(key=lambda nid: (-trace_interest(w, nid), order[nid]))
+    out += [act_(f"trace:{nid}", T.known_label(w, nid), "seek") for nid in seek]
     return out
+
+
+def trace_interest(w: World, nid: str) -> int:
+    """你最近一次在找這個人是什麼時候（越近越大；沒找過是 -1）。只看玩家自己做過、聽過的事：
+    打聽過他的去向，或有人跟你說在你被摸錢的那一帶看見他。"""
+    p = w.player
+    best = -1
+    rec = (p.get("traced") or {}).get(nid)
+    if rec:
+        best = rec[0] * PERIODS_PER_DAY + rec[1]
+    for fid in p["knows"]:
+        f = w.facts.get(fid)
+        if f and f["type"] == "trail_seen" and f["roles"].get("who") == nid:
+            best = max(best, f["day"] * PERIODS_PER_DAY + f["period"])
+    return best
 
 
 TRAIL_HIT = ["旁邊一個人想了想：「那陣子？倒是看見{who}從這一帶匆匆走過，頭也不回。」",

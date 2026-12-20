@@ -79,6 +79,36 @@ class PlayerTests(unittest.TestCase):
         P.perform(w, f"trace:{other}")
         self.assertNotIn(f"trace:{other}", [a["id"] for a in P.available_actions(w)])
 
+    def test_trace_menu_is_one_entry_listing_names(self):
+        """第六輪 18：每個人一顆「打聽某某剛才是不是打這兒經過」太擠——收成一個入口（seek 群組），裡面只列名字。"""
+        from rpg import dialogue
+        w = new_world(42, "peddler")
+        run(w, 3)
+        loc = w.player["location"]
+        away = [n for n in sorted(w.npcs) if w.npcs[n]["location"] != loc and w.npcs[n]["status"] == "normal"][:5]
+        w.player["met"] += [n for n in away if n not in w.player["met"]]
+        seek = [a for a in P.available_actions(w) if a["id"].startswith("trace:")]
+        self.assertGreaterEqual(len(seek), 5)
+        self.assertTrue(all(a["group"] == "seek" for a in seek))
+        self.assertTrue(all("經過" not in a["label"] for a in seek))       # 問什麼寫在入口上，按鈕只寫人
+        self.assertIn("seek", dialogue.SUBMENU_GROUPS)
+        acts = P.available_actions(w)
+        self.assertEqual(dialogue.first_layer(acts),
+                         dialogue.first_layer([a for a in acts if a["group"] != "seek"]) + 1)
+
+    def test_trace_menu_puts_who_you_chase_first(self):
+        """名單把你正在追查的人排前面：最近打聽過的、或有人說在你被摸錢那一帶看見的。"""
+        w = new_world(42, "peddler")
+        run(w, 3)
+        loc = w.player["location"]
+        away = [n for n in sorted(w.npcs) if w.npcs[n]["location"] != loc and w.npcs[n]["status"] == "normal"]
+        a, b, c = away[:3]
+        w.player["met"] += [n for n in (a, b, c) if n not in w.player["met"]]
+        w.player["traced"] = {b: [w.day - 1, 2, "elsewhere"], a: [w.day, 0, "elsewhere"]}
+        w.add_fact("trail_seen", {"who": c}, place=loc, known_by=["player"])
+        names = [x["id"][6:] for x in P.available_actions(w) if x["id"].startswith("trace:")]
+        self.assertEqual(names[:3], [c, a, b])
+
     def test_trace_reports_next_stop_not_current_place(self):
         """第六輪：問到了，說的是他離開這裡以後第一個到的地方（照著追一站一站接得上），不是他現在在哪。"""
         w = new_world(42, "peddler")
