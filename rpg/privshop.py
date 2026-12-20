@@ -22,7 +22,7 @@
   私酒沒賣完的酒一併收走，也交到那個人手上（不憑空消失）。
 - 私店每天清晨擲一次收不收（CLOSE_PCT）；本錢賠光、酒賣完、開店的人不在了也收。
 
-所有的「開不開」「知不知道」「去不去」「巡不巡得到」都是擲骰（world.roll，夾 3～97）；落到玩家頭上的用 roll_logged 記下。
+所有的「開不開」「知不知道」「去不去」「巡不巡得到」都是擲骰（world.roll，照性質分類夾範圍）；落到玩家頭上的用 roll_logged 記下。
 私店記在 w.flags["_shops"]（世界狀態，進存檔與雜湊；舊存檔沒有就是沒有私店，不用升存檔版本）。
 """
 
@@ -60,7 +60,10 @@ PAWN_MAX = 60                 # 私當一次最多放多少
 # 身分：被抓到要賠上什麼（從資料判斷：名下有產業＝有正當店面；巡夜名單＝官差；有收入或工錢＝有正經活計）
 STAKES = ("shop", "post", "trade", "none")
 STAKE_SCALE = {"shop": 0.12, "post": 0.1, "trade": 0.6, "none": 1.0}   # 在坊裡挑誰開店的份量
-WILLING = {"shop": 15, "post": 10, "trade": 65, "none": 90}           # 挑中了真的敢開的機率（%）
+WILLING = {"shop": 15, "post": None, "trade": 65, "none": 90}         # 挑中了真的敢開的機率（%）；官差見下
+# 官差在自己的地方開私店＝官差公然違法，是罕見的大事（2026-12-20 Cody）：照一局 30 天倒算。
+OFFICER_P30 = 3               # 一局 30 天裡大約 3% 的局，會有官差開私店（改前約 7%，60 天約 18%）
+OFFICER_PICKS_30 = 0.7        # 一局 30 天裡官差大約被挑中幾次（300 局實測）；倒算出挑中後敢開約 4.3%
 NEED_FLOOR = 0.3              # 手頭寬裕的人也還有這麼一點想頭
 VISIBLE = {"shop": 1.5, "post": 0.6, "trade": 1.0, "none": 0.8}       # 被看出來、被巡到的倍數（臉熟、店面有人進出）
 REPORT_STAKE = {"shop": 1.5, "post": 0.4, "trade": 1.0, "none": 1.0}  # 被告發的倍數（官差少有人敢告）
@@ -129,6 +132,16 @@ def stake(w, nid: str) -> str:
     return "none"
 
 
+def willing(w, nid: str) -> bool:
+    """被挑中的人敢不敢真的開：官差是罕見的大事（照 30 天倒算），其他人是違規冒險的選擇。"""
+    from .world import rare_pct
+
+    s = stake(w, nid)
+    if s == "post":
+        return w.roll(rare_pct(OFFICER_P30, OFFICER_PICKS_30), "rare")
+    return w.roll(WILLING[s], "risk")
+
+
 def _need(w, nid: str) -> float:
     """手頭越緊越想多一條財路。"""
     return NEED_FLOOR + max(0.0, POOR_LINE - w.money(nid)) / POOR_LINE
@@ -192,7 +205,7 @@ def daily(w):
             _close(w, s, "broke")
         elif s["kind"] == "wine" and not s.get("stock"):
             _close(w, s, "sold_out")
-        elif w.roll(CLOSE_PCT):
+        elif w.roll(CLOSE_PCT, "choice"):
             _close(w, s, "quit")
     for s in shops(w):
         _word(w, s)
@@ -200,10 +213,10 @@ def daily(w):
         _report(w, s)
     taken = {s["block"] for s in shops(w)}
     for block in wards(w):
-        if block in taken or not w.roll(open_pct(w, block)):
+        if block in taken or not w.roll(open_pct(w, block), "risk"):
             continue
         who = w.pick_weighted(_operators(w, block))
-        if not who or not w.roll(WILLING[stake(w, who)]):
+        if not who or not willing(w, who):
             continue
         kind = w.pick_weighted(_feasible(w, who))
         loc = w.npcs[who]["home"]
@@ -217,7 +230,7 @@ def daily(w):
             if not shop["stock"]:
                 continue
         vis = VISIBLE[stake(w, who)]
-        knows = [who] + [r for r in _residents(w, block) if r != who and w.roll(KNOW_PCT * vis)]
+        knows = [who] + [r for r in _residents(w, block) if r != who and w.roll(KNOW_PCT * vis, "skill")]
         fid = w.add_fact("private_shop", {"who": who}, place=loc, data={"kind": kind}, secrecy="private",
                          importance=1, known_by=knows)
         shop["fact"] = fid
@@ -242,7 +255,7 @@ def _word(w, s: dict):
     for nid, n in w.npcs.items():
         if nid == s["who"] or n["status"] != "normal" or s["fact"] in n["knows"] or limits.is_child(w, nid):
             continue
-        if w.roll(WORD_PCT + n["traits"]["vice"] * WORD_PER_VICE):
+        if w.roll(WORD_PCT + n["traits"]["vice"] * WORD_PER_VICE, "choice"):
             w.learn(nid, s["fact"], s["who"])
 
 
@@ -282,7 +295,7 @@ def _report(w, s: dict):
         if n["status"] != "normal" or n.get("bedridden") or limits.is_child(w, nid):
             continue
         mulled.append(nid)
-        if not w.roll(report_pct(w, nid, s)):
+        if not w.roll(report_pct(w, nid, s), "risk"):
             continue
         guards = [g for g in night.PATROL if g != s["who"] and w.free(g)]
         if not guards:
@@ -308,7 +321,7 @@ def see(w):
             n = w.npcs[nid]
             if nid == s["who"] or fid in n["knows"] or n.get("bedridden"):
                 continue
-            if w.roll(SEE_PCT * vis + n["traits"]["gossip"] * 2):
+            if w.roll(SEE_PCT * vis + n["traits"]["gossip"] * 2, "skill"):
                 w.learn(nid, fid, "witness")
 
 
@@ -338,7 +351,7 @@ def pick_for(w, n: dict, kind: str) -> dict | None:
              and s.get("fact") in n["knows"] and _reachable(w, n, s)]
     if kind == "wine":
         cands = [s for s in cands if s.get("stock")]
-    if not cands or not w.roll(PREFER_PCT):
+    if not cands or not w.roll(PREFER_PCT, "choice"):
         return None
     return cands[0]
 
@@ -354,7 +367,7 @@ def serve_wine(w, n: dict, s: dict) -> int:
 def bet_table(w, n: dict, s: dict):
     n["location"] = s["loc"]
     bet = min(n["money"], w.rng.randint(1, 3) * 5)
-    if w.roll(GAMBLE_WIN_PCT):
+    if w.roll(GAMBLE_WIN_PCT, "odds"):
         w.transfer(s["who"], n["id"], bet, why="privshop_gamble")
     else:
         w.transfer(n["id"], s["who"], bet, why="privshop_gamble")
@@ -385,7 +398,7 @@ def drop_in(w):
                 continue
             if n["money"] < (WINE_PRICE[1] if s["kind"] == "wine" else 5) or (s["kind"] == "wine" and not s.get("stock")):
                 continue
-            if not w.roll(DROP_IN_PCT + n["traits"]["vice"] * DROP_IN_PER_VICE):
+            if not w.roll(DROP_IN_PCT + n["traits"]["vice"] * DROP_IN_PER_VICE, "choice"):
                 continue
             if s["kind"] == "wine":
                 serve_wine(w, n, s)
@@ -417,7 +430,7 @@ def patrol(w):
         guards = [g for g in night.on_patrol(w) if g != s["who"]]
         if not guards:
             continue
-        if not w.roll(find_pct(w, s, guards)):
+        if not w.roll(find_pct(w, s, guards), "skill", lo=0.5):
             continue
         aware = [g for g in guards if s.get("fact") in w.npcs[g]["knows"]]
         pool = aware or guards

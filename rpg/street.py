@@ -14,12 +14,13 @@
 
 玩家剛好在同一處、醒著，世界就停在那一刻讓玩家決定插不插手（`w.pending`）；不在就照規則自己了結，
 玩家事後只能從別人口中聽說。世界不把人或事挪到玩家面前。
-所有機率都用 `world.roll`（夾在 3～97%），沒有保底、沒有必然。
+所有機率都用 `world.roll`（照性質分類夾範圍；當街倒下是罕見的事，照一局 30 天倒算），沒有保底、沒有必然。
 """
 
 from __future__ import annotations
 
 from . import limits, sim, speech
+from .world import rare_pct
 from .content import text as T
 
 PUBLIC = {"street", "market", "tavern", "inn", "gate", "temple", "dock", "den"}   # 會當街出事的地方（醫館不算：倒下就在大夫跟前）
@@ -142,7 +143,7 @@ def settle_quarrel(w, a: str, b: str, loc: str, cause: str | None, extra_witness
         data["backed"] = backed
     if not mediator and not backer:
         mediator = peacemaker(w, loc, (a, b))
-        if mediator and not w.roll(SETTLE_PCT + w.npcs[mediator]["traits"]["kind"] * 3):
+        if mediator and not w.roll(SETTLE_PCT + w.npcs[mediator]["traits"]["kind"] * 3, "choice"):
             mediator = None
     if mediator:
         roles["mediator"] = mediator
@@ -153,7 +154,7 @@ def settle_quarrel(w, a: str, b: str, loc: str, cause: str | None, extra_witness
         an = w.npcs[a]
         pct = ESCALATE_BASE + (an["traits"]["temper"] - 4) * 8 + (15 if an.get("drunk_until", -1) >= w.clock else 0) \
             + (10 if an["blame"].get(b, 0) > 0 else 0)
-        escalate = w.roll(pct)
+        escalate = w.roll(pct, "risk")
     data["escalated"] = escalate
     fid = w.add_fact("quarrel", roles, place=loc, data=data, importance=3 if escalate else 2,
                      known_by=[a, b] + ([mediator] if mediator and mediator != "player" else []),
@@ -208,7 +209,7 @@ def r_pickpocket(w, n: dict, victim: str):
     v = w.npcs[victim]
     wary = max(0, stance.lean(v, "wary"))
     pct = 50 + crowd(w, loc) * 2 - wary * 3 + (5 - n["traits"]["honesty"]) * 2
-    if not w.roll(pct):
+    if not w.roll(pct, "skill"):
         # 手才伸過去就被抓住：跟偷別的東西被當場撞破一樣
         watchers = sim.witnesses_at(w, loc, exclude=(thief,))
         fid = w.add_fact("caught_stealing", {"thief": thief, "victim": victim}, place=loc, importance=4,
@@ -221,7 +222,7 @@ def r_pickpocket(w, n: dict, victim: str):
         return
     got = w.transfer(victim, thief, min(60, max(3, int(w.money(victim) * w.rng.uniform(0.1, 0.25)))))
     w.bump("thefts")
-    if w.roll(NOTICE_PCT + wary * 5 + v["traits"]["courage"] * 2):
+    if w.roll(NOTICE_PCT + wary * 5 + v["traits"]["courage"] * 2, "skill"):
         # 當下察覺：「抓賊啊！」——賊揣著錢拔腿就跑
         if awake_here(w, loc):
             w.pending = {"kind": "thief_run", "thief": thief, "victim": victim, "place": loc, "amount": got}
@@ -262,7 +263,7 @@ def chase(w, thief: str, victim: str, loc: str, got: int, extra_witness=(), help
     """喊了「抓賊」之後：旁邊有膽子的人越多，越可能有人伸手攔下。"""
     hands = braves(w, loc, (thief, victim))
     catcher = None
-    if hands and w.roll(CATCH_PER_BRAVE * len(hands) + help_pct):
+    if hands and w.roll(CATCH_PER_BRAVE * len(hands) + help_pct, "skill"):
         catcher = max(hands, key=lambda x: w.npcs[x]["traits"]["courage"] + w.rng.random())
     if catcher:
         fid = caught(w, thief, victim, loc, got, catcher, extra_witness)
@@ -283,6 +284,10 @@ FLARE_PCT = 10           # 舊疾今天發作過
 WEAK_PCT = 4             # 身子虛（還撐著出門）
 HUNGRY_PCT = 4           # 餓了兩天以上
 DRUNK_PCT = 3            # 喝多了
+# 當街倒下是罕見的事（2026-12-20 Cody：罕見的事照一局 30 天倒算）。上面四個數是各成因之間的輕重，
+# 真正每次的機率＝倒算出來的基準 ×（這個人的成因合起來 ÷ 喝多了那一份）。
+COLLAPSE_P30 = 50        # 一局 30 天裡大約一半的局，鎮上會有人當街倒下（改前約七成）
+COLLAPSE_N30 = 34        # 一局 30 天裡大約擲幾次（300 局實測：有成因又人在外頭的時辰數）
 WEAK_HEALTH = 55
 HELP_PCT = 20            # 旁邊有人時，有人扶的基本機率（%），再加心腸、交情
 
@@ -312,7 +317,7 @@ def maybe_collapse(w, nid: str) -> bool:
     if loc not in PUBLIC or loc in (n.get("home"), sim.bed(n)) or w.day - n.get("last_collapse_day", -99) < COLLAPSE_GAP:
         return False
     pct, why = collapse_pct(w, n)
-    if not why or not w.roll(pct):
+    if not why or not w.roll(rare_pct(COLLAPSE_P30, COLLAPSE_N30) * pct / DRUNK_PCT, "rare"):
         return False
     n["last_collapse_day"] = w.day
     w.hurt(nid, w.rng.randint(2, 6))
@@ -342,7 +347,7 @@ def fallen(w, nid: str, loc: str, why: str, helper: str | None = None, extra_wit
             cands.append((score, x))
         if cands:
             score, x = max(cands)
-            if w.roll(HELP_PCT + score):
+            if w.roll(HELP_PCT + score, "choice"):
                 helper = x
     roles = {"who": nid}
     if helper:

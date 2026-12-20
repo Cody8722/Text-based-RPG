@@ -2,7 +2,7 @@
 
 起因（docs/proposals/2026-12-13-rumor-wording-slm.md 第八節）：臥病的鎮民斷藥死亡時，多數日子藥櫃裡其實有藥，
 四成的日子家人也買得起，卻因為「買藥」跟閒聊、喝酒、還債平起平坐而錯過；大夫只照價賣；藥只能等行商。
-這裡補上四件事，每一件都只是讓人多一種選擇、提高某個選擇的機率，結果仍由擲骰決定（夾在 3～97%）：
+這裡補上四件事，每一件都只是讓人多一種選擇、提高某個選擇的機率，結果仍由擲骰決定（日常選擇那一類）：
 
 1. 越危急越急：家人病得越重，越常出門辦事（行動機率），買藥的權重越高（`urgency`、`act_boost`、`medicine_weight`）。
 2. 救命優先：急著買藥時，喝酒、賭、閒聊、亂猜的權重壓低；手上的錢扣掉還債就買不起藥時，到期的債比較可能先拖著（`distract_scale`、`repay_scale`）。
@@ -103,10 +103,10 @@ def doctor_terms(w, buyer: str, patient: str) -> str | None:
     d = w.npcs.get(DOCTOR)
     if not d or not w.free(DOCTOR) or w.medicine_stock <= 0:
         return None
-    if not w.roll(doctor_chance(w, buyer, patient)):
+    if not w.roll(doctor_chance(w, buyer, patient), "choice", lo=1):
         return None
     t = d["traits"]
-    return "discount" if w.roll(DISCOUNT_BASE + t["kind"] * 5 - t["greed"] * 4) else "credit"
+    return "discount" if w.roll(DISCOUNT_BASE + t["kind"] * 5 - t["greed"] * 4, "choice") else "credit"
 
 
 # ---------------- 家裡先備一帖 ----------------
@@ -122,7 +122,7 @@ def daily(w):
             if not p or p["status"] != "normal" or not p.get("bedridden"):
                 continue
             if n.get("med_reserve", 0) > 0 and p["medicine_days"] <= 0:
-                if w.roll(USE_RESERVE_PCT):
+                if w.roll(USE_RESERVE_PCT, "choice"):
                     n["med_reserve"] -= 1
                     p["medicine_days"] += 3
                     w.add_fact("medicine", {"giver": nid, "receiver": pid}, place=sim.bed(p), secrecy="private",
@@ -131,7 +131,7 @@ def daily(w):
                 continue
             if (n.get("med_reserve", 0) < 1 and w.medicine_stock >= HOARD_MIN_STOCK and w.free(DOCTOR)
                     and n["money"] >= sim.MEDICINE_PRICE + HOARD_SPARE
-                    and w.roll(HOARD_BASE + n["traits"]["kind"] * HOARD_KIND_W)):
+                    and w.roll(HOARD_BASE + n["traits"]["kind"] * HOARD_KIND_W, "choice", lo=1)):
                 w.transfer(nid, DOCTOR, sim.MEDICINE_PRICE)
                 w.medicine_stock -= 1
                 n["med_reserve"] = n.get("med_reserve", 0) + 1

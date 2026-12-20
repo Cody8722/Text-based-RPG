@@ -520,7 +520,7 @@ def h_chat(w, nid, _):
         if chatter:   # 說過的家常話短期內不再說；說完了就只寫聊天的場景
             say(w, nid, f"{w.name(nid)}：{chatter}")
     sim.beat(w, "action", chat_scene(w, nid))
-    if w.roll(n["traits"]["gossip"] * 6 + w.opinion(nid, "player") / 3):
+    if w.roll(n["traits"]["gossip"] * 6 + w.opinion(nid, "player") / 3, "choice"):
         share_one(w, nid, None, lead=True)
 
 
@@ -678,7 +678,7 @@ def hesitation(w, nid: str, asked: str, shared: str) -> str | None:
 def notice_hesitation(w, nid: str, fid: str, kind: str):
     """玩家察言觀色的本事夠，就聽得出遲疑——只知道「有遲疑」，不知道真相是什麼；記在玩家自己的見聞錄裡。"""
     lvl = min(2, mind.sense(w.player, "insight"))
-    if not lvl or not w.roll(NOTICE_PCT[kind][lvl]):
+    if not lvl or not w.roll(NOTICE_PCT[kind][lvl], "skill"):
         return
     # 天賦起作用時標成「天賦」片段，玩家看得出這是自己那份本事察覺到的
     sim.beat(w, "talent", T.fill(speech.pick(w, f"_hes:{nid}", HESITATION_LINES[kind]), n=w.name(nid)))
@@ -689,7 +689,7 @@ def notice_holding_back(w, nid: str):
     """對方明明心裡有事、知道些什麼，嘴上卻打了個哈哈：察言觀色的人聽得出「有保留」，聽不出保留的是什麼。
     只看說話的人自己的狀況（知道卻沒說、心裡壓著事），不讀真相。"""
     lvl = min(2, mind.sense(w.player, "insight"))
-    if not lvl or not w.roll(NOTICE_PCT["hold"][lvl]):
+    if not lvl or not w.roll(NOTICE_PCT["hold"][lvl], "skill"):
         return
     sim.beat(w, "talent", T.fill(speech.pick(w, f"_hold:{nid}", HOLDING_BACK), n=w.name(nid)))
 
@@ -708,7 +708,7 @@ def h_ask_news(w, nid, _):
     if again >= 3:
         wear_out(w, nid)
         return
-    if w.roll(40 + n["traits"]["gossip"] * 6 + bonus - again * 15) and share_one(w, nid, None):
+    if w.roll(40 + n["traits"]["gossip"] * 6 + bonus - again * 15, "choice") and share_one(w, nid, None):
         return
     # 鎮上的瑣事：玩家聽過的不再聽一遍（不管是誰說的）
     heard = w.text.setdefault("small_news", [])
@@ -768,11 +768,11 @@ def h_ask_about(w, nid, ref, named: bool = False):
     bonus = 10 if w.player["background"] == "scholar" else 0
     bonus -= (20 if mood == "question" else 0) + prying.share_penalty(w, nid)
     for _ in range(2):
-        if w.roll(55 + n["traits"]["gossip"] * 4 + bonus + w.opinion(nid, "player") / 4) and share_one(w, nid, ref):
+        if w.roll(55 + n["traits"]["gossip"] * 4 + bonus + w.opinion(nid, "player") / 4, "choice") and share_one(w, nid, ref):
             shared += 1
     if not shared:
         # 擲骰照舊（世界亂數的次數不變）；對被問的人有好感的，不會一面神情軟下來、一面推說不清楚
-        if ref in w.npcs and (w.rng.random() < 0.7 or band in ("respect", "like")):
+        if ref in w.npcs and (w.roll(70, "choice") or band in ("respect", "like")):
             # 跟上面寫神情用同一組門檻：神情軟下來，接的就是好話
             key = "warm" if band in ("respect", "like") else "cold" if band in ("hate", "dislike") else "neutral"
             line = T.fill(speech.pick(w, nid, T.IMPRESSION[key]), t=w.name(ref), role=w.npcs[ref]["role"])
@@ -922,7 +922,7 @@ def h_collect(w, nid, lid):
     n = w.npcs[nid]
     early = w.day < ln["due_day"]
     same_day = ln.get("opened_day") == w.day
-    if w.money(nid) >= ln["due_amount"] and w.roll(30 + n["traits"]["honesty"] * 7):
+    if w.money(nid) >= ln["due_amount"] and w.roll(30 + n["traits"]["honesty"] * 7, "choice"):
         sim.repay(w, ln)
         if same_day:
             # 當天借、當天討回去：這筆錢等於沒借過，也不算一起經歷過一件事
@@ -948,7 +948,7 @@ def h_collect(w, nid, lid):
 def early_sore(w, nid, ln) -> bool:
     """還沒到期就上門討：對方幾乎一定不痛快（97%），掉多少擲骰。"""
     n = w.npcs[nid]
-    if not w.roll(EARLY_SORE_PCT):
+    if not w.roll(EARLY_SORE_PCT, "react", hi=99):
         return False
     days = w.day - ln.get("opened_day", w.day)
     hit = w.rng.randint(*EARLY_SORE) + (n["traits"].get("pride", 5) - 5) // 2 - days // 3
@@ -978,7 +978,7 @@ def h_ease(w, nid, lid):
 FRIEND_LOAN_DAYS = 7
 FRIEND_LOAN_MAX = 50
 FRIEND_LOAN_KEEP = 20    # 對方自己手頭至少留這麼多
-# 交情（有效層次）→ 肯借的機率打幾折；朋友以上不打折。疏遠、記仇的也還有一點點機會（world.roll 夾在 3%）
+# 交情（有效層次）→ 肯借的機率打幾折；朋友以上不打折。疏遠、記仇的也還有一點點機會（日常選擇，這一骰下限給到 1%）
 LOAN_LEVEL_SCALE = {-3: 0.1, -2: 0.15, -1: 0.25, 0: 0.3, 1: 0.45, 2: 0.65}
 SHALLOW_LOAN = {2: 20}   # 不到朋友：最多借多少（其他層次 10 文）
 SHALLOW_DAYS = {2: 5}    # 不到朋友、不收利錢的話：幾天就得還（其他層次 3 天）
@@ -1015,7 +1015,7 @@ def friend_loan_amount(w, nid) -> int:
 
 
 def ask_loan_chance(w, nid) -> float:
-    """肯不肯借的機率（%，world.roll 再夾 3～97）：性子＋對你的態度，再看交情打折；外頭有過期的帳再打折。"""
+    """肯不肯借的機率（%，日常選擇那一類，下限給到 1%）：性子＋對你的態度，再看交情打折；外頭有過期的帳再打折。"""
     pct = behaviors.lend_chance(w, nid, "player")
     if not bonds.can(w, nid, "credit"):
         pct *= LOAN_LEVEL_SCALE.get(max(-3, min(2, bonds.effective(w, nid))), 0.3)
@@ -1029,7 +1029,7 @@ def loan_terms(w, nid) -> tuple[int, int]:
     if bonds.can(w, nid, "credit"):
         return FRIEND_LOAN_DAYS, 0
     lv = bonds.effective(w, nid)
-    if w.roll(INTEREST_PCT + (w.npcs[nid]["traits"].get("greed", 5) - 5) * 8):
+    if w.roll(INTEREST_PCT + (w.npcs[nid]["traits"].get("greed", 5) - 5) * 8, "choice"):
         return FRIEND_LOAN_DAYS, SHALLOW_INTEREST.get(lv, 20)
     return SHALLOW_DAYS.get(lv, 3), 0
 
@@ -1080,7 +1080,7 @@ def h_ask_loan(w, nid, _):
     if amt < 10:
         say(w, nid, f"{nm}嘆了口氣：「我自己手頭也緊，實在挪不出來。」" + qian_hint(w, nid))
         return
-    if not w.roll(ask_loan_chance(w, nid)):
+    if not w.roll(ask_loan_chance(w, nid), "choice", lo=1):
         before = late_before(w, nid)
         if overdue:
             say(w, nid, f"{nm}擺擺手：「你外頭還有過了期沒還的帳吧？先把那頭了了，再來說。」")
@@ -1242,7 +1242,7 @@ def h_bribe_release(w, nid, jid):
     j = w.npcs.get(jid)
     if not j or j["status"] != "jailed":
         return
-    if w.roll(w.npcs["xiaoli"]["traits"]["greed"] * 9):
+    if w.roll(w.npcs["xiaoli"]["traits"]["greed"] * 9, "risk"):
         w.transfer("player", "xiaoli", 30)
         j["status"] = "normal"
         j["jail_until"] = 0

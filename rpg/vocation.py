@@ -155,7 +155,7 @@ def do_stall(w, domain: str):
     start = w.clock
     if patient:
         market.see_patient(w, patient, domain)     # 看診、施治花的工夫算在這一個時辰裡
-    customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"]))
+    customers = sum(1 for _ in range(STALL_PASSERS + odds["extra"] + min(3, len(present))) if w.roll(odds["pct"], "choice"))
     # 一個時辰就那麼點工夫：招呼得了的客人有限；具名的病人看得久，占掉兩個人的工夫
     customers = min(customers, STALL_SLOTS - (PATIENT_SLOTS if patient else 0))
     sold_out = False

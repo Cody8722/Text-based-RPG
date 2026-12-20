@@ -7,7 +7,7 @@
 通道（邊的鍵是兩個街道節點代號排好序、用「|」接起來）：
 - path 慣走路（保留 99）：每個走過的人（NPC、玩家）。推薦路線「熟路」照它挑人常走的街。
 - trail 線索（保留 95）：偷了東西的人之後走的路，記在那件事名下（只替偷到玩家身上的事開，有人追）。
-  玩家在一個地方「問問有沒有人看到」：問得到的機率就是這裡的線索強度（夾 3～97），拖久了就問不到。
+  玩家在一個地方「問問有沒有人看到」：問得到的機率就是這裡的線索強度（技藝那一類；一點痕跡都沒有就問不到、不擲骰），拖久了就問不到。
 - alarm 警戒（保留 92）：打架、偷竊被當場抓、被巡夜攔、私店被查的地方。NPC 要去那附近閒逛的，擲骰繞開（不是絕對）。
 - scent 氣味（保留 90）：特定一個人剛經過。玩家問「某某剛才是不是往這邊走了」，問得到的機率是這裡他的氣味。
 
@@ -260,7 +260,7 @@ def avoid(w, n: dict, target: str | None) -> str | None:
     v = strength(w, "alarm", target)
     if v < ALARM_MIN:
         return target
-    return n.get("home") if w.roll(min(AVOID_CAP, v / AVOID_PER)) else target
+    return n.get("home") if w.roll(min(AVOID_CAP, v / AVOID_PER), "choice") else target
 
 
 def player_trails(w) -> list[tuple[str, dict]]:

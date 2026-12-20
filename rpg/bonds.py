@@ -421,7 +421,7 @@ def seek_player(w):
         pct = SEEK_PCT[min(5, effective(w, nid))] + (SEEK_LUCK_BONUS if arc_heat(w, f"luck:{nid}") else 0)
         cands.append((nid, tr, pct))
     for nid, (fid, what, amount), pct in cands:
-        hit = w.roll(pct, hi=50)
+        hit = w.roll(pct, "choice", hi=50)
         log(w, kind="seek", who=[nid], what=what, pct=pct, hit=hit, place=loc)
         if not hit:
             continue
@@ -458,7 +458,7 @@ def maybe_invite(w):
         last = st["invited"].get(nid)
         if last is not None and w.day - last < INVITE_GAP:
             continue
-        hit = w.roll(INVITE_PCT, hi=50)
+        hit = w.roll(INVITE_PCT, "choice", hi=50)
         log(w, kind="invite", who=[nid], pct=INVITE_PCT, hit=hit, place=w.player["location"])
         if hit:
             st["invited"][nid] = w.day
@@ -590,7 +590,7 @@ def find_voucher(w) -> str | None:
         pct = VOUCH_BASE + n["traits"]["honesty"] * 3 + n["traits"]["courage"] * 2 + w.opinion("zhao", nid) / 2
         cands.append((effective(w, nid), nid, max(0, min(85, pct))))
     for _, nid, pct in sorted(cands, reverse=True):
-        hit = w.roll(pct, hi=85)
+        hit = w.roll(pct, "choice", hi=85)
         log(w, kind="vouch", who=[nid], pct=pct, hit=hit)
         if hit:
             return nid
@@ -776,7 +776,7 @@ def tell_signal(w):
             nid, pct, how = tellers[0], SIGNAL_OVERHEAR_PCT, "overhear"
         else:
             continue
-        hit = w.roll(pct, hi=50)
+        hit = w.roll(pct, "choice", hi=50)
         log(w, kind="tell_signal", arc=key, who=[nid], how=how, pct=pct, hit=hit)
         if hit:
             w.learn("player", fid, nid)

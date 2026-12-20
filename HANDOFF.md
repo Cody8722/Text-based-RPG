@@ -139,7 +139,7 @@ docs/reviews/     舊 MVP 的審查文件
 ```
 前端 POST /api/act {id}
  → player.perform：id 必須在「當下」available_actions 清單裡（前端無法發明動作）
- → 規則結算玩家這一步（白盒骰子 world.roll，夾在 3%～97%，沒有絕對的必然）
+ → 規則結算玩家這一步（白盒骰子 world.roll，照性質分類夾範圍，人的心思沒有絕對的必然；見 CLAUDE.md）
  → sim.advance：時間往前走（一個時辰 6 格，每個動作花幾格見 `world.COST`，按鈕上標成「片刻」「半個時辰」…）；
    每個時辰 NPC 依權重行動；每天清晨跑每日規則（包括玩家的生活費 `player.DAILY_COST`，會用一句話告訴玩家）
      · 發生的事 → world.add_fact（Python 產生的事實）→ 在場的人 learn → reactions 調整好感、記恨、報官
