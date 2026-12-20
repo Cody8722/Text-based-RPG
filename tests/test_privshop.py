@@ -37,7 +37,7 @@ def to_period(w, p):
 
 class OpenTests(unittest.TestCase):
     def test_shops_open_in_wards_with_residents(self):
-        """跑一陣子，會有人在坊裡偷開店；開店的是住在那個坊、不是巡檢所的人、不是孩子。"""
+        """跑一陣子，會有人在坊裡偷開店；開店的是住在那個坊、不是孩子。"""
         seen = 0
         for s in range(1, 9):
             w = new_world(s, "scholar")
@@ -47,7 +47,6 @@ class OpenTests(unittest.TestCase):
                     continue
                 seen += 1
                 who = f["roles"]["who"]
-                self.assertNotIn(who, privshop.night.PATROL)
                 self.assertFalse(privshop.limits.is_child(w, who))
                 self.assertEqual(f["place"], w.npcs[who]["home"])
                 self.assertIn(f["data"]["kind"], privshop.KINDS)
@@ -93,6 +92,143 @@ class OpenTests(unittest.TestCase):
                 self.assertGreater(shop["stock"], 0)
                 return
         self.skipTest("沒有種子開出私酒")
+
+
+class StakeTests(unittest.TestCase):
+    """第六輪 17：誰都可能開，機率照身分；有正當店面的人低但不是零。"""
+
+    def test_stake_from_data(self):
+        w = new_world(1, "scholar")
+        for pid, p in w.properties.items():
+            self.assertEqual(privshop.stake(w, p["owner"]), "shop")
+        for g in privshop.night.PATROL:
+            self.assertEqual(privshop.stake(w, g), "post")
+        self.assertTrue(all(privshop.stake(w, n) in privshop.STAKES for n in w.npcs))
+
+    def test_licensed_owner_can_be_operator(self):
+        """原本寫死不開的酒館、賭坊東家，現在也在候選裡（份量很小）。"""
+        w = new_world(1, "scholar")
+        for pid in ("tavern", "den"):
+            owner = w.properties[pid]["owner"]
+            w.npcs[owner]["money"] = 200
+            block = privshop.night.block_of(w, w.npcs[owner]["home"])
+            if block not in privshop.wards(w):
+                continue
+            weights = dict(privshop._operators(w, block))
+            self.assertIn(owner, weights)
+            self.assertGreater(weights[owner], 0)
+
+    def test_shop_owner_weight_and_willing_lower(self):
+        w = new_world(1, "scholar")
+        self.assertLess(privshop.STAKE_SCALE["shop"], privshop.STAKE_SCALE["trade"])
+        self.assertLess(privshop.STAKE_SCALE["trade"], privshop.STAKE_SCALE["none"])
+        self.assertLess(privshop.WILLING["shop"], privshop.WILLING["none"])
+        self.assertGreaterEqual(min(privshop.WILLING.values()), 3)
+        self.assertGreater(min(privshop.STAKE_SCALE.values()), 0)
+
+    def test_owners_open_less_in_sim(self):
+        """跑 12 局×40 天：有正當店面的人每人開店的次數，少於其他人。"""
+        per = {"shop": [0, 0], "other": [0, 0]}
+        for s in range(1, 13):
+            w = new_world(s, "scholar")
+            run_days(w, 40)
+            opened = {}
+            for f in w.facts.values():
+                if f["type"] == "private_shop":
+                    opened[f["roles"]["who"]] = opened.get(f["roles"]["who"], 0) + 1
+            for b in privshop.wards(w):
+                for nid in privshop._residents(w, b):
+                    k = "shop" if privshop.stake(w, nid) == "shop" else "other"
+                    per[k][0] += opened.get(nid, 0)
+                    per[k][1] += 1
+        shop_rate = per["shop"][0] / max(1, per["shop"][1])
+        other_rate = per["other"][0] / max(1, per["other"][1])
+        self.assertLess(shop_rate, other_rate)
+
+
+class CostTests(unittest.TestCase):
+    """第六輪 17：開了有代價，被看到、被告發、被抓都跟身分與地點掛鉤。"""
+
+    def test_report_pct_rival_and_near(self):
+        w = new_world(5, "scholar")
+        shop = open_shop(w, "wine")
+        tav = w.properties["tavern"]["owner"]
+        others = [n for n in w.npcs if n not in (tav, shop["who"]) and privshop.stake(w, n) != "shop"]
+        plain = others[0]
+        for n in (tav, plain):
+            w.npcs[n]["traits"]["honesty"] = 5
+            w.npcs[n]["opinions"].pop(shop["who"], None)
+            w.npcs[n].pop("outlook", None)
+        self.assertGreater(privshop.report_pct(w, tav, shop), privshop.report_pct(w, plain, shop))
+        base = privshop.report_pct(w, plain, shop)
+        w.npcs[plain]["outlook"] = {"law": 3}
+        self.assertGreater(privshop.report_pct(w, plain, shop), base)
+
+    def test_report_pct_by_operator_stake(self):
+        w = new_world(5, "scholar")
+        shop = open_shop(w, "wine")
+        reporter = next(n for n in w.npcs if n != shop["who"])
+        old = privshop.stake
+        try:
+            privshop.stake = lambda w_, nid: "shop" if nid == shop["who"] else old(w_, nid)
+            hi = privshop.report_pct(w, reporter, shop)
+            privshop.stake = lambda w_, nid: "post" if nid == shop["who"] else old(w_, nid)
+            lo = privshop.report_pct(w, reporter, shop)
+        finally:
+            privshop.stake = old
+        self.assertGreater(hi, lo)
+
+    def test_report_tells_guard_once(self):
+        """告了：巡檢所的人知道這家私店（從告的人那裡聽來）；一個人對一家只擲一次。"""
+        w = new_world(5, "scholar")
+        shop = open_shop(w, "wine")
+        tav = w.properties["tavern"]["owner"]
+        w.learn(tav, shop["fact"], shop["who"])
+        old = privshop.REPORT_BASE
+        privshop.REPORT_BASE = 1000
+        try:
+            privshop._report(w, shop)
+            n_rep = sum(1 for f in w.facts.values() if f["type"] == "private_shop_reported")
+            privshop._report(w, shop)
+        finally:
+            privshop.REPORT_BASE = old
+        f = next(f for f in w.facts.values() if f["type"] == "private_shop_reported")
+        self.assertEqual(n_rep, sum(1 for f in w.facts.values() if f["type"] == "private_shop_reported"))
+        self.assertIn(f["roles"]["guard"], privshop.night.PATROL)
+        self.assertIn(shop["fact"], w.npcs[f["roles"]["guard"]]["knows"])
+        self.assertIn(f["roles"]["reporter"], shop["mulled"])
+
+    def test_known_shop_found_more(self):
+        w = new_world(5, "scholar")
+        shop = open_shop(w, "wine")
+        to_period(w, 5)
+        guards = [g for g in privshop.night.PATROL if g != shop["who"]]
+        before = privshop.find_pct(w, shop, guards)
+        w.learn(guards[0], shop["fact"], "witness")
+        self.assertGreater(privshop.find_pct(w, shop, guards), before)
+
+    def test_crowd_seen_and_found(self):
+        """開在人多的地方：被巡到的機率高；在場的人會擲骰看出來。"""
+        w = new_world(5, "scholar")
+        shop = open_shop(w, "wine")
+        to_period(w, 3)
+        w.npcs[shop["who"]]["location"] = shop["loc"]
+        guards = [g for g in privshop.night.PATROL if g != shop["who"]]
+        for n in w.npcs.values():
+            if n["id"] != shop["who"] and n["id"] not in guards:
+                n["location"] = "nowhere"
+        alone = privshop.find_pct(w, shop, guards)
+        crowd = [n for n in w.npcs if n not in guards and n != shop["who"]][:6]
+        for n in crowd:
+            w.npcs[n]["location"] = shop["loc"]
+        self.assertGreater(privshop.find_pct(w, shop, guards), alone)
+        old = privshop.SEE_PCT
+        privshop.SEE_PCT = 1000
+        try:
+            privshop.see(w)
+        finally:
+            privshop.SEE_PCT = old
+        self.assertTrue(any(shop["fact"] in w.npcs[n]["knows"] for n in crowd))
 
 
 class PatrolTests(unittest.TestCase):

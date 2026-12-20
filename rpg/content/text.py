@@ -443,6 +443,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "private_shop":
         what = {"wine": "賣起私酒", "gamble": "擺了一桌小賭局", "pawn": "私下放錢給街坊應急"}.get(d.get("kind"), "偷偷做起買賣")
         return f"{g('who')}在家裡{what}，沒跟官府報過。"
+    if t == "private_shop_reported":
+        what = {"wine": "賣私酒", "gamble": "擺小賭局", "pawn": "私下放錢"}.get(d.get("kind"), "私下做買賣")
+        return f"{g('reporter')}到巡檢所跟{gn('guard')}說，{g('who')}在家裡{what}。"
     if t == "private_shop_fined":
         what = {"wine": "私酒", "gamble": "小賭局", "pawn": "私下放錢"}.get(d.get("kind"), "私下的買賣")
         tail = "，沒賣完的酒也被拎走了" if d.get("seized") else ""
