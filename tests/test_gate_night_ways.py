@@ -272,20 +272,56 @@ class SleeplessTests(unittest.TestCase):
         w = new_world(42, "scholar")
         w.player["health"] = 90
         w.player["sleepless"] = 1
-        with Forced(w, "tired_slip", True):
-            v = market.effort(w, "dock")
+        real = w.roll_logged
+
+        def fake(t, pct, *a, **k):
+            real(t, pct, *a, **k)
+            hit = t == "tired_slip"
+            w.flags["_roll_log"][-1]["hit"] = hit
+            return hit
+        w.roll_logged = fake
+        v = market.effort(w, "dock")
+        del w.roll_logged
         self.assertAlmostEqual(v, market.SLEEPLESS_VIGOR[0] * market.SLIP_FACTOR)
-        r = w.flags["_roll_log"][-1]
+        r = w.flags["_roll_log"][-2]
         self.assertEqual((r["tag"], r["what"], r["pct"]), ("tired_slip", "dock", market.SLIP_PCT))
+        self.assertEqual(w.flags["_roll_log"][-1]["tag"], "tired_slip_again")
         self.assertIn("一夜沒睡", w.feed[-1]["text"])
         with Forced(w, "tired_slip", False):
             self.assertEqual(market.effort(w, "dock"), market.SLEEPLESS_VIGOR[0])
 
-    def test_slip_more_likely_after_more_nights(self):
+    def test_slip_is_33_each_trip(self):
+        """Cody 定：每一趟各擲 33%，熬幾夜都一樣，一天裡不設次數上限。"""
         w = new_world(42, "scholar")
         w.player["sleepless"] = 2
-        market.effort(w, "stall")
-        self.assertEqual(w.flags["_roll_log"][-1]["pct"], market.SLIP_PCT + market.SLIP_STEP)
+        for _ in range(5):
+            market.effort(w, "stall")
+        firsts = [r for r in w.flags["_roll_log"] if r["tag"] == "tired_slip"]
+        self.assertEqual(len(firsts), 5)
+        self.assertTrue(all(r["pct"] == 33 for r in firsts))
+
+    def test_cuts_chain_at_10_percent(self):
+        """失手砍一半；每砍一次再擲 10% 再砍一半，連下去沒有上限。"""
+        w = new_world(42, "scholar")
+        w.player["health"] = 90
+        w.player["sleepless"] = 1
+        real = w.roll_logged
+        seq = iter([True, True, True, False])
+
+        def fake(t, pct, *a, **k):
+            real(t, pct, *a, **k)
+            if t in ("tired_slip", "tired_slip_again"):
+                hit = next(seq)
+                w.flags["_roll_log"][-1]["hit"] = hit
+                return hit
+            return False
+        w.roll_logged = fake
+        v = market.effort(w, "dock")
+        del w.roll_logged
+        self.assertAlmostEqual(v, market.SLEEPLESS_VIGOR[0] * 0.5 ** 3)
+        again = [r for r in w.flags["_roll_log"] if r["tag"] == "tired_slip_again"]
+        self.assertEqual([r["pct"] for r in again], [10, 10, 10])
+        self.assertIn("出了兩回岔子", w.feed[-1]["text"])
 
 
 class ScriptPlayerTests(unittest.TestCase):

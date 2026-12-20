@@ -401,11 +401,12 @@ def vigor(w) -> float:
 
 
 # 整夜沒睡的隔天（第六輪試玩第 19 項，Cody 選 D）：體力差（vigor 打折，照實顯示在身子狀況旁），
-# 做活時另擲一次「失手」（effort）：連著熬越多夜越容易，不是必然（roll_logged，夾 3～97）
+# 做活時另擲「失手」（effort）。Cody 2026-12-20 定：每一趟各擲一次 33%，一天裡失手幾次都算；
+# 失手那一趟收成砍一半，每砍一次再擲 10% 再砍一半，一直連下去，沒有次數上限（roll_logged，夾 3～97）
 SLEEPLESS_VIGOR = (0.8, 0.6)    # 熬了一夜、兩夜以上
-SLIP_PCT = 25                   # 熬了一夜，做一趟活失手的機率（%）；每多熬一夜再加 SLIP_STEP
-SLIP_STEP = 20
-SLIP_FACTOR = 0.5               # 失手了：這一趟的成果只剩一半
+SLIP_PCT = 33                   # 熬了夜，做一趟活失手的機率（%）
+SLIP_FACTOR = 0.5               # 每砍一次：這一趟的成果再剩一半
+SLIP_AGAIN_PCT = 10             # 每砍一次之後，再砍一次的機率（%）
 SLIP_WHAT = {
     "dock": "扛著麻包腳下一軟，摔破了一袋，工頭把它記在你的工錢上",
     "convoy": "搬貨箱時手一滑，磕壞了一角，鏢頭臉色不大好看",
@@ -417,19 +418,29 @@ SLIP_WHAT = {
 
 
 def effort(w, what: str) -> float:
-    """這一趟活實際使得出幾分力：vigor 之外，熬了夜的人另擲一次失手（落到玩家頭上，記進 _roll_log）。
-    沒熬夜就不擲骰（不多消耗亂數）。失手了先說一句怎麼失的手，成果照 SLIP_FACTOR 打折。"""
+    """這一趟活實際使得出幾分力：vigor 之外，熬了夜的人每一趟各擲一次失手（落到玩家頭上，記進 _roll_log）。
+    沒熬夜就不擲骰（不多消耗亂數）。失手了成果砍一半，接著每砍一次再擲 SLIP_AGAIN_PCT 再砍一半，沒有上限；
+    先說一句怎麼失的手（砍了不只一次就照實說又出了幾回岔子）。"""
     v = vigor(w)
     nights = w.player.get("sleepless", 0)
     if not nights:
         return v
     from . import sim
 
-    if not w.roll_logged("tired_slip", SLIP_PCT + SLIP_STEP * (nights - 1), what=what, nights=nights):
+    if not w.roll_logged("tired_slip", SLIP_PCT, what=what, nights=nights):
         return v
+    cuts = 1
+    while w.roll_logged("tired_slip_again", SLIP_AGAIN_PCT, what=what, cuts=cuts):
+        cuts += 1
     head = "一夜沒睡" if nights == 1 else f"連著熬了{'兩' if nights == 2 else '好幾'}夜"
-    sim.beat(w, "action", f"{head}，{SLIP_WHAT.get(what, '手上一個恍神，做岔了')}。", tag={"what": "tired_slip"})
-    return v * SLIP_FACTOR
+    more = "" if cuts == 1 else f"，跟著又{'接連' if cuts > 2 else ''}出了{T_count(cuts - 1)}回岔子"
+    sim.beat(w, "action", f"{head}，{SLIP_WHAT.get(what, '手上一個恍神，做岔了')}{more}。", tag={"what": "tired_slip"})
+    return v * SLIP_FACTOR ** cuts
+
+
+def T_count(k: int) -> str:
+    """幾回：一、兩、三……十，再多說「好幾」。"""
+    return "兩" if k == 2 else "一二三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好幾"
 
 
 def weak(w) -> bool:
