@@ -82,9 +82,10 @@ def tier(w, nid):
     return "warm" if op >= 40 else "cold" if op <= -25 else "neutral"
 
 
-def say(w, nid, text):
+def say(w, nid, text, facts=None):
     # 同一個人接著說的兩段話（招呼＋正事、報價＋囑咐）併成一段引號，不寫成「……」「……」黏在一起
-    sim.beat(w, "speech", text.replace("」「", ""), None)
+    # facts：這段話講的是哪幾件事（輸出標籤，檢查讀它；不影響世界）
+    sim.beat(w, "speech", text.replace("」「", ""), None, tag={"facts": list(facts)} if facts else None)
     w.feed[-1]["speaker"] = nid
 
 
@@ -638,7 +639,7 @@ def share_one(w, nid, topic, lead=False, types=None) -> bool:
     facts = [f for f in speech.story_facts(w, "player", skey) if f["id"] in w.npcs[nid]["knows"] or f["id"] == shared]
     told_before, told_today = note_told(w, nid, skey)
     say(w, nid, speech.retell(w, nid, facts, known_before=before, intro=lead, told_before=told_before,
-                              told_today=told_today))
+                              told_today=told_today), facts=[f["id"] for f in facts])
     if shaky:
         notice_hesitation(w, nid, shared, shaky)
     return True
