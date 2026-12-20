@@ -71,9 +71,11 @@ def collect(w, text: str) -> dict:
     out: dict = {}
     mentions, seen = [], set()
     latest = set()
+    used = []
     # 從最新的紀錄往回看：同一截文字、同一類紀錄只認最近的那一筆（同一步裡跨過半夜，
     # 先前替別件事產生的「昨天」、替別人產生的「一個挑夫」不會被誤認成這一句的零件）
-    for frag, data in reversed(buf):
+    for i in range(len(buf) - 1, -1, -1):
+        frag, data = buf[i]
         sort = (frag, "who" in data, tuple(sorted(data)) if "who" not in data else data.get("how"))
         if sort in latest:
             continue
@@ -97,7 +99,16 @@ def collect(w, text: str) -> dict:
             # 玩家自己打的字（照錄）：裡頭的人名是玩家自己說的，記下位置
             out.setdefault("verbatim", []).append([pos, pos + len(frag), data["verbatim"]])
             continue
+        if "_day" in data and data["_day"] != getattr(w, "day", data["_day"]):
+            # 「今天」「昨天」是替那一天挑的詞：挑完沒用上、過了半夜還留著的，不能被後來的句子認走
+            continue
+        if "whens" in data:
+            # 時間詞是替某一句話挑的零件，收進那一句就用掉了：「今天」「昨天」這種短詞，
+            # 同一步裡後面的旁白（「只是今天身子緩不過來」）碰巧也有，不能再被認成那件事的時間詞
+            used.append(i)
         for k, v in data.items():
+            if k.startswith("_"):      # 紀錄自己用的欄位（_day），不是標籤
+                continue
             if k in LIST_KEYS:
                 lst = out.setdefault(k, [])
                 item = v      # 一筆紀錄是清單裡的一項（whens 一項是 [詞, fid]）
@@ -105,6 +116,8 @@ def collect(w, text: str) -> dict:
                     lst.append(item)
             else:
                 out.setdefault(k, v)
+    for i in used:          # 由後往前排，刪了不影響前面的位置
+        del buf[i]
     if mentions:
         # 地名裡帶著人名（「老王酒館」）：那一截是地名，不是點了那個人
         places = _place_spans(text)
