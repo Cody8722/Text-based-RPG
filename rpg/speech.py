@@ -238,6 +238,7 @@ SPOKEN = {
     "arrest": ["{when}{guard}以{charge}的罪名把{suspect}押進了巡檢所", "{suspect}{when}被{guard}帶走了，說是{charge}",
                "{guard}{when}把{suspect}抓進了拘房"],
     "release": ["{who}{when}從拘房放出來了", "{who}{when}出了巡檢所"],
+    "officer_disciplined": ["{who}{when}被上頭查了，差事給停了", "聽說{who}{when}的事傳到了縣裡，被罰了"],
     "bribe": ["{briber}塞了錢給{guard}，{prisoner}才從拘房出來的"],
     "trail_seen": ["有人{when}看見{who}從那一帶匆匆走過"],
     "private_shop": ["{who}{when}在家裡偷偷做起買賣，沒報官", "聽說{who}在家裡私下開了個小攤子"],

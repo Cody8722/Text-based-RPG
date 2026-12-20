@@ -88,7 +88,8 @@ def on_patrol(w) -> list[str]:
     out = []
     for nid in PATROL:
         n = w.npcs.get(nid)
-        if n and n["status"] == "normal" and not n.get("bedridden") and n.get("condition") != "ill":
+        if n and n["status"] == "normal" and not n.get("bedridden") and n.get("condition") != "ill" \
+                and not n.get("dismissed") and n.get("suspended_until", -1) < w.day:    # 停了差、丟了差事的不巡（sanction）
             out.append(nid)
     return out
 

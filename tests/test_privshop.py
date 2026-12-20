@@ -191,6 +191,7 @@ class CostTests(unittest.TestCase):
         w.learn(tav, shop["fact"], shop["who"])
         old = privshop.REPORT_BASE
         privshop.REPORT_BASE = 1000
+        w.roll = lambda *a, **k: True        # 告不告是 risk 擲骰（上限 60%）：這裡只驗「告了之後」，不靠種子運氣
         try:
             privshop._report(w, shop)
             n_rep = sum(1 for f in w.facts.values() if f["type"] == "private_shop_reported")
@@ -253,7 +254,8 @@ class PatrolTests(unittest.TestCase):
         self.assertNotIn(shop, privshop.shops(w))
         self.assertEqual(total, sum(n["money"] for n in w.npcs.values()) + w.player["money"])
         self.assertGreater(sum(w.money(g) - m for g, m in guards.items()), 0)
-        f = next(f for f in w.facts.values() if f["type"] == "private_shop_fined")
+        # 鎮上可能本來就有別家私店一起被巡到：看這一家的那條
+        f = next(f for f in w.facts.values() if f["type"] == "private_shop_fined" and f["roles"]["who"] == shop["who"])
         self.assertIn(f["roles"]["guard"], privshop.night.PATROL)
         seized = f["data"].get("seized", 0)
         self.assertEqual(seized, w.npcs[f["roles"]["guard"]].get("goods", {}).get("wine", 0))

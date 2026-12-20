@@ -433,7 +433,14 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         cause = d.get("cause_text", "")
         return f"{g('who')}過世了{('，' + cause) if cause else ''}。"
     if t == "arrest":
+        if d.get("spot"):        # 巡的人當場扣下（sanction.spot）
+            paid = f"，賠了{d['paid']}文" if d.get("paid") else ""
+            return f"{g('guard')}當場以「{d.get('charge', '犯事')}」把{g('suspect')}扣進了巡檢所{paid}。"
         return f"{g('guard')}以「{d.get('charge', '犯事')}」把{g('suspect')}抓進了巡檢所。"
+    if t == "officer_disciplined":
+        if d.get("dismissed"):
+            return f"{g('who')}犯的事傳到了上頭，丟了巡檢所的差事。"
+        return f"{g('who')}犯的事傳到了上頭，被停了差、扣了俸。"
     if t == "release":
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":

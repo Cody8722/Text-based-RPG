@@ -234,7 +234,9 @@ def period_tick(w: World):
         if street.maybe_collapse(w, nid):     # 在外頭撐不住、當街倒下（有成因才擲骰），就不再做別的事
             continue
         behaviors.maybe_act(w, nid)
-    from . import bonds, privshop
+    from . import bonds, privshop, sanction
+
+    sanction.sweep(w)                # 這個時辰新出的打架、偷竊、吵架：眼前有巡的人就可能當場扣下
 
     privshop.drop_in(w)
     privshop.see(w)
@@ -328,6 +330,9 @@ def day_start(w: World):
 
     accuse.daily(w)
     promises.daily(w)
+    from . import sanction
+
+    sanction.audit(w)                # 官差違法的事傳到上頭耳裡沒有
     investigate(w)
     trader(w)
     from . import herbs, market
@@ -1192,7 +1197,9 @@ def discover_thefts(w: World):
 
 
 def investigate(w: World):
-    if not w.free("zhao"):
+    from . import sanction
+
+    if not w.free("zhao") or not sanction.on_duty(w, "zhao"):     # 停了差、丟了差事的捕頭不辦案
         return
     lazy = 20 if w.npcs["zhao"].get("lazy") else 0
     for case in w.cases.values():
@@ -1248,6 +1255,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
         fid = w.add_fact("arrest", {"guard": "zhao", "suspect": "player"}, place=loc, data={"charge": charge},
                          importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao"])
         w.learn("player", fid, "self")
+        from . import sanction
+
+        sanction.note_record(w, "player", fid)
         beat(w, "witness", f"{T.seen_name(w, 'zhao')}攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」你被押進巡檢所的拘房，身上被搜走了{fine}文。", fid)
     else:
         n = w.npcs[suspect]
@@ -1267,6 +1277,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
         n["location"] = "yamen"
         w.stress(suspect, 30)
         emit(w, fid, loc)
+        from . import sanction
+
+        sanction.after_arrest(w, case, suspect, fid)     # 抓到真兇：打傷人的賠湯藥費、記上吃過一次虧
         if case.get("true_culprit") == suspect:
             crime = w.facts[case["crime"]]
             amt = crime["data"].get("amount", 0)

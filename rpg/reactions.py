@@ -199,7 +199,9 @@ def _attach_case(w, who, f, fid):
     if f["type"] in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight", "accusation", "clue"):
         root = w.root_fact(fid)
         crime_id = f["data"].get("crime") or root["id"]
-        if crime_id in w.facts:
+        from . import sanction
+
+        if crime_id in w.facts and not sanction.handled(w, crime_id):     # 當場扣下、賠過了的，不再立案
             ctype = w.facts[crime_id]["type"]
             if ctype in ("theft", "theft_report", "caught_stealing", "debt_beating", "fight"):
                 _open_case(w, ctype, crime_id, victim=victim, place=f["place"])
