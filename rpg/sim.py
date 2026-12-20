@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from string import Formatter
 
-from . import behaviors, townmap, care, mind, reactions, street
+from . import behaviors, townmap, care, mind, night, reactions, street
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import (DRIFTER_GENDER, DRIFTER_GIVEN_F, DRIFTER_GIVEN_M, DRIFTER_MARKS, DRIFTER_ROLES,
@@ -202,6 +202,7 @@ def advance(w: World, ticks: int):
             if w.clock % TICKS_PER_DAY == 0:
                 day_start(w)
             period_tick(w)
+        night.dusk(w)            # 入夜快過去了：坊門快關的樣子（只讀狀態、只寫旁白）
 
 
 def advance_to_next_dawn(w: World):

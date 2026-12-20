@@ -110,7 +110,7 @@ def when_of(w, f: dict) -> str:
     from . import tags
 
     word = when(w, event_day(w, f))
-    return tags.note(w, word, whens=[word, f["id"]])
+    return tags.note(w, word, whens=[word, f["id"]], _day=w.day)
 
 
 def namer(w, speaker: str | None, listener: str = "player"):

@@ -148,7 +148,7 @@ def do_stall(w, domain: str):
     label, done, price, pct = STALL[domain]
     loc = "market"
     present = [n for n in w.present_npcs(loc) if w.npcs[n]["status"] == "normal"]
-    odds = market.stall_odds(w, domain, pct)
+    odds = market.stall_odds(w, domain, pct, market.effort(w, "stall"))
     spend_work(w)
     market.note_stall(w)
     patient = market.named_patient(w, domain)

@@ -17,6 +17,26 @@ from test_night import WardGateTests
 
 
 class TagBasicsTests(unittest.TestCase):
+    def test_when_word_belongs_to_one_beat(self):
+        """時間詞收進那一句就用掉：同一步後面的旁白碰巧也有「今天」，不算那件事的時間詞（playcheck R5 誤報）。"""
+        from rpg import tags
+        w = new_world(3, "scholar")
+        tags.reset(w)
+        tags.note(w, "今天", whens=["今天", "f1"])
+        sim.beat(w, "speech", "「今天有人在市集丟了錢。」")
+        self.assertEqual(w.feed[-1]["tag"]["whens"], [["今天", "f1"]])
+        sim.beat(w, "system", "一夜沒睡，只是今天身子緩不過來。")
+        self.assertNotIn("whens", w.feed[-1].get("tag") or {})
+
+    def test_unused_when_word_expires_at_midnight(self):
+        """挑了沒用上的時間詞，過了半夜就不算數（隔天清晨的旁白裡的「今天」不是那件事的）。"""
+        from rpg import tags
+        w = new_world(3, "scholar")
+        tags.reset(w)
+        tags.note(w, "今天", whens=["今天", "f1"], _day=w.day - 1)
+        sim.beat(w, "system", "一夜沒睡，只是今天身子緩不過來。")
+        self.assertNotIn("whens", w.feed[-1].get("tag") or {})
+
     def test_unknown_key_rejected(self):
         w = new_world(3, "scholar")
         with self.assertRaises(ValueError):

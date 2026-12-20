@@ -352,3 +352,93 @@ def gate_leave_text(w, here: str, aim: str) -> str:
     else:
         after = "這趟只好等天亮再走"
     return f"{head}，{go}，{after}。"
+
+
+# ---------------------------------------------------------------- 天快黑：坊門快關了的樣子
+def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, way) -> str:
+    """入夜剩 left 格時看到、聽到的（night.dusk 讀完狀態才呼叫）。
+    stage：DUSK_SIGNS 的哪一通鼓；leaving：眼前收拾著要過坊的人；bed：今晚落腳處；way：(要過幾道坊門, 要走幾格) 或 None。"""
+    from . import night
+    from .content.locations import LOCATIONS
+    from .player import time_label
+
+    when = time_label(left)
+    if stage == night.DUSK_SIGNS[0]:
+        drum = ("隔著雨聲，" if w.weather == "雨" else "") + f"遠處擂起了暮鼓，一通接一通，坊門再過{when}就要上閂"
+    else:
+        drum = f"暮鼓的最後一通快擂完了，坊門再過{when}就要上閂"
+    parts = [drum]
+    if len(leaving) == 1:
+        parts.append(f"{T.seen_name(w, leaving[0])}收拾起東西，看樣子要趕在關門前過坊")
+    elif len(leaving) == 2:
+        parts.append(f"{T.seen_name(w, leaving[0])}和{T.seen_name(w, leaving[1])}收拾起東西，看樣子要趕在關門前過坊")
+    elif leaving:
+        parts.append("身邊好幾個人收拾起東西，看樣子要趕在關門前過坊")
+    if way and way[0]:
+        name = LOCATIONS.get(bed, {}).get("name", "落腳的地方")
+        gates = "一道坊門" if way[0] == 1 else f"{_count(way[0])}道坊門"
+        if way[1] <= left:
+            parts.append(f"從這裡去{name}要過{gates}，現在動身還趕得上")
+        else:
+            parts.append(f"從這裡去{name}要過{gates}，照這腳程是趕不上關門了")
+    return "。".join(parts) + "。"
+
+
+# ---------------------------------------------------------------- 關在門外：塞錢、借宿
+def _who_inside(w, nid: str | None, fallback: str) -> str:
+    """門那頭、屋裡的人怎麼叫：認得的叫名字（旁白照認得規則），不認得只說是誰的聲音。"""
+    if not nid:
+        return fallback
+    if nid in w.player["met"]:
+        return T.seen_name(w, nid)
+    return fallback
+
+
+def bribe_text(w, ok, keeper: str | None, here: str, dest: str) -> str:
+    """塞錢給守坊門的（擲完骰才呼叫）。ok=None：門那頭沒人應、或身上的錢不夠了，骰也沒擲。"""
+    from . import night
+
+    ward = ward_name(w, here, dest)
+    gate = f"{ward}的坊門" if ward else "坊門"
+    rain = "，雨水順著手腕往袖子裡灌" if w.weather == "雨" else ""
+    who = _who_inside(w, keeper, "門那頭的人")
+    if ok is None:
+        if keeper is None:
+            return f"你把錢捏在手裡，在{gate}前叫了幾聲，門那頭沒有人應。"
+        return f"你摸了摸錢袋，連{night.BRIBE}文也湊不齊，只好把手縮了回來。"
+    tonight = len(_rolls(w, "ward_bribe", day=w.day, period=w.period, place=here))
+    head = f"你把{night.BRIBE}文錢從{gate}的門縫底下塞過去{rain}" if tonight <= 1 else f"你又往{gate}的門縫裡塞錢"
+    if ok:
+        return f"{head}。{who}掂了掂，沒多說什麼，把閂拉開一條縫放你過去。"
+    if tonight > 1:
+        return f"{head}，{who}這回連錢也不接，又推了回來。"
+    return f"{head}。{who}把錢推了回來：「深更半夜的，這門不能開。」"
+
+
+def lodge_text(w, ok, host: str | None, here: str) -> str:
+    """就近求借宿（擲完骰才呼叫）。ok=None：沒人應、或錢不夠了，骰也沒擲。"""
+    from . import night
+    from .content.locations import LOCATIONS
+
+    place = LOCATIONS.get(here, {}).get("name", "近處")
+    if ok is None:
+        if host is None:
+            return f"你在{place}敲了一圈門，沒有一扇肯開。"
+        return f"你摸了摸錢袋，連{night.LODGE_PRICE}文也湊不齊，借宿的話就說不出口了。"
+    who = _who_inside(w, host, "屋裡的人")
+    if ok:
+        return f"你在{place}敲門，求借宿一晚，說好給{night.LODGE_PRICE}文。{who}披著衣裳出來看了你一眼，側身讓你進去了。"
+    from .player import asleep as _asleep
+
+    asleep = "被吵醒了，隔著門板含含糊糊地" if host in w.npcs and _asleep(w, host) else "隔著門板"
+    return f"你在{place}敲門，求借宿一晚。{who}{asleep}回了一句家裡擠不下，就再沒了聲響。"
+
+
+def lodge_sleep_text(w, host: str, here: str) -> str:
+    """借宿那一夜（do_sleep 入睡那一句）。"""
+    from .content.locations import LOCATIONS
+
+    place = LOCATIONS.get(here, {}).get("name", "屋裡")
+    who = _who_inside(w, host, "主人家")
+    rain = "，聽著外頭的雨聲" if w.weather == "雨" else ""
+    return f"{who}在{place}的角落給你鋪了塊草蓆。你和衣躺下{rain}，一覺睡到天亮。"

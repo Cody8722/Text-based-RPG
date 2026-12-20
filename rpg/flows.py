@@ -87,6 +87,8 @@ LABELS = {
     "h_repay_own": "玩家還債",
     "h_collect": "玩家討債",
     "curfew_fine": "夜禁罰款（交給巡夜的）",
+    "gate_bribe": "塞給守坊門的錢（關在坊門外）",
+    "lodging": "就近借宿一晚（關在坊門外，給主人家）",
     "privshop_stock": "私酒進貨（跟酒館東家買）",
     "privshop_wine": "坊裡私酒",
     "privshop_gamble": "坊裡小賭局",

@@ -179,7 +179,7 @@ def gather(w):
     w.player["gathered_day"] = w.day
     base, wrong_pct = gather_odds(w)
     novice = not knows_herbs(w)
-    pct = base * market.vigor(w) / (2 if w.weather == "雨" else 1) * (CRUDE_YIELD if crude(w) else 1)
+    pct = base * market.effort(w, "gather") / (2 if w.weather == "雨" else 1) * (CRUDE_YIELD if crude(w) else 1)
     n = sum(1 for _ in range(GATHER_TRIES) if w.roll(pct))
     bad = sum(1 for _ in range(n) if w.roll(wrong_pct)) if novice else 0
     w.player["herb_trips"] = practice(w) + 1
@@ -430,7 +430,7 @@ def cut_wood(w):
     from . import market
 
     w.player["wood_day"] = w.day
-    pct = WOOD_PCT * market.vigor(w) / (2 if w.weather == "雨" else 1)
+    pct = WOOD_PCT * market.effort(w, "wood") / (2 if w.weather == "雨" else 1)
     if w.roll(pct):
         inv(w)[WOOD] = 1
         sim.beat(w, "action", "你上了後山，挑了一根粗細合手的硬木砍下來當柄，又割了一捆青藤，揹著下山。"

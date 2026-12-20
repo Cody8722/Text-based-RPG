@@ -102,7 +102,7 @@ def rival_cut(w, nid: str) -> bool:
     return w.flags.get("_rivals", {}).get(nid, {}).get("cut_until", -1) >= w.day
 
 
-def stall_odds(w, domain: str, pct: float) -> dict:
+def stall_odds(w, domain: str, pct: float, vig: float | None = None) -> dict:
     """一個時辰裡每位路人上門的機會（%）、多出來的路人、這次為什麼生意好或差（給敘述用）。"""
     mult, why = demand(w, domain)
     rep = reputation(w, family(domain))
@@ -112,7 +112,7 @@ def stall_odds(w, domain: str, pct: float) -> dict:
         comp *= 0.75 if rival_cut(w, r) else 0.85
     if any(w.flags.get("_rivals", {}).get(r, {}).get("coop") for r in open_rivals):
         comp = max(comp, 0.95)     # 談好了互相介紹，就不是搶生意了
-    vig = vigor(w)
+    vig = vigor(w) if vig is None else vig
     rec = w.player.get("stalled") or {}
     second = rec.get("day") == w.day and rec.get("n", 0) >= 1
     final = pct * mult * comp * vig * (SECOND_STALL if second else 1) + rep * 2
@@ -385,7 +385,7 @@ TAB_DAYS = 7           # 賒的帳拖過這麼多天，店家開始不高興
 
 
 def vigor(w) -> float:
-    """有沒有力氣做活：餓著、身子虛，做起活來都打折扣。"""
+    """有沒有力氣做活：餓著、身子虛、熬了夜沒睡（清晨結算過、到下一次睡覺為止），做起活來都打折扣。"""
     p = w.player
     v = 1.0
     if p.get("hungry_days"):
@@ -394,7 +394,53 @@ def vigor(w) -> float:
         v = min(v, 0.5)
     elif p["health"] < 60:
         v = min(v, 0.75)
+    nights = p.get("sleepless", 0)
+    if nights:
+        v = min(v, SLEEPLESS_VIGOR[min(nights, len(SLEEPLESS_VIGOR)) - 1])
     return v
+
+
+# 整夜沒睡的隔天（第六輪試玩第 19 項，Cody 選 D）：體力差（vigor 打折，照實顯示在身子狀況旁），
+# 做活時另擲「失手」（effort）。Cody 2026-12-20 定：每一趟各擲一次 33%，一天裡失手幾次都算；
+# 失手那一趟收成砍一半，每砍一次再擲 10% 再砍一半，一直連下去，沒有次數上限（roll_logged，夾 3～97）
+SLEEPLESS_VIGOR = (0.8, 0.6)    # 熬了一夜、兩夜以上
+SLIP_PCT = 33                   # 熬了夜，做一趟活失手的機率（%）
+SLIP_FACTOR = 0.5               # 每砍一次：這一趟的成果再剩一半
+SLIP_AGAIN_PCT = 10             # 每砍一次之後，再砍一次的機率（%）
+SLIP_WHAT = {
+    "dock": "扛著麻包腳下一軟，摔破了一袋，工頭把它記在你的工錢上",
+    "convoy": "搬貨箱時手一滑，磕壞了一角，鏢頭臉色不大好看",
+    "chores": "幫忙時一個恍神，把東西弄翻了，又得重來",
+    "stall": "守著攤子直打瞌睡，好幾個走過的客人沒招呼到",
+    "gather": "在山上一個恍神，好幾回認錯了草、挖斷了根",
+    "wood": "砍木頭時眼皮直打架，好幾刀都砍歪了",
+}
+
+
+def effort(w, what: str) -> float:
+    """這一趟活實際使得出幾分力：vigor 之外，熬了夜的人每一趟各擲一次失手（落到玩家頭上，記進 _roll_log）。
+    沒熬夜就不擲骰（不多消耗亂數）。失手了成果砍一半，接著每砍一次再擲 SLIP_AGAIN_PCT 再砍一半，沒有上限；
+    先說一句怎麼失的手（砍了不只一次就照實說又出了幾回岔子）。"""
+    v = vigor(w)
+    nights = w.player.get("sleepless", 0)
+    if not nights:
+        return v
+    from . import sim
+
+    if not w.roll_logged("tired_slip", SLIP_PCT, what=what, nights=nights):
+        return v
+    cuts = 1
+    while w.roll_logged("tired_slip_again", SLIP_AGAIN_PCT, what=what, cuts=cuts):
+        cuts += 1
+    head = "一夜沒睡" if nights == 1 else f"連著熬了{'兩' if nights == 2 else '好幾'}夜"
+    more = "" if cuts == 1 else f"，跟著又{'接連' if cuts > 2 else ''}出了{T_count(cuts - 1)}回岔子"
+    sim.beat(w, "action", f"{head}，{SLIP_WHAT.get(what, '手上一個恍神，做岔了')}{more}。", tag={"what": "tired_slip"})
+    return v * SLIP_FACTOR ** cuts
+
+
+def T_count(k: int) -> str:
+    """幾回：一、兩、三……十，再多說「好幾」。"""
+    return "兩" if k == 2 else "一二三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好幾"
 
 
 def weak(w) -> bool:
@@ -585,7 +631,7 @@ def convoy(w):
     from .world import COST
 
     base, per, luck = CONVOY_PAY
-    pay = int((base + prowess(w) * per + w.rng.randint(0, luck)) * vigor(w))
+    pay = int((base + prowess(w) * per + w.rng.randint(0, luck)) * effort(w, "convoy"))
     spend_work(w)
     w.add_money("player", pay)
     w.hurt("player", 3)

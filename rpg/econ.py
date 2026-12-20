@@ -54,6 +54,20 @@ def walk_ticks(w, src: str, dst: str) -> int | None:
     return total
 
 
+def _reach(w, loc: str, dst: str, left: int, state: dict) -> bool:
+    """天亮前走得到。今晚已經在坊門前說情不成、掉頭回來過：要過坊門的地方就不再去碰（就地將就），
+    不然會整夜在門前來回。還沒碰過門的，照舊走過去、到門前再敲。"""
+    from . import night
+
+    t = walk_ticks(w, loc, dst)
+    if t is None or t >= left:
+        return False
+    if state.get("gate_night") == w.day and night.gate_shut(w):
+        way = night.route_gates(w, loc, dst)
+        return not (way and way[0])
+    return True
+
+
 def choose(w, policy: str, state: dict) -> str:
     from . import player as P
 
@@ -64,8 +78,17 @@ def choose(w, policy: str, state: dict) -> str:
         kinds.setdefault(a["id"].split(":")[0], a["id"])
     p = w.player
     if w.pending and w.pending.get("kind") == "ward_gate":
-        # 深夜坊門關了：老實人敲門說情，不翻牆
-        return "pend:plead" if "pend:plead" in ids else ids[0]
+        # 深夜坊門關了：老實人先敲門說情，不翻牆；今晚在這道門前已經被拒過，就近求借宿，再不成就回頭找地方將就
+        here = w.pending.get("place")
+        refused = any(r.get("tag") == "ward_plead" and not r.get("hit") and r.get("day") == w.day
+                      and r.get("period") == w.period and r.get("place") == here for r in w.flags.get("_roll_log", []))
+        if not refused and "pend:plead" in ids:
+            return "pend:plead"
+        state["gate_night"] = w.day
+        for pref in ("pend:lodge", "pend:leave"):
+            if pref in ids:
+                return pref
+        return ids[0]
     if w.pending:
         # pend:partial 原本是「欠債被找上門，先還一部分」；熟人開口時同一個 id 是「把身上的錢全給」，
         # 老實過日子的腳本不會掏空自己去幫忙（夠錢時照樣給，見下面 ids[0]），改陪對方坐一會兒
@@ -103,12 +126,14 @@ def choose(w, policy: str, state: dict) -> str:
         return "alms_gruel"
     night = w.period in NIGHT_PERIODS
     if night:                     # 睡覺只在入夜出現；白天累了也只能撐到晚上
+        if "sleep_lodged" in ids:             # 關在坊門外求到了地鋪：錢給過了，就睡
+            return "sleep_lodged"
         inn_ok = policy != "frugal" and p["money"] >= 40
         if "rest_inn" in ids and inn_ok:
             return "rest_inn"
         # 天亮前走得到才往那裡走（有了地圖，從鎮邊走回來可能要走掉大半夜）
         left = TICKS_PER_DAY - w.clock % TICKS_PER_DAY
-        reach = lambda dst: (t := walk_ticks(w, loc, dst)) is not None and t < left  # noqa: E731
+        reach = lambda dst: _reach(w, loc, dst, left, state)  # noqa: E731
         if inn_ok and reach("inn"):
             # 住得起客棧就往客棧走；回客棧的路上可能先經過廟，不在廟裡將就
             nxt = path_step(w, loc, "inn")

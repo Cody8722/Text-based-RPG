@@ -118,7 +118,7 @@ TALK_TICKS = {"end_talk": 0, "accused": 0, "work": COST["work"], "train": COST["
 # 分岔現場的選擇：多半是當下一句話、一個動作（片刻都不到）；陪人坐坐、去人家吃飯才花時間（bonds.resolve）。
 # 被打昏、被押走是世界決定的被迫長時段，事先標不出來（playcheck 另外算）。
 PEND_TICKS = {"comfort": 3, "accept": 4}
-GATE_TICKS = {"plead": 1, "climb": 2}     # 深夜在關著的坊門前：敲門說情、翻牆（night.py）
+GATE_TICKS = {"plead": 1, "climb": 2, "bribe": 1, "lodge": 1}   # 深夜在關著的坊門前：說情、翻牆、塞錢、求借宿（night.py）
 
 
 def action_ticks(aid: str, w: World | None = None):
@@ -132,7 +132,7 @@ def action_ticks(aid: str, w: World | None = None):
         return townmap.move_ticks(w, w.player.get("location"), w.player["walk"]["hops"][0])
     if kind == "walk_stop":
         return 0
-    if kind in ("rest_inn", "sleep_temple", "sleep_rough"):
+    if kind in ("rest_inn", "sleep_temple", "sleep_rough", "sleep_lodged"):
         return "sleep"
     if kind == "jail_wait":
         return "day"
@@ -140,6 +140,8 @@ def action_ticks(aid: str, w: World | None = None):
         sub = aid.partition(":")[2]
         pd = w.pending if w is not None else None
         if pd and pd.get("kind") == "ward_gate" and sub in GATE_TICKS:
+            if sub == "lodge":
+                return GATE_TICKS[sub]      # 敲門求借宿：只花敲門的片刻，睡覺是另一個按鈕
             # 過了坊門就接著走完這一段路：按鈕標的是整段
             return GATE_TICKS[sub] + townmap.move_ticks(w, w.player.get("location"), pd["dest"])
         return PEND_TICKS.get(sub, 0)
@@ -322,6 +324,19 @@ ROUGH_SPOTS = {
 ROUGH_DEFAULT = ("出門找個屋簷底下將就一夜", "你出了門，找了個避風的屋簷底下坐著，裹緊衣服，迷迷糊糊熬到天亮。")
 
 
+def lodged_here(w: World) -> str | None:
+    """今晚在這裡借到了地鋪（關在坊門外求來的，錢已經給了）：回傳主人家；主人家不在了、過了夜就不算。"""
+    p = w.player
+    rec = p.get("lodged")
+    if not rec or rec.get("day") != w.day or w.period not in NIGHT_PERIODS or rec.get("place") != p["location"]:
+        return None
+    host = rec.get("host")
+    n = w.npcs.get(host)
+    if not n or n["status"] != "normal" or n.get("location") != rec["place"]:
+        return None
+    return host
+
+
 def sleep_actions(w: World) -> list[dict]:
     """在哪裡睡：住得起店就住店；土地廟的屋簷下不收錢；入夜以後，在哪兒都找得到地方將就一夜。
     住不起店也要看得出為什麼（掌櫃報的價、你身上有多少），並指出哪裡不收錢。
@@ -339,6 +354,9 @@ def sleep_actions(w: World) -> list[dict]:
         else:
             out.append(act_("no_room", f"一間房要{inn}文，你身上只有{p['money']}文。土地廟的屋簷下不收錢", "here",
                             hint="info"))
+    lodged = lodged_here(w)
+    if lodged:
+        out.append(act_("sleep_lodged", f"在{T.seen_name(w, lodged)}那裡打地鋪，睡到天亮（錢已經給過了）", "here"))
     if loc == "temple":
         out.append(act_("sleep_temple", "在廟簷下將就睡一晚", "here"))
     elif not (loc == "inn" and p["money"] >= inn):
@@ -375,7 +393,12 @@ def pending_actions(w: World) -> list[dict]:
         out.append(act_("pend:watch", "看看旁人怎麼辦", "pending"))
     elif pd["kind"] == "ward_gate":
         out.append(act_("pend:plead", "敲門，跟守坊門的說說情", "pending"))
+        if gate_keeper(w, pd) and p["money"] >= night.BRIBE:
+            out.append(act_("pend:bribe", f"從門縫塞{night.BRIBE}文給守坊門的，求他開門", "pending"))
         out.append(act_("pend:climb", "趁黑翻牆過去", "pending"))
+        host = lodge_host(w, pd)
+        if host and p["money"] >= night.LODGE_PRICE:
+            out.append(act_("pend:lodge", f"不過去了，就近敲門求{T.seen_name(w, host)}借宿一晚（說好給{night.LODGE_PRICE}文）", "pending"))
         out.append(act_("pend:leave", "算了，掉頭回去", "pending"))
     elif pd["kind"] == "player_threat":
         ln = w.loans.get(pd["loan"])
@@ -503,6 +526,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_sleep(w, inn=False)
     elif kind == "sleep_rough":
         do_sleep(w, inn=False, rough=True)
+    elif kind == "sleep_lodged":
+        do_sleep(w, inn=False, host=lodged_here(w))
     elif kind == "alms_gruel":
         market.alms_gruel(w)
     elif kind == "notices":
@@ -710,6 +735,19 @@ def curfew_patrol(w: World, dest: str):
              tag={"what": "curfew_fine", "night": True, "who": guard})
 
 
+def gate_keeper(w: World, pd: dict) -> str | None:
+    """這道坊門今晚誰看著（night.gate_keeper）：門前的玩家只有在這個人在家時才塞得了錢。"""
+    return night.gate_keeper(w, pd.get("place"), pd.get("dest"))
+
+
+def lodge_host(w: World, pd: dict) -> str | None:
+    """門這一側就近能求借宿的主人家；今晚已經拒過你的不再敲（照隱藏的擲骰紀錄，只讀）。"""
+    here = pd.get("place")
+    refused = {r.get("host") for r in w.flags.get("_roll_log", []) if r.get("tag") == "ward_lodge"
+               and r.get("day") == w.day and r.get("period") == w.period and r.get("place") == here and not r.get("hit")}
+    return night.lodge_host(w, here, refused)
+
+
 def resolve_ward_gate(w: World, pd: dict, choice: str):
     """在關著的坊門前選了說情、翻牆或回頭。
 
@@ -730,6 +768,39 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             routes.passed(w, dest)
         else:
             sim.advance(w, GATE_TICKS["plead"])
+    elif choice == "bribe":
+        keeper = gate_keeper(w, pd)
+        if not keeper or p["money"] < night.BRIBE:
+            sim.beat(w, "action", outcomes.bribe_text(w, None, keeper, p["location"], dest), tag={"what": "ward_bribe", "night": True})
+            sim.advance(w, GATE_TICKS["bribe"])
+            return
+        pct = night.BRIBE_PCT + bonds.stage(w) * night.BRIBE_PER_STAGE + w.opinion(keeper, "player") / 4
+        ok = w.roll_logged("ward_bribe", pct, place=p["location"], who=keeper)
+        if ok:
+            w.transfer("player", keeper, night.BRIBE, why="gate_bribe")   # 錢從你身上進守門那人的口袋
+        sim.beat(w, "action", outcomes.bribe_text(w, ok, keeper, p["location"], dest),
+                 tag={"what": "ward_bribe", "night": True, "who": keeper})
+        if ok:
+            do_move(w, dest, gated=True, before=GATE_TICKS["bribe"])
+            routes.passed(w, dest)
+        else:
+            sim.advance(w, GATE_TICKS["bribe"])
+    elif choice == "lodge":
+        host = lodge_host(w, pd)
+        here = p["location"]
+        if not host or p["money"] < night.LODGE_PRICE:
+            sim.beat(w, "action", outcomes.lodge_text(w, None, host, here), tag={"what": "ward_lodge", "night": True})
+            sim.advance(w, GATE_TICKS["lodge"])
+            return
+        pct = night.LODGE_PCT + bonds.stage(w) * night.LODGE_PER_STAGE + w.opinion(host, "player") / 3
+        ok = w.roll_logged("ward_lodge", pct, place=here, host=host)
+        sim.beat(w, "action", outcomes.lodge_text(w, ok, host, here), tag={"what": "ward_lodge", "night": True, "who": host})
+        if ok:
+            # 借宿的錢給主人家；今晚在這裡有個地鋪（睡不睡、什麼時候睡，玩家自己決定：sleep_actions 的 sleep_lodged）
+            w.transfer("player", host, night.LODGE_PRICE, why="lodging")
+            p["lodged"] = {"day": w.day, "host": host, "place": here}
+            routes.stop(w)         # 今晚不過去了：這趟就走到這裡
+        sim.advance(w, GATE_TICKS["lodge"])
     elif choice == "climb":
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
         if not w.roll_logged("ward_climb", pct, place=p["location"]):
@@ -852,7 +923,7 @@ def do_work_dock(w: World):
     if sh and sh["kind"] == "refugees":
         pay -= 2      # 逃難來的人搶著扛，工錢壓低了
     weak = market.weak(w)
-    pay = int(pay * market.vigor(w))
+    pay = int(pay * market.effort(w, "dock"))
     if w.weather == "雨":
         pay //= 2
     vocation.spend_work(w)
@@ -1053,11 +1124,15 @@ def sleep_through(w: World):
         w.player.pop("sleeping", None)
 
 
-def do_sleep(w: World, inn: bool, rough: bool = False):
+def do_sleep(w: World, inn: bool, rough: bool = False, host: str | None = None):
     p = w.player
     loc = p["location"]
     lay_down = len(w.feed)          # 下面那句入睡的敘事（寫的是睡到天亮）會落在這個位置
-    if rough:
+    if host:
+        # 關在坊門外，就近跟主人家借宿：屋裡有遮蔽、有人在，不怕被摸錢袋；睡得比廟簷下好、比客棧差
+        sim.beat(w, "action", outcomes.lodge_sleep_text(w, host, loc))
+        heal = min(night.LODGE_HEAL, max(0, market.TEMPLE_CAP - p["health"]))
+    elif rough:
         # 露宿：比廟簷下更難睡（沒有遮蔽、沒有別人作伴），下雨更糟；一樣可能被摸走錢袋
         if p["background"] == "drifter":
             # 流浪漢在哪都睡得著：敘事要跟他實際睡得比別人好（回復較多）對得上
@@ -1084,6 +1159,7 @@ def do_sleep(w: World, inn: bool, rough: bool = False):
         # 睡在廟裡，錢袋可能被摸走
         _night_thief(w, "temple")
     p["talking_to"] = None
+    p.pop("lodged", None)
     p["slept_for"] = w.day + 1      # 這一覺睡到明天清晨；清晨時用它判斷昨夜有沒有睡
     p["sleepless"] = 0
     asleep_at = len(w.feed)
