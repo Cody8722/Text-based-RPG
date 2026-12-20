@@ -24,7 +24,7 @@ from .player import ActionError, BACKGROUNDS
 from .world import new_world
 
 GROUP_TITLES = {"pending": "此刻", "people": "這裡的人", "talk": "交談", "ask": "打聽", "tell": "說出你知道的事",
-                "money": "錢與東西", "role": "其他", "accuse": "指認", "here": "此地", "move": "前往", "self": "自己"}
+                "money": "錢與東西", "role": "其他", "accuse": "指認", "here": "此地", "trace": "追查", "seek": "打聽某人剛才是不是打這兒經過", "move": "前往", "self": "自己"}
 
 
 def utf8_stdout():

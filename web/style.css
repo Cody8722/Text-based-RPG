@@ -125,6 +125,7 @@ details.group > summary::-webkit-details-marker { display: none; }
 details.group > summary::before { content: "▸ "; }
 details.group[open] > summary::before { content: "▾ "; }
 details.group .btns { flex-direction: column; align-items: stretch; }
+details.g-seek .btns { flex-direction: row; align-items: flex-start; }   /* 名單只有人名，排成一行行比較好掃 */
 .person-btn { display: flex; flex-direction: column; align-items: flex-start; }
 .person-btn small { color: var(--ink-faint); font-size: 12px; }
 .act .cost { color: var(--ink-faint); font-size: 11px; margin-left: 6px; font-family: var(--sans); }
