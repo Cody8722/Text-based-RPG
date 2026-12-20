@@ -68,7 +68,10 @@ class WardGateTests(unittest.TestCase):
         self.assertEqual(w.player["location"], here)
         self.assertEqual(w.clock, clock, "走到門前才知道，還沒花時間")
         ids = [a["id"] for a in player_mod.available_actions(w)]
-        self.assertEqual(ids, ["pend:plead", "pend:climb", "pend:leave"])
+        # 說情、翻牆、回頭一定有；守門的在家才塞得了錢，門這一側有人家才求得了借宿（test_gate_night_ways）
+        self.assertEqual([i for i in ids if i in ("pend:plead", "pend:climb", "pend:leave")],
+                         ["pend:plead", "pend:climb", "pend:leave"])
+        self.assertTrue(set(ids) <= {"pend:plead", "pend:bribe", "pend:climb", "pend:lodge", "pend:leave"}, ids)
 
     def test_gate_line_follows_state(self):
         """走到關著的坊門前：句子照當下的狀態組（第七輪前 Cody 定：拿掉輪替）。

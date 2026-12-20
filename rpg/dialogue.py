@@ -1135,7 +1135,7 @@ def h_work(w, nid, _):
     from . import market
 
     vocation.spend_work(w)
-    pay = int(w.rng.randint(6, 10) * market.vigor(w))     # 餓著、身子虛，做得慢，拿得也少
+    pay = int(w.rng.randint(6, 10) * market.effort(w, "chores"))     # 餓著、身子虛、熬了夜，做得慢，拿得也少
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")

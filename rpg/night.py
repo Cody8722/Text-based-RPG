@@ -9,6 +9,10 @@
 - 夜禁：深夜（CURFEW）。巡夜的是巡檢所的人（PATROL，還在鎮上、沒臥床的才算）。在街上走一段擲一次「撞上巡夜」，
   撞上再擲「放不放你過」（去請大夫、抓藥、自己病著的放行機率高很多，但不是 100），沒放就罰錢，錢數也擲；
   罰的錢交到攔人的那個人手上（不憑空消失）。
+- 天快黑（第六輪試玩第 19 項）：入夜剩半個時辰、剩最後一格時擂暮鼓（dusk）。玩家醒著、而且坊門跟他或眼前的人相干
+  （今晚落腳處要過坊門、眼前有人照作息要過坊），就看得到、聽得到：鼓擂到第幾通、誰在收拾、照腳程趕不趕得上。只讀狀態。
+- 關在坊門外：除了說情、翻牆、回頭，守門的（這一坊在家的大人，gate_keeper）在家就能塞錢（BRIBE，擲骰，成了錢進他口袋），
+  門這一側有人家（lodge_host）就能求借宿（LODGE_PRICE，擲骰，成了錢給主人家、睡到天亮）。
 
 每一個「過不過得去」「會不會被抓」都是擲骰（world.roll，夾 3～97）；落到玩家頭上的用 roll_logged 記下。
 """
@@ -33,6 +37,20 @@ PLEAD_PER_STAGE = 12
 CLIMB_BASE = 10               # 翻牆：看身手
 CLIMB_PER_PROWESS = 10
 CLIMB_SEEN_PCT = 30           # 翻牆被巡夜的看見
+
+# 關在坊門外還能怎麼辦（第六輪試玩第 19 項，Cody 選 C）：成不成都擲骰，錢有來處也有去處
+BRIBE = 10                    # 塞給守坊門的錢（從玩家身上扣，進守門那人的口袋；沒收就不扣）
+BRIBE_PCT = 50                # 塞錢開門：基本機率；鎮上越多人認得你、守門的越看得起你越好說話
+BRIBE_PER_STAGE = 8
+LODGE_PRICE = 6               # 就近求借宿一晚給主人家的錢（比客棧便宜，睡得也不如客棧）
+LODGE_PCT = 30                # 求借宿：基本機率；主人家越看得起你越肯
+LODGE_PER_STAGE = 8
+LODGE_HEAL = 12               # 借宿一晚緩回來多少（比廟簷下好、比客棧差；一樣以 market.TEMPLE_CAP 為頂）
+
+# 天快黑時的徵兆（第六輪試玩第 19 項，Cody 選 B）：坊門深夜關是人人都知道的；入夜這個時辰
+# 剩下這麼多格時，暮鼓一通一通擂起來（照鐘點，跟著世界的時刻走）
+DUSK_SIGNS = (3, 1)           # 入夜剩半個時辰、剩最後一格
+DUSK_PERIOD = 4               # 入夜
 
 
 def active(w) -> bool:
@@ -79,6 +97,112 @@ def errand(w, who: str, dest: str | None) -> bool:
     """唐律許的夜行：去請大夫、抓藥，或自己病著。"""
     e = w.ent(who)
     return dest == "pharmacy" or e.get("condition") == "ill" or e.get("health", 100) < 40
+
+
+# ---------------------------------------------------------------- 關在門外：守門的、借宿的主人家
+def gate_ward(w, here: str | None, dest: str | None):
+    """要過的是哪一坊的門：人在坊裡就是這一坊的門，從大街進坊就是那一坊的門。"""
+    return block_of(w, here) or block_of(w, dest)
+
+
+def _home_now(w, nid: str) -> bool:
+    from . import limits, sim
+
+    n = w.npcs[nid]
+    return (n["status"] == "normal" and not n.get("bedridden") and not n.get("traveler")
+            and n.get("location") == sim.bed(n) and not limits.barred(w, nid, "invite"))
+
+
+def gate_keeper(w, here: str | None, dest: str | None) -> str | None:
+    """看這道坊門的人：住在這一坊、這會兒在家的大人（巡夜的人不算，他們自己有鑰匙）。
+    坊裡的人輪著看門，誰看由世界定（照住處離坊門近、再照名字排），不擲骰；這一坊今晚沒人在家，就沒人收錢開門。"""
+    blk = gate_ward(w, here, dest)
+    if blk is None:
+        return None
+    side = here if block_of(w, here) == blk else dest
+    cands = [nid for nid in w.npcs if nid not in PATROL and _home_now(w, nid)
+             and block_of(w, w.npcs[nid]["location"]) == blk]
+    if not cands:
+        return None
+    return min(cands, key=lambda nid: (townmap.move_ticks(w, side, w.npcs[nid]["location"])
+                                       if side != w.npcs[nid]["location"] else 0, nid))
+
+
+def lodge_host(w, here: str | None, refused=()) -> str | None:
+    """在門這一側就近求借宿：住在這裡、這會兒在家的大人（客棧、土地廟本來就能睡，不另求）。
+    先找看得起你的；今晚已經拒過你的不再敲。"""
+    if not here or here in ("inn", "temple"):
+        return None
+    cands = [nid for nid in w.npcs if nid not in refused and nid not in PATROL and _home_now(w, nid)
+             and w.npcs[nid]["location"] == here]
+    if not cands:
+        return None
+    return max(cands, key=lambda nid: (w.opinion(nid, "player"), nid))
+
+
+# ---------------------------------------------------------------- 天快黑的徵兆
+def night_spot(w, n: dict) -> str | None:
+    """這個人深夜要待的地方（照作息表；不擲骰、不碰天氣，只讀）。"""
+    from . import sim
+
+    if n["status"] != "normal":
+        return None
+    spot = n["schedule"][GATE_SHUT[0]] if n.get("employed", True) else n.get("home")
+    return sim.bed(n) if spot == n.get("home") else spot
+
+
+def route_gates(w, src: str | None, dst: str | None) -> tuple[int, int] | None:
+    """從 src 走到 dst：一路要過幾道坊門、要走幾格。走不到回 None。"""
+    if not src or not dst:
+        return None
+    if src == dst:
+        return 0, 0
+    path = townmap.route(w, src, dst)
+    if not path:
+        return None
+    gates = ticks = 0
+    cur = src
+    for nxt in path:
+        gates += crosses_gate(w, cur, nxt)
+        ticks += townmap.move_ticks(w, cur, nxt)
+        cur = nxt
+    return gates, ticks
+
+
+def dusk(w):
+    """入夜這個時辰剩 DUSK_SIGNS 格時，玩家醒著就看得到、聽得到坊門快關了的樣子。
+    每一截都從此刻的世界讀出來：鼓擂到第幾通（鐘點）、眼前誰收拾著要過坊（作息表）、
+    你今晚落腳的地方隔不隔坊門、照腳程趕不趕得上（地圖）。只讀狀態、只寫旁白，不擲骰、不改世界。
+    哪一通鼓今晚已經說過，是措辭的記性（World.text），不進世界狀態。"""
+    if not active(w) or w.period != DUSK_PERIOD:
+        return
+    from .world import TICKS_PER_PERIOD
+
+    left = TICKS_PER_PERIOD - w.clock % TICKS_PER_PERIOD
+    stage = next((k for k in DUSK_SIGNS if left == k), None)
+    p = w.player
+    loc = p.get("location")
+    if stage is None or loc is None or w.pending or p.get("sleeping") or not p.get("arrived", True) \
+            or p.get("jailed_until", 0) >= w.day:
+        return
+    rec = w.text.get("dusk")
+    if not isinstance(rec, dict) or rec.get("day") != w.day:
+        rec = w.text["dusk"] = {"day": w.day, "done": []}
+    if stage in rec["done"]:
+        return
+    from . import market, outcomes, sim
+
+    leaving = [nid for nid in w.present_npcs(loc)
+               if not w.npcs[nid].get("bedridden") and crosses_gate(w, loc, night_spot(w, w.npcs[nid]))]
+    bed = "inn" if p["money"] >= market.inn_price(w) else "temple"
+    way = route_gates(w, loc, bed) if loc != bed else None
+    if not leaving and not (way and way[0]):
+        # 坊門關不關跟你、跟眼前的人都不相干（今晚落腳處不必過坊門，也沒人要趕著過坊）：鼓照擂，旁白不提
+        return
+    rec["done"].append(stage)
+    text = outcomes.dusk_text(w, stage, left, loc, leaving, bed, way)
+    # 這是鐘點的提醒（跟清晨「新的一天」同類），不是地點隨機的路人小事（ambient）
+    sim.beat(w, "system", text, tag={"what": "dusk_sign", "night": True, "place": bed})
 
 
 # ---------------------------------------------------------------- NPC

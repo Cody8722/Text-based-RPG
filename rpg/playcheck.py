@@ -504,7 +504,7 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
                 run.loop["吃飯"] += 1          # 自己去吃，或清晨付了一天的飯錢
-            if kind in ("rest_inn", "sleep_temple", "sleep_rough"):
+            if kind in ("rest_inn", "sleep_temple", "sleep_rough", "sleep_lodged"):
                 run.loop["睡覺"] += 1
             if kind == "talk":
                 run.loop["交談"] += 1
@@ -1768,7 +1768,7 @@ def _check_self_beats(run: Run, w, beats, aid: str):
             run.flag("A2", "敘述的對象是玩家自己", hit=hit, action=aid, text=text[:160], day=w.day)
 
 
-GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen")          # 坊門關著才有的擲骰
+GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen", "ward_bribe", "ward_lodge")          # 坊門關著才有的擲骰
 CURFEW_TAGS = ("curfew_patrol", "curfew_let_go", "ward_climb_seen")   # 夜禁中才有的擲骰
 
 
