@@ -167,6 +167,10 @@ class Game:
             self.world, self.slot = world, slot
             self.told_env = None
             beats = intro_beats(self.world)
+            from . import tags
+
+            tags.tag_plain(self.world, beats)     # 開場的片段不是 sim.beat 產生的：照樣收標籤
+            self.last_beats = beats
             self.save()
             return self.response(beats)
 

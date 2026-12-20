@@ -1,7 +1,9 @@
 """句子標籤（sim.beat 的 tag）：輸出層的結構化標籤，只給 playcheck 讀。
 
 守住：標籤欄位是白名單；不送前端（玩家視角投影裡沒有）；不進存檔；不影響世界雜湊；
-playcheck 改讀標籤的那幾項（N1 坊門與巡夜、T1 追查報的下一站、A3 昏倒），產生那些句子的地方都帶了標籤。"""
+playcheck 改讀標籤的那幾項（N1 坊門與巡夜、T1 追查報的下一站、A3 昏倒），產生那些句子的地方都帶了標籤。
+第二批：叫人名的函式、說話層的時間詞、場面開場與旁人反應、照條件挑的描寫、自由行動的結果，在產生那截文字時自己記下，
+sim.beat 收進標籤（rpg/tags.py）。"""
 
 import json
 import unittest
@@ -55,6 +57,74 @@ class GateTagTests(WardGateTests.__base__):
         w.player["health"] = 0
         player_mod.check_collapse(w)
         self.assertTrue(any(t.get("what") == "collapse" for t in self.tags()))
+
+
+class SourceTagTests(unittest.TestCase):
+    """第二批：來源紀錄（tags.note）只收進「文字確實出現在片段裡」的那幾筆。"""
+
+    def test_name_mention_recorded_with_position(self):
+        from rpg.content import text as T
+
+        w = new_world(3, "scholar")
+        w.player["met"].append("zhao")
+        call = T.seen_name(w, "zhao")
+        sim.beat(w, "action", f"你看見{call}走了過去：「{call}在此。」")
+        ms = w.feed[-1]["tag"]["mentions"]
+        self.assertEqual([m["id"] for m in ms], ["zhao", "zhao"])
+        self.assertEqual([m["quoted"] for m in ms], [False, True])
+        self.assertEqual(ms[0]["at"], 3)
+
+    def test_unused_fragment_not_collected(self):
+        from rpg import tags
+
+        w = new_world(3, "scholar")
+        tags.note(w, "不會出現的零件", what="x")
+        sim.beat(w, "action", "一句不相干的話。")
+        self.assertNotIn("tag", w.feed[-1])
+
+    def test_place_name_is_not_a_mention(self):
+        from rpg import tags
+
+        w = new_world(3, "scholar")
+        tags.named(w, "wang", "老王", "name")
+        sim.beat(w, "action", "你走進老王酒館。")
+        self.assertNotIn("mentions", w.feed[-1].get("tag") or {})
+
+    def test_when_word_tagged_with_fact(self):
+        from rpg import speech
+
+        w = new_world(3, "scholar")
+        f = next(iter(w.facts.values()))
+        word = speech.when_of(w, f)
+        if word:
+            sim.beat(w, "speech", f"「{word}出了件事。」")
+            self.assertIn([word, f["id"]], w.feed[-1]["tag"]["whens"])
+
+    def test_scenery_claims_recorded(self):
+        from rpg import scenery
+
+        w = new_world(3, "scholar")
+        st = scenery.state(w, "street")
+        st["crowd"] = scenery.PACKED
+        line = scenery.first([scenery.when("街上人擠人。", lo=scenery.PACKED)], st)
+        sim.beat(w, "ambient", line)
+        at, cond, frag = w.feed[-1]["tag"]["claims"][0]
+        self.assertEqual((at, cond["lo"], frag), ("street", scenery.PACKED, line))
+
+    def test_free_action_outcome_tagged(self):
+        w = new_world(3, "scholar")
+        beats = player_mod.perform(w, "do", "嗯嗯嗯")
+        self.assertTrue(any((b.get("tag") or {}).get("outcome") for b in beats))
+
+    def test_tags_do_not_touch_world(self):
+        a, b = new_world(5, "drifter"), new_world(5, "drifter")
+        from rpg import tags
+
+        for _ in range(6):
+            player_mod.perform(a, "wait")
+            player_mod.perform(b, "wait")
+            tags.reset(b)
+        self.assertEqual(a.state_hash(), b.state_hash())
 
 
 if __name__ == "__main__":

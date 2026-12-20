@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from . import scenery, speech
+from . import scenery, speech, tags
 from .content import text as T
 
 # 當事人嚷出口的理由：依動手的人記著的那筆帳是什麼事（只說得出事情的樣子，說不出細節）
@@ -98,7 +98,7 @@ def label(w, nid: str) -> str:
     n = w.npcs.get(nid)
     if not n:
         return nid
-    return n["call"] if nid in w.player["met"] else f"一個{n['role']}"
+    return T.seen_name(w, nid)
 
 
 def tie_level(w, nid: str) -> int | None:
@@ -121,11 +121,17 @@ def again(w, nid: str) -> str:
     """現場交代過之後再提到同一個人：照開場的叫法（認識的叫名字，不認識的叫「那個某某」「另一個某某」）。"""
     told = (w.text.get("scene") or {}).get("names", {})
     if nid in told:
-        return told[nid]
+        return _told(w, nid, told[nid])
     n = w.npcs.get(nid)
     if not n or nid in w.player["met"]:
         return label(w, nid)
-    return f"那個{n['role']}"
+    return tags.named(w, nid, f"那個{n['role']}", "role")
+
+
+def _told(w, nid: str, call: str) -> str:
+    """開場記下的叫法，之後再用時照樣記下叫的是誰（叫名字還是只說身分）。"""
+    n = w.npcs.get(nid)
+    return tags.named(w, nid, call, "name" if n and call == n["call"] else "role")
 
 
 # ---------------------------------------------------------------- 開場叫了誰、接場面
@@ -215,7 +221,8 @@ def follow_text(w, f: dict, place: str) -> str | None:
     names = T.seen_names(w, f["roles"])
     for k, nid in f["roles"].items():
         if nid in sc.get("names", {}):
-            names[k] = (sc["names"][nid], sc["names"][nid])
+            call = _told(w, nid, sc["names"][nid])
+            names[k] = (call, call)
     return fmt(w, speech.pick(w, f"_follow:{key}", FOLLOW[key]), f, names)
 
 
@@ -256,7 +263,7 @@ def bystanders(w, place: str, exclude, names: dict | None = None, refs: dict | N
         line = _reaction(w, x, scene).replace(label(w, x), call[k], 1)
         if lines and line.replace(call[k], "") == lines[0].replace(call[keys[0]], ""):
             line = T.fill(speech.pick(w, "_scene_dup", BYSTANDER[scene]["plain"]), x=call[k])   # 兩個人不做一模一樣的動作
-        lines.append(line)
+        lines.append(tags.note(w, line, bystander=scene))    # 這是哪一種場面的旁人反應（S1 讀這個）
     return "，".join(lines) + "。"
 
 
@@ -279,7 +286,7 @@ def beating_text(w, pd: dict) -> str:
     mode = pd.get("mode")
     if mode in ("threat", "beat"):
         ln = w.loans.get(pd.get("loan")) if pd.get("loan") else None
-        lender = w.npcs[ln["lender"]]["call"] if ln and ln["lender"] in w.npcs else "東家"   # 嚷出口的名字，誰都聽得到
+        lender = w.name(ln["lender"]) if ln and ln["lender"] in w.npcs else "東家"   # 嚷出口的名字，誰都聽得到
         amt = ln["due_amount"] if ln else "那筆"
         pool = THREAT if mode == "threat" else BEAT
         head = T.fill(speech.pick(w, "_scene", pool), a=la, v=lv, a2=names["a"][1], v2=names["v"][1], l=lender, amt=amt)
@@ -297,7 +304,7 @@ def open_beating(w, pd: dict):
     """分岔開出來的那一刻：先交代現場（玩家看得到、聽得到的部分）。"""
     from . import sim
 
-    sim.beat(w, "witness", beating_text(w, pd), None)
+    sim.beat(w, "witness", beating_text(w, pd), None, tag={"opening": ["beating"]})
 
 
 def stop_label(w, pd: dict) -> str:
@@ -364,7 +371,7 @@ def quarrel_text(w, pd: dict) -> str:
 def open_quarrel(w, pd: dict):
     from . import sim
 
-    sim.beat(w, "witness", quarrel_text(w, pd), None)
+    sim.beat(w, "witness", quarrel_text(w, pd), None, tag={"opening": ["quarrel"]})
 
 
 def quarrel_labels(w, pd: dict) -> tuple[str, str]:
@@ -383,7 +390,7 @@ def open_thief_run(w, pd: dict):
     (t1, _), (v1, v2) = names["t"], names["v"]
     head = T.fill(speech.pick(w, "_thief_run", THIEF_RUN), t=t1, v=v1)
     sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["thief"], pd["victim"]), names, refs, "thief") +
-             _tie(w, pd["victim"], v2), None)
+             _tie(w, pd["victim"], v2), None, tag={"opening": ["thief_run"]})
 
 
 def catch_label(w, pd: dict) -> str:
@@ -406,7 +413,7 @@ def open_collapse(w, pd: dict):
     x = names["who"][0]
     head = T.fill(speech.pick(w, "_collapse", COLLAPSE.get(pd.get("why"), COLLAPSE["weak"])), x=x)
     sim.beat(w, "witness", head + bystanders(w, pd["place"], (pd["who"],), names, refs, "collapse") + _tie(w, pd["who"], names["who"][1]),
-             None)
+             None, tag={"opening": ["collapse"]})
 
 
 def help_label(w, pd: dict) -> str:

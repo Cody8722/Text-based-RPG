@@ -407,6 +407,9 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     """玩家做一件事。回傳這一回合的所有片段（beats）。"""
     w.feed = []
     valid = {a["id"] for a in available_actions(w)}
+    from . import tags
+
+    tags.reset(w)            # 句子標籤的來源紀錄從這個動作開始記（選單上的叫法不算進來）
     if action_id == "say":
         if not w.player.get("talking_to"):
             raise ActionError("現在沒有在跟誰說話")

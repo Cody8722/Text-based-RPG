@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from .. import tags
 from ..scenery import FEW, when
 from .locations import LOCATIONS
 
@@ -31,7 +32,7 @@ def ref_name(w, ref):
     ctx = _PLAYER_VIEW.get()
     if ctx is not None and ref in w.npcs:
         return known_name(w, ref, ctx["heard"])
-    return w.name(ref)
+    return w.name(ref)      # w.name 自己會記下點了誰
 
 
 def _n(w, ref):
@@ -70,7 +71,9 @@ def known_name(w, ref, heard: set | None = None) -> str:
     n = w.npcs.get(ref)
     if not n:
         return w.name(ref)
-    return n["call"] if knows_name(w, ref, heard) else f"一個{n['role']}"
+    if knows_name(w, ref, heard):
+        return tags.named(w, ref, n["call"], "name")
+    return tags.named(w, ref, f"一個{n['role']}", "role")
 
 
 def known_label(w, ref, heard: set | None = None) -> str:
@@ -79,8 +82,8 @@ def known_label(w, ref, heard: set | None = None) -> str:
     if not n:
         return w.name(ref)
     if knows_name(w, ref, heard):
-        return n["call"]
-    return f"見過的那個{n['role']}" if knows_face(w, ref) else f"一個{n['role']}"
+        return tags.named(w, ref, n["call"], "name")
+    return tags.named(w, ref, f"見過的那個{n['role']}" if knows_face(w, ref) else f"一個{n['role']}", "role")
 
 
 def unclear_note(w, refs, heard: set | None = None) -> str:
@@ -106,7 +109,9 @@ def seen_name(w, ref):
     n = w.npcs.get(ref) if ref else None
     if not n:
         return _n(w, ref)
-    return n["call"] if ref in w.player["met"] else f"一個{n['role']}"
+    if ref in w.player["met"]:
+        return tags.named(w, ref, n["call"], "name")
+    return tags.named(w, ref, f"一個{n['role']}", "role")
 
 
 def seen_noun(w, ref):
@@ -118,7 +123,9 @@ def seen_noun(w, ref):
     n = w.npcs.get(ref) if ref else None
     if not n:
         return _n(w, ref)
-    return n["call"] if ref in w.player["met"] else n["role"]
+    if ref in w.player["met"]:
+        return tags.named(w, ref, n["call"], "name")
+    return tags.named(w, ref, n["role"], "role")
 
 
 def of(name: str) -> str:
@@ -168,7 +175,8 @@ def seen_names(w, refs: dict) -> dict:
         role = n["role"]
         first = f"一個{role}" if used_roles.get(role, ref) == ref else f"另一個{role}"
         used_roles.setdefault(role, ref)
-        out[k] = (first, f"那個{role}" if first.startswith("一個") else f"另一個{role}")
+        later = f"那個{role}" if first.startswith("一個") else f"另一個{role}"
+        out[k] = (tags.named(w, ref, first, "role"), tags.named(w, ref, later, "role"))
     return out
 
 
