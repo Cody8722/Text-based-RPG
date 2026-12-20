@@ -1244,6 +1244,7 @@ def do_arrest(w: World, case_id: str, suspect: str):
         days = w.rng.randint(2, 3)
         w.player["jailed_until"] = w.day + days
         w.player["location"] = "yamen"
+        w.player.setdefault("visits", {})["yamen"] = [w.clock, w.period in NIGHT_PERIODS]   # 被押進來的地方，從此認得
         fine = w.transfer("player", "zhao", 20)
         fid = w.add_fact("arrest", {"guard": "zhao", "suspect": "player"}, place=loc, data={"charge": charge},
                          importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao"])

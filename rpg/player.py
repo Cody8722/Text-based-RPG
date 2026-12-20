@@ -655,6 +655,8 @@ def check_collapse(w: World):
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。", tag={"what": "collapse"})
     sleep_through(w)
     p["location"] = "pharmacy"
+    # 在藥鋪醒來：人就在這裡，這地方從此認得（不然之後從這裡走出去，回頭卻找不到路）
+    p.setdefault("visits", {})["pharmacy"] = [w.clock, w.period in NIGHT_PERIODS]
     p["health"] = 35
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
