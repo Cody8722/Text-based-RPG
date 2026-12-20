@@ -69,6 +69,7 @@ const { chromium } = require("playwright");
   const click = async (selector) => {
     const btn = page.locator(selector).first();
     if (!(await btn.count())) return false;
+    if (await btn.isDisabled()) return false;   // 多走幾圈可能走到深夜，人不理你時按鈕是灰的
     const before = await page.locator(".turn").count();
     await btn.click();
     // 等這一回合真的畫出來，而不是固定等一段時間（伺服器或瀏覽器慢一點時不會漏點）
@@ -78,7 +79,8 @@ const { chromium } = require("playwright");
   };
   // 移動、交談、寒暄、打聽
   await click('#actions button:has-text("長街")');
-  for (let i = 0; i < 6; i++) {
+  // 前 6 圈照走；見聞錄還不到兩條（這一局碰巧沒人肯說新鮮事）就多走幾圈，最多 16 圈——不靠種子運氣
+  for (let i = 0; i < 16 && (i < 6 || (await page.locator("#tab-journal .jentry").count()) < 2); i++) {
     // 世界不等人：途中可能撞見要你當場決定的事（介入），先回應它
     await click('.group:has(.group-title:has-text("此刻")) button');
     if (await click("#actions .person-btn")) {
