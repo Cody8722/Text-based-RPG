@@ -301,7 +301,9 @@ class RivalTests(unittest.TestCase):
         at(w, "pharmacy", 1)
         w.npcs[bai]["location"] = "pharmacy"
         feed = player_mod.perform(w, "look")
-        self.assertTrue(any(b["kind"] == "speech" and w.name(bai) in b["text"] for b in feed))
+        # 還沒對上名字的同行，旁白只說身分（「認得」規則）；認識了才叫名字
+        who = w.name(bai) if bai in w.player["met"] else w.npcs[bai]["role"]
+        self.assertTrue(any(b["kind"] == "speech" and who in b["text"] for b in feed))
         self.assertLess(w.npcs[bai]["money"], money0 + 400)
 
     def test_rival_loses_the_patients_you_saw(self):
