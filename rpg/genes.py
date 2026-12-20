@@ -147,7 +147,8 @@ def g_ayue_debt(w):
 def g_rent_hike(w):
     for t in ("chenbo", "su", "tie", "bai"):
         w.npcs[t]["rent"] += 10
-    w.add_fact("news", {}, data={"text": "馮員外貼出告示，下個月起市集和長街的鋪租一律加十文"},
+    # 告示上寫著是誰貼的：記成角色，聽到這件事的人就算聽過這個名字（「認得」：聽過名字）
+    w.add_fact("news", {"who": "feng"}, data={"text": "馮員外貼出告示，下個月起市集和長街的鋪租一律加十文"},
                secrecy="public", importance=2, known_by=["feng", "chenbo", "su", "tie", "bai", "wu"], log=False)
     return {}
 
