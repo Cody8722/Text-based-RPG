@@ -22,7 +22,7 @@ ACT_CHANCE = 0.33
 # 係數照「鎮上 30 天的次數跟改前差不多」調（90 局實測：偷 5.7→5.8 次、打架 1.1→1.2 次）；要讓偷竊、打架更少見，調小係數就好。
 RISK_BEHAVIORS = ("steal", "fight")
 RISK_RATE = {"steal": 6.5, "fight": 3.5}
-DETER_KINDS = {"steal": ("theft", "caught_stealing"), "fight": ("fight", "quarrel")}   # 為哪一類事吃過虧，壓哪一類
+DETER_KINDS = {"steal": ("theft", "caught_stealing", "caught"), "fight": ("fight", "quarrel")}   # 為哪一類事吃過虧，壓哪一類
 ACT_TICKS_30 = 65        # 一個人 30 天裡大約有幾個時辰會「做點什麼」（6 個時辰 × 30 天 × 約 36%）
 
 

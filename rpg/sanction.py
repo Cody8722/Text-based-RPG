@@ -9,7 +9,7 @@ A 當場被巡的人扣下：出事的地方剛好有巡檢所的人在（在當
 B 賠：打傷了人賠湯藥費，偷到手的錢退回去——從犯事的人身上拿、交到苦主手上，身上有多少賠多少。
 C 名聲：被抓過的事照舊是一條「arrest」事實，進鎮上的新聞、一傳十十傳百（reactions 已會讓聽到的人看輕他）；
   知道他被抓過的人，借錢給他的意願打折（behaviors.lend_chance 讀 shunned）。
-D 吃過虧的人：往後再犯的機率往下降（behaviors.risk_pct、street.w_quarrel 讀 deterred），每吃一次虧再降一些，
+D 吃過虧的人（被扣、被抓、被罰，或偷東西當場被逮住）：往後再犯的機率往下降（behaviors.risk_pct、street.w_quarrel 讀 deterred），每吃一次虧再降一些，
   但不會降到零（人不會百分之百）。
 
 官差那一路：官差自己犯事（收錢放人、私下做買賣被告、打人、偷東西），不會被同僚當場扣，
@@ -212,6 +212,9 @@ def sweep(w):
         f = w.facts.get(fid)
         if f and f["truth"] and f["type"] in OFFENSES:
             spot(w, fid)
+            who = offender_of(f)
+            if f["type"] == "caught_stealing" and not handled(w, fid) and who in w.npcs:
+                record(w, who, "caught", fid)     # 伸手被當場逮住，沒被扣也算吃了一次虧（丟臉、苦主記恨）
     w.flags["_sanction_seq"] = w.fact_seq
 
 
