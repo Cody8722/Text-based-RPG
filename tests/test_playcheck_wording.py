@@ -87,6 +87,25 @@ class R1Tests(unittest.TestCase):
             PC._check_wording(run, w, {"actions": [], "journal": []}, [sp(t)], "ask_news")
         self.assertIn("同一段對話把同一筆失竊說成兩個犯人", run.viol["R1"])
 
+    def test_reported_claim_not_own_second_thief(self):
+        """「某某說甲丟的錢是乙拿的——可照我知道的，那是丙幹的」：轉述別人的說法再表明自己不信，不算自己說了兩個犯人
+        （以前「某某說甲」整段被當成苦主，叫人名的標籤把它對到轉述的那個人身上）。"""
+        w = self.w
+        robbed = {f["roles"].get("victim") for f in w.facts.values() if f["type"] in ("theft", "accusation")}
+        a, b = [n for n in sorted(w.npcs) if n not in robbed and n not in ("su", "xiaohu", "ayue")][:2]
+        for v in (a, b):
+            w.add_fact("theft", {"thief": "xiaohu", "victim": v}, place="dojo", data={"amount": 8}, log=False)
+        na, nb = w.npcs[a]["call"], w.npcs[b]["call"]
+        w.player["talking_to"] = "su"
+        run = PC.Run(1, "drifter", "random", 1)
+        for t, marks in ((f"蘇娘子：「好幾個人都說，{na}丟的錢跟阿月脫不了關係。」", [(na, a)]),
+                         (f"蘇娘子：「{na}說{nb}丟的錢是小虎拿的——可照我知道的，那是阿月幹的。」", [(na, a), (nb, b)])):
+            beat = sp(t)
+            q = t.index("「") + 1      # 叫人名的函式記下的 mentions（實際遊戲裡句子都帶這個標籤）
+            beat["tag"] = {"mentions": [{"at": q + t[q:].index(nm), "text": nm, "id": nid} for nm, nid in marks]}
+            PC._check_wording(run, w, {"actions": [], "journal": []}, [beat], "ask_news")
+        self.assertNotIn("同一段對話把同一筆失竊說成兩個犯人", run.viol.get("R1", []))
+
     def test_tell_own_story(self):
         w = self.w
         fid = w.add_fact("theft_report", {"victim": "tie"}, place="dojo", data={"amount": 8}, log=False)
