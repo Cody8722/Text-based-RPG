@@ -315,6 +315,9 @@ def play_one(seed: int, bg: str, policy: str = "random", days: int = 30, allow_h
     seen: dict = {}
 
     def look(w):
+        # 只看這一局的世界：自由行動的檢查（I1～I3）在複本上試做，複本往後推的時間不是這局真的發生的事
+        if seen.setdefault("__world__", id(w)) != id(w):
+            return
         _track_npcs(w, seen)
 
     def wrap(mod, name, before=False):
@@ -1094,10 +1097,16 @@ def _check_when(run: Run, w, raw, aid: str, knew: set, state: dict, actions: lis
             continue
         quote = b["text"].split("「", 1)[1]
         keys = {speech.story_key(f) for f in learned[nid]}
+        said = [w.facts[x] for x in _tag(b, "facts") or () if x in w.facts]
+        if said:        # 這一段話講的是哪幾件事（標籤）：同一步裡講了兩個故事，各段只對自己那個故事算
+            keys &= {speech.story_key(f) for f in said} or keys
         today = max(p["knows"][f["id"]]["day"] for f in learned[nid])
         if any(x in quote for x in RECALL_WORDS) and any(told.get((nid, k)) == today for k in keys):
             run.flag("R5", "同一天才講過，卻說「上回跟你提的」", text=b["text"][:160], action=aid, day=w.day)
+    spoke = {b.get("speaker") for b in raw if b["kind"] == "speech"}
     for nid, facts in learned.items():      # 這一步講完了才記：同一步裡的幾段話是同一回
+        if nid not in spoke:
+            continue        # 在旁邊聽到他跟別人說（overheard）不算「跟你講過」：「上回跟你提的」講的是他親口跟你說的那一回
         for f in facts:
             told[(nid, speech.story_key(f))] = p["knows"][f["id"]]["day"]
 
