@@ -4,13 +4,21 @@
 
 - 每天清晨，每個有人住的坊（市不算，市裡的是官府許可的店）擲一次「今天有沒有人在家裡偷開店」。
   坊裡的人越窮（住戶身上的錢平均越少）機率越高（OPEN_BASE＋POOR_LINE）。
+- 誰開：坊裡每個能開的住戶都可能，份量看性子、手頭緊不緊，和「被抓到要賠上什麼」（stake）：
+  有正當店面／產業的人（店主、攤主）、官差份量很小、挑中了也多半不敢（WILLING），但不是零；
+  有一份正經活計的次之；什麼營生都沒有的人最敢。身分只看資料（名下產業、巡夜名單、有沒有收入），不看名字。
 - 開店的一定是一個已經在鎮上的住戶，賣的是自己手上的東西，不憑空出貨：
   私酒＝先拿自己的錢跟酒館東家買幾壺（錢進酒館東家）、再一碗一碗賣給鄰居；
   小賭局＝拿自己的錢當莊；私當＝拿自己的錢放給急著用錢的鄰居，利錢比錢三爺低。
   私賣藥草：鎮上手上有藥草的只有收藥草的藥鋪，沒有住戶拿得出貨，所以現在擲不出來（等鎮民也會採藥再接）。
 - 鄰居（同一個坊的住戶）各自擲骰知不知道這家私店；NPC 本來就要去喝酒、去賭的時候，知道近處有私店的，擲骰改去私店。
   玩家人在那個坊、私店開著的時辰，看得到，也可以進去喝一碗、賭兩把。
-- 巡檢所的人（night.PATROL）傍晚到深夜每個時辰擲一次「巡到」；巡到就罰開店的人，罰的錢交到巡到的人手上，店收掉。
+- 開了有代價，機率都跟開店者的身分和私店的地點掛鉤：
+  被看到：開店時辰人就在那裡、還不知道的人各自擲骰看出來（開在人來人往的地方，看到的人自然多；有店面的人臉熟，更容易被認出）；
+  被告發：知道的人各自擲一次（只在剛知道之後擲一次，不是天天擲）要不要去巡檢所說；信官府、討厭開店的人、
+  被搶了生意的同行（有同類正當店面的人）、離巡檢所近的，都比較會去說；有店面的人被盯得緊，官差則少有人敢告；
+  被抓：巡檢所的人傍晚到深夜每個時辰擲一次「巡到」；巡的人已經知道（被告發過、自己聽說）的、離巡檢所近的、
+  開在有人進出的店面裡的，都比較容易巡到。巡到就罰開店的人，罰的錢交到巡到的人手上，店收掉。
   私酒沒賣完的酒一併收走，也交到那個人手上（不憑空消失）。
 - 私店每天清晨擲一次收不收（CLOSE_PCT）；本錢賠光、酒賣完、開店的人不在了也收。
 
@@ -49,9 +57,30 @@ PAWN_INTEREST = 20            # 利錢（%；錢三爺是 30）
 PAWN_DAYS = (4, 7)
 PAWN_MAX = 60                 # 私當一次最多放多少
 
+# 身分：被抓到要賠上什麼（從資料判斷：名下有產業＝有正當店面；巡夜名單＝官差；有收入或工錢＝有正經活計）
+STAKES = ("shop", "post", "trade", "none")
+STAKE_SCALE = {"shop": 0.12, "post": 0.1, "trade": 0.6, "none": 1.0}   # 在坊裡挑誰開店的份量
+WILLING = {"shop": 15, "post": 10, "trade": 65, "none": 90}           # 挑中了真的敢開的機率（%）
+NEED_FLOOR = 0.3              # 手頭寬裕的人也還有這麼一點想頭
+VISIBLE = {"shop": 1.5, "post": 0.6, "trade": 1.0, "none": 0.8}       # 被看出來、被巡到的倍數（臉熟、店面有人進出）
+REPORT_STAKE = {"shop": 1.5, "post": 0.4, "trade": 1.0, "none": 1.0}  # 被告發的倍數（官差少有人敢告）
+
+SEE_PCT = 20                  # 開店的時辰人在那裡、還不知道的人，看出來的機率（%）；愛打聽的多一點
+REPORT_BASE = 4               # 知道的人去巡檢所說的基本機率（%），一個人對一家只擲一次
+REPORT_PER_LAW = 3            # 信官府（stance law）每一級
+REPORT_PER_HONEST = 1         # 性子老實每一點（5 以上才加）
+REPORT_DISLIKE = 10           # 討厭開店的人：好感每低這麼多 +1%
+REPORT_RIVAL = 20             # 被搶了生意的同行
+NEAR_TICKS = 3                # 離巡檢所走這麼多格以內算近
+NEAR_REPORT = 6               # 近的，多去說一點（%）
+RIVAL_OF = {"wine": ("tavern",), "gamble": ("den",), "pawn": ("den",)}   # 哪類正當店面會被搶生意
+
 FIND_PCT = {3: 2, 4: 3, 5: 6}   # 巡檢所的人每個時辰巡到一家開著的私店的機率（%）；深夜夜禁時最常巡
 PAWN_FIND_SCALE = 0.5         # 私當不擺在明處，巡到的機率打對折
 SHOP_FINE = (20, 60)          # 罰多少（擲出來的，身上不夠就全拿）
+KNOWN_FIND_SCALE = 4          # 巡的人已經知道有這家：巡到的倍數
+NEAR_FIND_SCALE = 1.5         # 離巡檢所近
+CROWD_FIND_STEP = 0.1         # 那裡每多一個人（有人進出的店面），巡到的倍數多這麼多
 
 
 def shops(w) -> list[dict]:
@@ -88,9 +117,21 @@ def open_pct(w, block: str) -> float:
     return OPEN_BASE + max(0.0, POOR_LINE - mean) / POOR_STEP
 
 
-def _licensed(w, nid: str) -> bool:
-    """本來就開著官府許可的酒館、賭坊的人，不另外偷開。"""
-    return any(w.properties[p]["owner"] == nid for p in ("tavern", "den") if p in w.properties)
+def stake(w, nid: str) -> str:
+    """被抓到要賠上什麼：shop 名下有產業（正當店面、攤子、船）／post 官差／trade 有正經活計／none 什麼營生都沒有。"""
+    if nid in night.PATROL:
+        return "post"
+    if any(p["owner"] == nid for p in w.properties.values()):
+        return "shop"
+    n = w.npcs[nid]
+    if n.get("income", 0) > 0 or (n.get("wage_from") and n.get("wage")):
+        return "trade"
+    return "none"
+
+
+def _need(w, nid: str) -> float:
+    """手頭越緊越想多一條財路。"""
+    return NEED_FLOOR + max(0.0, POOR_LINE - w.money(nid)) / POOR_LINE
 
 
 def _feasible(w, nid: str) -> list[tuple[str, float]]:
@@ -115,12 +156,13 @@ def _operators(w, block: str) -> list[tuple[str, float]]:
     out = []
     for nid in _residents(w, block):
         n = w.npcs[nid]
-        if nid in night.PATROL or n.get("bedridden") or n.get("traveler") or limits.is_child(w, nid) or _licensed(w, nid):
+        if n.get("bedridden") or n.get("traveler") or limits.is_child(w, nid):
             continue
         if not _feasible(w, nid):
             continue
         t = n["traits"]
-        out.append((nid, 1 + t["vice"] / 2 + (10 - t["honesty"]) / 3 + n["stress"] / 30))
+        temper = 1 + t["vice"] / 2 + (10 - t["honesty"]) / 3 + n["stress"] / 30
+        out.append((nid, temper * _need(w, nid) * STAKE_SCALE[stake(w, nid)]))
     return out
 
 
@@ -154,16 +196,18 @@ def daily(w):
             _close(w, s, "quit")
     for s in shops(w):
         _word(w, s)
+    for s in list(shops(w)):
+        _report(w, s)
     taken = {s["block"] for s in shops(w)}
     for block in wards(w):
         if block in taken or not w.roll(open_pct(w, block)):
             continue
         who = w.pick_weighted(_operators(w, block))
-        if not who:
+        if not who or not w.roll(WILLING[stake(w, who)]):
             continue
         kind = w.pick_weighted(_feasible(w, who))
         loc = w.npcs[who]["home"]
-        shop = {"who": who, "kind": kind, "block": block, "loc": loc, "day": w.day}
+        shop = {"who": who, "kind": kind, "block": block, "loc": loc, "day": w.day, "mulled": []}
         if kind == "wine":            # 先用手上剩的酒，不夠才跟酒館東家買
             goods = w.npcs[who].setdefault("goods", {})
             have = goods.pop("wine", 0)
@@ -172,7 +216,8 @@ def daily(w):
             shop["stock"] = have + paid // WINE_COST
             if not shop["stock"]:
                 continue
-        knows = [who] + [r for r in _residents(w, block) if r != who and w.roll(KNOW_PCT)]
+        vis = VISIBLE[stake(w, who)]
+        knows = [who] + [r for r in _residents(w, block) if r != who and w.roll(KNOW_PCT * vis)]
         fid = w.add_fact("private_shop", {"who": who}, place=loc, data={"kind": kind}, secrecy="private",
                          importance=1, known_by=knows)
         shop["fact"] = fid
@@ -199,6 +244,72 @@ def _word(w, s: dict):
             continue
         if w.roll(WORD_PCT + n["traits"]["vice"] * WORD_PER_VICE):
             w.learn(nid, s["fact"], s["who"])
+
+
+def _near_yamen(w, loc: str | None) -> bool:
+    from . import townmap
+
+    return "yamen" in w.map.get("places", {}) and townmap.move_ticks(w, loc, "yamen") <= NEAR_TICKS
+
+
+def report_pct(w, nid: str, s: dict) -> float:
+    """nid 知道這家私店：去巡檢所說的機率。看說的人（信不信官府、老不老實、討不討厭開店的、是不是被搶了生意的同行）、
+    開店的人的身分、私店離巡檢所多近。"""
+    n = w.npcs[nid]
+    from . import stance
+
+    pct = REPORT_BASE + max(0, stance.lean(n, "law")) * REPORT_PER_LAW + max(0, n["traits"]["honesty"] - 5) * REPORT_PER_HONEST
+    pct += max(0, -w.opinion(nid, s["who"])) / REPORT_DISLIKE
+    if any(w.properties[p]["owner"] == nid for p in RIVAL_OF.get(s["kind"], ()) if p in w.properties):
+        pct += REPORT_RIVAL
+    if _near_yamen(w, s["loc"]):
+        pct += NEAR_REPORT
+    return pct * REPORT_STAKE[stake(w, s["who"])]
+
+
+def _report(w, s: dict):
+    """知道這家私店、還沒想過要不要告的人，各自擲一次。告了：巡檢所的人從他那裡聽說（照說的人的版本）。"""
+    fid = s.get("fact")
+    if not fid:
+        return
+    from . import sim
+
+    mulled = s.setdefault("mulled", [])
+    for nid in sorted(w.npcs):
+        n = w.npcs[nid]
+        if nid == s["who"] or nid in mulled or nid in night.PATROL or fid not in n["knows"]:
+            continue
+        if n["status"] != "normal" or n.get("bedridden") or limits.is_child(w, nid):
+            continue
+        mulled.append(nid)
+        if not w.roll(report_pct(w, nid, s)):
+            continue
+        guards = [g for g in night.PATROL if g != s["who"] and w.free(g)]
+        if not guards:
+            return
+        guard = w.pick_weighted([(g, 1) for g in guards])
+        rid = w.add_fact("private_shop_reported", {"who": s["who"], "reporter": nid, "guard": guard}, place="yamen",
+                         data={"kind": s["kind"]}, secrecy="private", importance=1, causes=[fid],
+                         known_by=[nid, guard])
+        w.learn(guard, fid, nid)
+        s["reported"] = w.day
+        w.bump("private_shop_reported")
+        sim.emit(w, rid, "yamen")
+
+
+def see(w):
+    """開店的時辰，人在那裡、還不知道有這家的，各自擲骰看出來（開在人多的店面裡，看到的人就多）。"""
+    for s in open_now(w):
+        fid = s.get("fact")
+        if not fid:
+            continue
+        vis = VISIBLE[stake(w, s["who"])]
+        for nid in w.present_npcs(s["loc"]):
+            n = w.npcs[nid]
+            if nid == s["who"] or fid in n["knows"] or n.get("bedridden"):
+                continue
+            if w.roll(SEE_PCT * vis + n["traits"]["gossip"] * 2):
+                w.learn(nid, fid, "witness")
 
 
 def open_now(w, period: int | None = None) -> list[dict]:
@@ -285,6 +396,17 @@ def drop_in(w):
 
 # ---------------------------------------------------------------- 巡查
 
+def find_pct(w, s: dict, guards: list[str]) -> float:
+    """這個時辰巡到這家的機率：時辰、私當不擺明處、巡的人知不知道、離巡檢所多近、那裡人多不多、開店的人的身分。"""
+    pct = FIND_PCT.get(w.period, 0) * (PAWN_FIND_SCALE if s["kind"] == "pawn" else 1)
+    if any(s.get("fact") in w.npcs[g]["knows"] for g in guards):
+        pct *= KNOWN_FIND_SCALE
+    if _near_yamen(w, s["loc"]):
+        pct *= NEAR_FIND_SCALE
+    crowd = len([n for n in w.present_npcs(s["loc"]) if n != s["who"]])
+    return pct * (1 + crowd * CROWD_FIND_STEP) * VISIBLE[stake(w, s["who"])]
+
+
 def patrol(w):
     """傍晚到深夜，每個時辰巡檢所的人擲一次巡不巡得到開著的私店；巡到就罰、收攤。"""
     if not night.active(w) or w.period not in HOURS:
@@ -295,10 +417,11 @@ def patrol(w):
         guards = [g for g in night.on_patrol(w) if g != s["who"]]
         if not guards:
             continue
-        pct = FIND_PCT.get(w.period, 0) * (PAWN_FIND_SCALE if s["kind"] == "pawn" else 1)
-        if not w.roll(pct):
+        if not w.roll(find_pct(w, s, guards)):
             continue
-        guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
+        aware = [g for g in guards if s.get("fact") in w.npcs[g]["knows"]]
+        pool = aware or guards
+        guard = pool[0] if len(pool) == 1 else w.pick_weighted([(g, 1) for g in pool])
         fined = w.transfer(s["who"], guard, w.rng.randint(*SHOP_FINE), why="privshop_fine")
         seized = s.get("stock", 0)
         if seized:

@@ -740,6 +740,9 @@ def _check_wording(run: Run, w, v, beats, aid: str):
             single = _single_theft_victims(w)
         for rx in THEFT:
             for m in rx.finditer(quote):
+                if "說" in m.group("v"):
+                    # 「某某說甲丟的錢是乙拿的——可照我知道的……」：轉述別人的說法再表明自己不信，不是自己改口
+                    continue
                 thief = who(m.start("t"), m.group("t"), None)
                 off = m.start("v")
                 for raw_v in m.group("v").split("、"):

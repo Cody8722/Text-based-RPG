@@ -236,6 +236,7 @@ def period_tick(w: World):
     from . import bonds, privshop
 
     privshop.drop_in(w)
+    privshop.see(w)
     privshop.patrol(w)
     privshop.notice_player(w)
 

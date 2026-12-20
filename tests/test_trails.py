@@ -123,8 +123,9 @@ class PlayerTests(unittest.TestCase):
                 if len(hist) >= 2 and not trails.passed_by(w, hist[-2]):
                     self.assertEqual(trails.heading_from(w, "liu6", hist[-2])[1], loc, hist)
         # 找一個他離開後又走了不只一站的地方，叫玩家站在那裡問
-        here = next(x for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x))
-        nxt = hist[hist.index(here) + 1]
+        # 用找到的那一次的位置取下一站（同一個地方早先也去過的話，hist.index 會拿到更早那一次）
+        i_here = next(i for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x))
+        here, nxt = hist[i_here], hist[i_here + 1]
         self.assertNotEqual(nxt, n["location"])
         w.player["location"] = here
         w.player["met"].append("liu6")
