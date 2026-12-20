@@ -515,8 +515,11 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
                 run.loop["聽到傳聞"] += 1
             # ---- A6 / A9
             delta = w.player["money"] - before["money"]
-            rolled = [r for r in w.flags.get("_roll_log", [])[before["rolls"]:]] if \
-                len(w.flags.get("_roll_log", [])) > before["rolls"] else []
+            # _roll_log 只留最後一段（數量會卡在上限）：從上一步最後那一筆之後算起，不照長度切
+            log = w.flags.get("_roll_log", [])
+            last = before.get("roll_last")
+            start = next((i + 1 for i in range(len(log) - 1, -1, -1) if log[i] is last), 0) if last else 0
+            rolled = log[start:]
             back = sum(amt for lid, amt in owed.items() if w.loans[lid]["status"] != "open")
             if back and delta > 0:          # 借出去的錢還回來了（sim.repaid_notice 一定有一句交代）：不是賺的
                 run.income["借還款：還回來的"] += min(back, delta)
@@ -1311,12 +1314,15 @@ def _check_pins(run: Run, w):
     if not ps:
         return
     pos = view.learned_order(w)
-    by_key = {view.entry_key(w, fs, pos): fs for fs in speech.stories_of(w, "player").values()}
+    # 一根釘是一「件事」：玩家認為是同一件事的幾種說法（見聞錄的同一組，view.event_groups），不只第一種說法
+    with T.player_view(w):
+        groups = view.event_groups(w, list(speech.stories_of(w, "player").values()), pos)
+    by_key = {view.entry_key(w, g[0], pos): g for g in groups}
     seen: dict = {}
     for p in ps:
         if p.get("pin"):
             continue
-        group = [fs for k, fs in by_key.items() if k == p["key"]] or [by_key.get(p["key"], [])]
+        group = by_key.get(p["key"], [])
         facts = [f for fs in group for f in fs]
         if not facts:
             continue
