@@ -1141,6 +1141,7 @@ def h_work(w, nid, _):
     w.add_money("player", pay)
     w.adjust_opinion(nid, "player", 4)
     chores = talk_spec(w, nid).get("work", "搬東西、打雜")
+    market.tell_slip(w, pay)
     sim.beat(w, "action", f"你在{w.name(nid)}那兒幫了一個時辰的忙，{chores}，拿到{pay}文。")
     from .player import footprint
 

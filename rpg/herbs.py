@@ -209,6 +209,7 @@ def gather(w):
     n = sum(1 for _ in range(GATHER_TRIES) if w.roll(pct, "skill"))
     bad = sum(1 for _ in range(n) if w.roll(wrong_pct, "skill")) if novice else 0
     w.player["herb_trips"] = practice(w) + 1
+    market.tell_slip(w, n)
     if n:
         bs = batches(w)
         if bs and bs[-1][0] == w.day:
@@ -463,7 +464,9 @@ def cut_wood(w):
 
     w.player["wood_day"] = w.day
     pct = WOOD_PCT * market.effort(w, "wood") / (2 if w.weather == "雨" else 1)
-    if w.roll(pct, "skill"):
+    got = w.roll(pct, "skill")
+    market.tell_slip(w, got)
+    if got:
         inv(w)[WOOD] = 1
         sim.beat(w, "action", "你上了後山，挑了一根粗細合手的硬木砍下來當柄，又割了一捆青藤，揹著下山。"
                  + ("" if inv(w).get(IRON) else "要綁成藥鋤，還缺一塊鐵。"))

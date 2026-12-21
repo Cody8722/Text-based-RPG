@@ -936,6 +936,7 @@ def do_work_dock(w: World):
     vocation.spend_work(w)
     w.add_money("player", pay)
     w.hurt("player", 4)
+    market.tell_slip(w, pay)
     fid = w.add_fact("player_work", {"who": "player"}, place="dock", secrecy="public", importance=1,
                      witnesses=sim.witnesses_at(w, "dock", exclude=("player",)), log=False)
     sim.beat(w, "action", T.fill(speech.pick(w, "_dock", DOCK_DONE), pay=pay)

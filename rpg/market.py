@@ -127,18 +127,19 @@ def note_stall(w):
     w.player["stalled"] = {"day": w.day, "n": (rec.get("n", 0) if rec.get("day") == w.day else 0) + 1}
 
 
-def stall_color(w, domain: str, odds: dict) -> str:
-    """生意好壞的一句原因（最多一句；玩家在攤子前看得到的）。跟上一趟一樣的原因不再重講。"""
-    line = _stall_color(w, domain, odds)
+def stall_color(w, domain: str, odds: dict, served: int = 1) -> str:
+    """生意好壞的一句原因（最多一句；玩家在攤子前看得到的）。跟上一趟一樣的原因不再重講。
+    served：這一趟實際招呼了幾位客人（結果出來之後才挑句子，沒人上門就不說「招呼客人」）。"""
+    line = _stall_color(w, domain, odds, served)
     if line == w.player.get("stall_color"):
         return ""
     w.player["stall_color"] = line
     return line
 
 
-def _stall_color(w, domain: str, odds: dict) -> str:
+def _stall_color(w, domain: str, odds: dict, served: int = 1) -> str:
     if odds["vigor"] < 1:
-        return "你餓得手腳發軟，招呼客人也慢了半拍。"
+        return weak_line(w, served)
     if "cold_wave" in odds["why"] or ("sick" in odds["why"] and odds["demand"] >= 1.5):
         return "鎮上這幾天病的人多，攤子前一直有人等著。"
     if "herb_short" in odds["why"]:
@@ -408,40 +409,66 @@ SLEEPLESS_VIGOR = (0.8, 0.6)    # 熬了一夜、兩夜以上
 SLIP_PCT = 33                   # 熬了夜，做一趟活失手的機率（%）
 SLIP_FACTOR = 0.5               # 每砍一次：這一趟的成果再剩一半
 SLIP_AGAIN_PCT = 10             # 每砍一次之後，再砍一次的機率（%）
+# 失手那一句要等這一趟的結果出來才挑（第七輪試玩：先說「好幾個客人沒招呼到」，同一趟又說「沒有人上門」）。
+# 每一種活兩個說法：(這趟還有收成時, 這趟什麼都沒有時)；沒有收成的說法不預設有客人、有草、有木頭。
 SLIP_WHAT = {
-    "dock": "扛著麻包腳下一軟，摔破了一袋，工頭把它記在你的工錢上",
-    "convoy": "搬貨箱時手一滑，磕壞了一角，鏢頭臉色不大好看",
-    "chores": "幫忙時一個恍神，把東西弄翻了，又得重來",
-    "stall": "守著攤子直打瞌睡，好幾個走過的客人沒招呼到",
-    "gather": "在山上一個恍神，好幾回認錯了草、挖斷了根",
-    "wood": "砍木頭時眼皮直打架，好幾刀都砍歪了",
+    "dock": ("扛著麻包腳下一軟，摔破了一袋，工頭把它記在你的工錢上",) * 2,
+    "convoy": ("搬貨箱時手一滑，磕壞了一角，鏢頭臉色不大好看",) * 2,
+    "chores": ("幫忙時一個恍神，把東西弄翻了，又得重來",) * 2,
+    "stall": ("守著攤子直打瞌睡，好幾個走過的客人沒招呼到", "守著攤子直打瞌睡，連吆喝都提不起勁"),
+    "gather": ("在山上一個恍神，好幾回認錯了草、挖斷了根", "在山上一個恍神，眼前的草看來看去都是一個樣"),
+    "wood": ("砍木頭時眼皮直打架，好幾刀都砍歪了", "在山上眼皮直打架，看哪根木頭都拿不定主意"),
 }
+SLIP_DEFAULT = ("手上一個恍神，做岔了",) * 2
 
 
 def effort(w, what: str) -> float:
     """這一趟活實際使得出幾分力：vigor 之外，熬了夜的人每一趟各擲一次失手（落到玩家頭上，記進 _roll_log）。
-    沒熬夜就不擲骰（不多消耗亂數）。失手了成果砍一半，接著每砍一次再擲 SLIP_AGAIN_PCT 再砍一半，沒有上限；
-    先說一句怎麼失的手（砍了不只一次就照實說又出了幾回岔子）。"""
+    沒熬夜就不擲骰（不多消耗亂數）。失手了成果砍一半，接著每砍一次再擲 SLIP_AGAIN_PCT 再砍一半，沒有上限。
+    這裡只擲骰、算成果；怎麼失的手要等這一趟的結果出來，由做活的那一段呼叫 `tell_slip` 說
+    （記在措辭的記性 w.text["_slip"]，不進世界狀態）。"""
+    w.text.pop("_slip", None)
     v = vigor(w)
     nights = w.player.get("sleepless", 0)
     if not nights:
         return v
-    from . import sim
-
     if not w.roll_logged("tired_slip", SLIP_PCT, "odds", what=what, nights=nights):
         return v
     cuts = 1
     while w.roll_logged("tired_slip_again", SLIP_AGAIN_PCT, "odds", what=what, cuts=cuts):
         cuts += 1
+    w.text["_slip"] = {"what": what, "cuts": cuts, "nights": nights}
+    return v * SLIP_FACTOR ** cuts
+
+
+def tell_slip(w, got) -> None:
+    """這一趟失了手，結果出來之後說一句怎麼失的手：got 是這一趟實際的收成（客人、藥草、木頭、工錢），
+    沒有收成就用不預設有客人／有東西的說法。沒失手就什麼都不說。砍了不只一次就照實說又出了幾回岔子。"""
+    slip = w.text.pop("_slip", None)
+    if not slip:
+        return
+    from . import sim
+
+    nights, cuts = slip["nights"], slip["cuts"]
     head = "一夜沒睡" if nights == 1 else f"連著熬了{'兩' if nights == 2 else '好幾'}夜"
     more = "" if cuts == 1 else f"，跟著又{'接連' if cuts > 2 else ''}出了{T_count(cuts - 1)}回岔子"
-    sim.beat(w, "action", f"{head}，{SLIP_WHAT.get(what, '手上一個恍神，做岔了')}{more}。", tag={"what": "tired_slip"})
-    return v * SLIP_FACTOR ** cuts
+    line = SLIP_WHAT.get(slip["what"], SLIP_DEFAULT)[0 if got else 1]
+    sim.beat(w, "action", f"{head}，{line}{more}。", tag={"what": "tired_slip"})
 
 
 def T_count(k: int) -> str:
     """幾回：一、兩、三……十，再多說「好幾」。"""
     return "兩" if k == 2 else "一二三四五六七八九十"[k - 1] if 1 <= k <= 10 else "好幾"
+
+
+def weak_line(w, served) -> str:
+    """擺攤時沒力氣的那一句：照實際的原因說（餓、身子虛、熬了夜，同 vigor 的順序），
+    這一趟有客人才說招呼慢了，沒人上門就只說吆喝沒力氣（第七輪試玩：熬夜沒餓也說「餓得手腳發軟」，
+    沒有人上門也說「招呼客人也慢了半拍」）。"""
+    p = w.player
+    why = ("你餓得手腳發軟" if p.get("hungry_days") else "你身子虛，坐都坐不大住" if p["health"] < 60
+           else "你熬了夜，人直打呵欠")
+    return f"{why}，{'招呼客人也慢了半拍' if served else '吆喝起來也有氣無力'}。"
 
 
 def weak(w) -> bool:
@@ -638,6 +665,7 @@ def convoy(w):
     w.hurt("player", 3)
     w.add_fact("player_work", {"who": "player"}, place="inn", secrecy="public", importance=1,
                witnesses=sim.witnesses_at(w, "inn", exclude=("player",)), log=False)
+    tell_slip(w, pay)
     sim.beat(w, "action", f"你替鏢隊把貨箱一口口搬上車，又守了一陣車，鏢頭數了{pay}文給你。")
     sim.advance(w, COST["work"])
 

@@ -168,7 +168,8 @@ def do_stall(w, domain: str):
         customers = herbs.take(w, min(customers, have))
     each = price + (1 if odds["demand"] >= 1.5 else 0)     # 生意好的時候，價錢也硬氣些
     pay = customers * each
-    color = market.stall_color(w, domain, odds) + ("帶來的藥草賣光了，後來的客人只好空手走。" if sold_out else "")
+    market.tell_slip(w, customers)     # 熬夜失手那一句等這一趟有沒有客人出來才挑
+    color = market.stall_color(w, domain, odds, customers) + ("帶來的藥草賣光了，後來的客人只好空手走。" if sold_out else "")
     if pay:
         w.add_money("player", pay)
         done_now = STALL_ONE.get(domain, done) if customers == 1 else done     # 做了多少事照實寫
