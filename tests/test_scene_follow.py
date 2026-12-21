@@ -47,6 +47,7 @@ def fall(seed: int):
         place_crowd(w, "street", [nid] + [x for x in folk if x != nid][:3])
         w.npcs[nid]["symptom_until"] = w.day
         w.npcs[nid]["health"] = 50
+        w.npcs[nid].pop("last_collapse_day", None)    # 開局前幾天倒過的人隔幾天內不會再倒；這裡要量的是倒下之後
         w.rng.seed(seed * 1000 + s)
         if street.maybe_collapse(w, nid):
             return w, nid
