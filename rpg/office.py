@@ -9,7 +9,7 @@ A 空缺：縣衙過幾天派新人補上。先等 FILL_MIN 天，之後每天�
   新人從鎮上現有的人裡挑（不憑空生人）：成年、在鎮上、沒臥床、不是外地來的、沒丟過差事，
   沒營生的人最願意接，有自家產業的人最不願意。新人接過這個位子的作息、俸祿與稱呼。
 C 求情／走門路：空缺還在的時候，丟差的人每天可能去求情（人的反應，擲骰）或花錢走門路（錢從他身上出、
-  交到鎮上有門路的人手上；給了錢不保證成）。成了就復職、不派新人；新人一上任，這條路就斷了。
+  交到鎮上有門路的人手上（照身分擲骰挑：名下有產業的人、還在當差的同僚）；給了錢不保證成）。成了就復職、不派新人；新人一上任，這條路就斷了。
   復職不抹掉前科：再被查到一次，照樣丟差事。
 
 新欄位都懶建立（flags["_office"]、flags["_vacancy"]），存檔版本不變。
@@ -35,7 +35,11 @@ PLEAD_HI = 60
 STRINGS_PRICE = 30         # 走門路要塞的錢
 STRINGS_PCT = 40           # 塞了錢，門路真的走得通（人的反應）
 STRINGS_HI = 90
-BROKER_MIN = 3             # 有門路的人：鎮上最有錢的幾個裡挑
+BROKER_BASE = 1.0          # 有門路的人：名下有產業、或還在當差的同僚；擲骰挑一個去託
+BROKER_PER_PROP = 0.5      # 名下每多一處產業
+BROKER_MONEY_UNIT = 100    # 手頭每一百文多一份（最多算到 BROKER_MONEY_CAP）
+BROKER_MONEY_CAP = 300
+BROKER_COLLEAGUE = 1.0     # 同僚跟縣衙天天打交道
 
 
 def _founder_spec(post: str) -> dict:
@@ -109,25 +113,39 @@ def daily(w):
             appoint(w, post)
 
 
-def broker(w, who: str) -> str | None:
-    """鎮上有門路的人：最有錢的幾個裡、在鎮上、不是官差、不是本人。"""
-    from . import limits
+def brokers(w, who: str) -> list[tuple[str, float]]:
+    """鎮上有門路的人（照身分）：名下有產業的人、還在當差的同僚。份量看身分與財力，不固定是哪一個。"""
+    from . import limits, sanction
 
-    cands = [i for i, n in w.npcs.items() if i != who and w.free(i) and not is_officer(w, i)
-             and not limits.is_child(w, i) and not n.get("traveler")]
-    cands.sort(key=lambda i: (-w.money(i), i))
-    top = cands[:BROKER_MIN]
-    return top[0] if top else None
+    out = []
+    for i, n in w.npcs.items():
+        if i == who or not w.free(i) or limits.is_child(w, i) or n.get("traveler"):
+            continue
+        props = sum(1 for p in w.properties.values() if p["owner"] == i)
+        colleague = is_officer(w, i) and sanction.on_duty(w, i)
+        if not props and not colleague:
+            continue
+        weight = BROKER_BASE + props * BROKER_PER_PROP + min(w.money(i), BROKER_MONEY_CAP) / BROKER_MONEY_UNIT
+        if colleague:
+            weight += BROKER_COLLEAGUE
+        out.append((i, weight))
+    return out
+
+
+def broker(w, who: str) -> str | None:
+    """擲骰從有門路的人裡挑一個去託（世界亂數）。"""
+    return w.pick_weighted(brokers(w, who))
 
 
 def _try_back(w, post: str, who: str) -> bool:
     n = w.npcs[who]
     if not w.roll(TRY_PCT, "choice"):
         return False
-    b = broker(w, who)
-    if b and w.money(who) >= STRINGS_PRICE:
+    b = broker(w, who) if w.money(who) >= STRINGS_PRICE else None
+    if b:
         w.transfer(who, b, STRINGS_PRICE)
         ok = w.roll(STRINGS_PCT, "react", hi=STRINGS_HI)
+        w.flags.setdefault("_strings_log", []).append({"day": w.day, "who": who, "via": b, "ok": ok})   # 隱藏：誰託了誰
         w.bump("office_strings")
         how = "paid"
     else:

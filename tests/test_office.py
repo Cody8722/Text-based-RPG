@@ -72,10 +72,13 @@ class VacancyTests(unittest.TestCase):
         w = dismissed_captain()
         w.npcs["zhao"]["money"] = 100
         total = sum(n["money"] for n in w.npcs.values()) + w.player["money"]
-        b = office.broker(w, "zhao")
-        before_b = w.money(b)
+        before = {i: w.money(i) for i in w.npcs}
         rolls(w, {"choice": True, "react": True})
         office.daily(w)
+        f = next(f for f in w.facts.values() if f["type"] == "officer_reinstated")
+        b = f["roles"]["via"]
+        self.assertIn(b, dict(office.brokers(w, "zhao")))
+        before_b = before[b]
         self.assertFalse(w.npcs["zhao"]["dismissed"])
         self.assertTrue(sanction.on_duty(w, "zhao"))
         self.assertEqual(office.captain(w), "zhao")
@@ -83,18 +86,29 @@ class VacancyTests(unittest.TestCase):
         self.assertEqual(w.money("zhao"), 100 - office.STRINGS_PRICE)
         self.assertEqual(w.money(b), before_b + office.STRINGS_PRICE)
         self.assertEqual(sum(n["money"] for n in w.npcs.values()) + w.player["money"], total)
-        f = next(f for f in w.facts.values() if f["type"] == "officer_reinstated")
         self.assertEqual(f["data"]["how"], "paid")
 
     def test_money_is_gone_even_if_the_strings_fail(self):
         w = dismissed_captain()
         w.npcs["zhao"]["money"] = 100
-        b = office.broker(w, "zhao")
-        before_b = w.money(b)
+        total_others = sum(n["money"] for i, n in w.npcs.items() if i != "zhao")
         rolls(w, {"choice": True, "react": False})
         office.daily(w)
         self.assertTrue(w.npcs["zhao"]["dismissed"])
-        self.assertEqual(w.money(b), before_b + office.STRINGS_PRICE)
+        self.assertEqual(w.money("zhao"), 100 - office.STRINGS_PRICE)
+        self.assertEqual(sum(n["money"] for i, n in w.npcs.items() if i != "zhao"), total_others + office.STRINGS_PRICE)
+
+    def test_broker_is_drawn_not_fixed(self):
+        w = dismissed_captain()
+        cands = dict(office.brokers(w, "zhao"))
+        self.assertGreaterEqual(len(cands), 3)
+        for i in cands:
+            owns = any(p["owner"] == i for p in w.properties.values())
+            self.assertTrue(owns or office.is_officer(w, i), i)
+        picked = set()
+        for _ in range(60):
+            picked.add(office.broker(w, "zhao"))
+        self.assertGreater(len(picked), 2, "收錢的人不能每次都是同一個")
 
     def test_pleading_without_money(self):
         w = dismissed_captain()
