@@ -486,6 +486,9 @@ def make_npc(world: World, npc_id: str, spec: dict) -> dict:
     }
 
 
+ESTATE = "estate"   # 地主名下的田產（產業 id）
+
+
 def new_world(seed: int | None = None, background: str | None = None, skills=(), talent: str = "",
               talent_llm=None, map_version: int = 1) -> World:
     """map_version=0：不長地圖，照舊是長街掛全部的鎮（跟舊存檔一樣；測試拿來確認沒有地圖時世界一模一樣）。"""
@@ -519,6 +522,9 @@ def new_world(seed: int | None = None, background: str | None = None, skills=(),
         "pharmacy": {"name": "濟世堂", "owner": "bai", "place": "pharmacy"},
         "dojo": {"name": "鐵家武館", "owner": "tie", "place": "dojo"},
         "boat": {"name": "老何的船", "owner": "laohe", "place": "dock"},
+        # 地主收租的田產與鋪面（他名下的產業）。私店「被抓到要賠上什麼」照名下產業判斷，這一筆沒登記，
+        # 鎮上最有錢的人就被當成「有正經活計」（2026-12-20 Cody 決定登記成名下產業）。
+        ESTATE: {"name": "馮家田產", "owner": "feng", "place": "mansion"},
     }
     from . import herbs
 

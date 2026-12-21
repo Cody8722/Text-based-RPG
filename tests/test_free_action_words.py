@@ -110,6 +110,8 @@ class MatchesWhatYouSaidTests(unittest.TestCase):
 
     def test_labour_with_no_work_here_says_so(self):
         w = new_world(71, "herbalist")
+        w.flags.pop("_shock", None)          # 鎮外衝擊（逃難的人來了）時廟前真的有粥要煮：這個測試要的是沒活可幹的時候
+        w.flags["_shock_next"] = 10 ** 6
         stage(w, "temple", [])
         at_period(w, 2)
         beats = player_mod.perform(w, "do", "幫忙搬東西")
