@@ -253,3 +253,45 @@ class TakeoverTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToolBreakRollsTests(unittest.TestCase):
+    """藥鋤壞掉的兩條路（2026-12-20 Cody）：自然磨損一擲、跟技藝無關；手生的人另有失手→弄壞兩擲。"""
+
+    def rolls(self, w):
+        w.flags["_roll_log"] = []
+        herbs.tool_rolls(w)
+        return [r["tag"] for r in w.flags["_roll_log"]]
+
+    def test_skilled_hand_rolls_only_wear(self):
+        w = opening(bg="herbalist")
+        herbs.inv(w)[herbs.TOOL] = 1
+        self.assertTrue(herbs.knows_herbs(w))
+        for _ in range(30):
+            self.assertEqual(self.rolls(w), ["herb_tool_wear"])
+
+    def test_novice_rolls_at_most_three_independently(self):
+        w = opening()
+        herbs.inv(w)[herbs.TOOL] = 1
+        if herbs.knows_herbs(w):
+            self.skipTest("這個出身會草藥")
+        seen = set()
+        for _ in range(200):
+            tags = self.rolls(w)
+            self.assertLessEqual(len(tags), 3)
+            self.assertEqual(tags[:2], ["herb_tool_wear", "herb_slip"])
+            if len(tags) == 3:
+                self.assertEqual(tags[2], "herb_slip_break")
+            seen.add(len(tags))
+        self.assertEqual(seen, {2, 3}, "失手了才擲會不會因此壞")
+
+    def test_novice_breaks_tools_more_and_less_with_practice(self):
+        w = opening()
+        if herbs.knows_herbs(w):
+            self.skipTest("這個出身會草藥")
+        self.assertGreater(herbs.slip_pct(w), 0)
+        w.player["herb_trips"] = 50
+        self.assertEqual(herbs.slip_pct(w), herbs.NOVICE_SLIP_MIN, "再熟也偶爾失手")
+        w.player["herb_trips"] = 0
+        self.assertEqual(herbs.slip_pct(w), herbs.NOVICE_SLIP)
+        self.assertGreater(herbs.CRUDE_SLIP_BREAK_PCT, herbs.SLIP_BREAK_PCT)

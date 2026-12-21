@@ -28,7 +28,15 @@ TOOL_PRICE = 24          # 跟雜貨攤買一副的價錢
 TOOL_COST = 15           # 雜貨攤跟行商進一副的本錢
 TOOL_STOCK = 2           # 雜貨攤開局帶著的存貨
 TOOL_STOCK_MAX = 3       # 行商回鎮時，雜貨攤最多補到幾副
-TOOL_BREAK_PCT = 6       # 每上山一趟，藥鋤用壞的機率（%）
+# 藥鋤壞掉有兩條路，各自獨立擲骰（2026-12-20 Cody：「技藝不精也會破壞工具」「技藝不精是兩次投擲」）：
+# 1. 自然磨損：每上山一趟擲一次，只看東西耐不耐用，跟技藝無關（磨損那一類，可以低於 10%）。
+# 2. 技藝：不會草藥的人先擲有沒有失手（鋤到石頭、硬撬樹根），失手了再擲藥鋤會不會因此壞。
+# 所以手生的人一趟最多擲三次；真懂草藥的人只擲自然磨損那一次。
+TOOL_BREAK_PCT = 6       # 買的藥鋤：每上山一趟自然磨損壞掉的機率（%）
+NOVICE_SLIP = 30         # 不會草藥的人第一趟失手的機率（%）；每多上山一趟少 NOVICE_SLIP_STEP，到技藝那一類的下限為止
+NOVICE_SLIP_STEP = 2
+NOVICE_SLIP_MIN = 10     # 再熟也偶爾失手（技藝那一類的下限）
+SLIP_BREAK_PCT = 25      # 失手時，買的藥鋤因此壞掉的機率（%）
 
 GATHER_TICKS = 12        # 上山採一趟藥：兩個時辰（來回加上找）
 GATHER_PERIODS = (0, 1)  # 清晨或上午出發，回來還趕得上擺攤；再晚就趕不及天黑前回來
@@ -121,6 +129,24 @@ def gather_odds(w) -> tuple[float, float]:
             max(NOVICE_WRONG_MIN, NOVICE_WRONG - NOVICE_WRONG_STEP * t))
 
 
+def slip_pct(w) -> float:
+    """不會草藥的人這一趟失手的機率（%）；真懂草藥的人不擲這顆骰（回傳 0）。"""
+    if knows_herbs(w):
+        return 0
+    return max(NOVICE_SLIP_MIN, NOVICE_SLIP - NOVICE_SLIP_STEP * practice(w))
+
+
+def tool_rolls(w) -> tuple[bool, bool]:
+    """這一趟藥鋤會不會壞：(自然磨損壞了, 失手弄壞了)。兩條路各自獨立擲骰，都記進隱藏的擲骰日誌。
+    自然磨損只看東西耐不耐用；失手那一路只有手生的人擲：先擲失手，失手了再擲壞不壞。"""
+    made = crude(w)
+    worn = w.roll_logged("herb_tool_wear", CRUDE_BREAK_PCT if made else TOOL_BREAK_PCT, "wear", crude=made)
+    broke = False
+    if not knows_herbs(w) and w.roll_logged("herb_slip", slip_pct(w), "skill", trips=practice(w)):
+        broke = w.roll_logged("herb_slip_break", CRUDE_SLIP_BREAK_PCT if made else SLIP_BREAK_PCT, "wear", crude=made)
+    return worn, broke
+
+
 def knows_herbs(w) -> bool:
     """會採藥的人：手藝裡有草藥（認得百草，才知道山上哪些挖得、哪些挖不得）。"""
     from .vocation import craft_domains
@@ -200,11 +226,16 @@ def gather(w):
     else:
         why = "雨下個不停，山路又濕又滑" if w.weather == "雨" else "好找的都被人挖過了"
         sim.beat(w, "action", T.fill(GATHER_NONE, why=why))
-    if w.roll_logged("herb_tool_break", CRUDE_BREAK_PCT if crude(w) else TOOL_BREAK_PCT, "wear", crude=crude(w)):
+    worn, slipped = tool_rolls(w)
+    if worn or slipped:
         made = crude(w)
         lose_tools(w)
-        sim.beat(w, "action", "下山時自己綁的藥鋤散了架，藤條鬆了、鐵件也崩了口，要再採藥，得另外弄一副。" if made else
-                 "下山時藥鋤的木柄「喀」一聲斷了，要再採藥，得另外買一把。")
+        if slipped and not worn:
+            sim.beat(w, "action", "你一鋤下去鋤在石頭上，自己綁的藥鋤當場散了架，要再採藥，得另外弄一副。" if made else
+                     "你使力去撬一截樹根，藥鋤的木柄「喀」一聲斷了，要再採藥，得另外買一把。")
+        else:
+            sim.beat(w, "action", "下山時自己綁的藥鋤散了架，藤條鬆了、鐵件也崩了口，要再採藥，得另外弄一副。" if made else
+                     "下山時藥鋤的木柄「喀」一聲斷了，要再採藥，得另外買一把。")
     from .player import footprint
 
     footprint(w, f"頭一回上山採藥，採到{n}把藥草。", key="gather")
@@ -303,7 +334,8 @@ WOOD_PCT = 80            # 找得到合用的木頭、藤條（下雨、身子�
 MAKE_TICKS = 6           # 自己綁一副：一個時辰
 MAKE_PCT = 70            # 綁得成（不成就是木柄劈了，鐵件還在）
 CRUDE = "herb_tools_crude"
-CRUDE_BREAK_PCT = 20     # 自己綁的每上山一趟壞掉的機率（買的是 TOOL_BREAK_PCT）
+CRUDE_BREAK_PCT = 20     # 自己綁的每上山一趟自然磨損壞掉的機率（買的是 TOOL_BREAK_PCT）
+CRUDE_SLIP_BREAK_PCT = 50   # 失手時，自己綁的因此壞掉的機率（買的是 SLIP_BREAK_PCT）
 CRUDE_YIELD = 0.8        # 自己綁的挖起來不順手，每把採得到的機率打八折
 TAKEOVER_PCT = 20        # 賣藥鋤的鎮民都不在時，每天有人動念接手的機率
 TAKEOVER_CAPITAL = 45    # 要有這麼多錢才接得起（進貨的本錢加上撐幾天）
