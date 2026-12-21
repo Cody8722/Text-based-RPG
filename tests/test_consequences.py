@@ -147,8 +147,10 @@ class AccusationTests(unittest.TestCase):
         a = self.innocent[0]
         accuse.accuse(w, "zhao", self.rid, a)
         before = w.opinion(a, "player")
+        old = set(w.facts)            # 開局前幾天鎮上自己可能已經結過別的案子：只看這一案之後新出的事
         close_case(w, self.tid, a)
-        self.assertFalse(any(f["type"] in ("case_solved", "false_accusation", "accusation_upheld") for f in w.facts.values()))
+        self.assertFalse(any(f["type"] in ("case_solved", "false_accusation", "accusation_upheld")
+                             for fid, f in w.facts.items() if fid not in old))
         self.assertLessEqual(w.opinion(a, "player"), before - 40, "the jailed innocent knows who pointed at them")
         next_dawn(w)
         self.assertFalse(w.player.get("mind", {}).get("verdicts"), "nothing settles the question for the player")
