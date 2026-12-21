@@ -441,6 +441,12 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         if d.get("dismissed"):
             return f"{g('who')}犯的事傳到了上頭，丟了巡檢所的差事。"
         return f"{g('who')}犯的事傳到了上頭，被停了差、扣了俸。"
+    if t == "officer_reinstated":
+        if d.get("how") == "paid":
+            return f"{g('who')}託{g('via')}走了門路，又回巡檢所當差了。"
+        return f"{g('who')}去上頭求了情，差事又給了回來。"
+    if t == "officer_appointed":
+        return f"縣裡派{g('who')}接了{g('former')}在巡檢所的差事。"
     if t == "release":
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":

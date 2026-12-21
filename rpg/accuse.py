@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import sim, speech
 from .content import text as T
 
@@ -91,7 +92,7 @@ def accuse(w, nid: str, report_id: str, ref: str):
                      data={"crime": crime, "shift": len(prior)}, secrecy="public", importance=3,
                      truth=(ref == true_thief), log=False, witnesses=witnesses)
     deed(w, fid)
-    w.learn("zhao", fid, "player")
+    w.learn(office.captain(w), fid, "player")
     # 捕頭會在兩天後的清晨給個說法（daily → conclude）
     w.flags.setdefault("_inquiries", []).append({"fid": fid, "accused": ref, "crime": crime, "victim": victim,
                                                  "due": w.day + INQUIRY_DAYS, "shift": len(prior)})
@@ -99,32 +100,32 @@ def accuse(w, nid: str, report_id: str, ref: str):
         _say(w, nid, T.fill(FIRST, z=z, r=r))
         return
     if any(_dropped(w, crime, x) for x in prior):
-        w.adjust_opinion("zhao", "player", -SHIFT_AFTER_DROP)
+        w.adjust_opinion(office.captain(w), "player", -SHIFT_AFTER_DROP)
     if len(prior) == 1:
-        w.adjust_opinion("zhao", "player", -SHIFT_COST[0])
+        w.adjust_opinion(office.captain(w), "player", -SHIFT_COST[0])
         _say(w, nid, T.fill(speech.pick(w, nid, SHIFT), z=z, p=w.name(prior[0]), r=r))
         return
-    w.adjust_opinion("zhao", "player", -SHIFT_COST[1])
+    w.adjust_opinion(office.captain(w), "player", -SHIFT_COST[1])
     _say(w, nid, T.fill(speech.pick(w, nid, WILD), z=z, ps="、".join(w.name(x) for x in prior[-3:]), r=r))
     if len(prior) + 1 == WILD_AT:     # 只傳一次：「那個外地人一連咬了三個人」
         wid = w.add_fact("wild_accusations", {"accuser": "player", "victim": victim}, place=loc,
                          data={"count": len(prior) + 1, "crime": crime}, secrecy="public", importance=3,
-                         causes=[fid], log=False, known_by=["zhao"], witnesses=witnesses)
+                         causes=[fid], log=False, known_by=[office.captain(w)], witnesses=witnesses)
         deed(w, wid)
         w.flags.setdefault("_town_news", []).append(wid)
 
 
 # ---------------------------------------------------------------- 每天清晨：捕頭把被指認的人叫去問話
 def daily(w):
-    if not w.free("zhao"):
+    if not w.free(office.captain(w)):
         return
-    for fid in list(w.npcs["zhao"]["knows"]):
+    for fid in list(w.npcs[office.captain(w)]["knows"]):
         f = w.facts.get(fid)
         if not f or f["type"] != "accusation" or f["roles"].get("accuser") != "player":
             continue
         acc = f["roles"].get("accused")
         if acc in w.npcs and w.active(acc) and fid not in w.npcs[acc]["knows"]:
-            w.learn(acc, fid, "zhao")
+            w.learn(acc, fid, office.captain(w))
     conclude(w)
 
 
@@ -158,29 +159,29 @@ def conclude(w):
             continue
         if case and case["status"] == "closed":
             continue
-        if not w.free("zhao"):
+        if not w.free(office.captain(w)):
             if w.day - inq["due"] < 3:
                 keep.append(inq)    # 捕頭不在（被關、出門），回來再說
             continue
         acc = inq["accused"]
         guilty = bool(case) and case.get("true_culprit") == acc
         if guilty and w.free(acc):
-            pct = FIND_BASE + w.opinion("zhao", "player") // 2 - FIND_SHIFT * inq.get("shift", 0)
+            pct = FIND_BASE + w.opinion(office.captain(w), "player") // 2 - FIND_SHIFT * inq.get("shift", 0)
             if w.roll(pct, "skill"):
                 case["status"] = "pending_arrest"
                 sim.do_arrest(w, case["id"], acc)
                 if case.get("arrested") == acc:
-                    sim.beat(w, "notice", T.fill(FOUND, a=w.name(acc), z=w.name("zhao")))
+                    sim.beat(w, "notice", T.fill(FOUND, a=w.name(acc), z=w.name(office.captain(w))))
                 continue
-        did = w.add_fact("inquiry_dropped", {"guard": "zhao", "accused": acc, "accuser": "player", "victim": inq["victim"]},
+        did = w.add_fact("inquiry_dropped", {"guard": office.captain(w), "accused": acc, "accuser": "player", "victim": inq["victim"]},
                          place="yamen", data={"crime": inq["crime"]}, secrecy="public", importance=2,
-                         causes=[inq["fid"]] if inq["fid"] in w.facts else [], log=False, known_by=["zhao"])
+                         causes=[inq["fid"]] if inq["fid"] in w.facts else [], log=False, known_by=[office.captain(w)])
         deed(w, did)
         if case is not None:
             case.setdefault("cleared", []).append(acc)
         if acc in w.npcs and w.active(acc):
-            w.learn(acc, did, "zhao")
-        sim.beat(w, "notice", T.fill(speech.pick(w, "zhao", DROPPED), a=w.name(acc), z=w.name("zhao")), did)
+            w.learn(acc, did, office.captain(w))
+        sim.beat(w, "notice", T.fill(speech.pick(w, office.captain(w), DROPPED), a=w.name(acc), z=w.name(office.captain(w))), did)
     w.flags["_inquiries"] = keep
 
 
@@ -214,7 +215,7 @@ def react(w, who: str, fid: str) -> bool:
                 for o in [x for x in w.present_npcs(n["location"]) if x != who][:2]:
                     w.learn(o, did, who)
             return True
-        if who not in ("zhao", r.get("victim")) and (accused in w.family_of(who) or w.opinion(who, accused) >= 40):
+        if who not in (office.captain(w), r.get("victim")) and (accused in w.family_of(who) or w.opinion(who, accused) >= 40):
             w.adjust_opinion(who, "player", -6)     # 在乎他的人不信，先懷疑說話的人
             return True
         return False
@@ -227,11 +228,11 @@ def react(w, who: str, fid: str) -> bool:
             w.stress(who, -6)          # 鬆了一口氣；被指認的那筆帳照樣記著（聽到指認時已經算過）
         return True
     if t == "wild_accusations":
-        if who != "zhao":
+        if who != office.captain(w):
             w.adjust_opinion(who, "player", -2 if who == r.get("victim") else -4)
         return True
     if t == "accusation_upheld":
-        if who == "zhao":
+        if who == office.captain(w):
             w.adjust_opinion(who, "player", 10)
         elif who == r.get("victim"):
             w.adjust_opinion(who, "player", 20)
@@ -242,7 +243,7 @@ def react(w, who: str, fid: str) -> bool:
         accused = r.get("accused")
         if who == accused:
             w.adjust_opinion(who, "player", -15)
-        elif who == "zhao":
+        elif who == office.captain(w):
             w.adjust_opinion(who, "player", -8)
         elif who == r.get("victim"):
             pass        # 失主在乎的是錢找回來了；你指錯了人，那是你跟被冤枉的人之間的事
@@ -272,11 +273,11 @@ def on_arrest(w, case: dict, suspect: str, arrest_fid: str | None):
     sid = w.add_fact("case_solved", {"thief": suspect, "victim": victim}, place=src["place"],
                      data={"amount": src["data"].get("amount"), "crime": crime_id}, secrecy="public", importance=3,
                      causes=[x for x in (crime_id, arrest_fid) if x], log=False,
-                     known_by=["zhao", suspect] + ([victim] if victim in w.npcs else []))
+                     known_by=[office.captain(w), suspect] + ([victim] if victim in w.npcs else []))
     news = w.flags.setdefault("_town_news", [])
     news.append(sid)
     if victim == "player":
-        w.learn("player", sid, "zhao")
+        w.learn("player", sid, office.captain(w))
     done = set()
     for c in claims:
         acc = c["roles"].get("accused")
@@ -284,7 +285,7 @@ def on_arrest(w, case: dict, suspect: str, arrest_fid: str | None):
             continue
         done.add(acc)
         ftype = "accusation_upheld" if acc == suspect else "false_accusation"
-        known = ["zhao"] + ([victim] if victim in w.npcs and ftype == "accusation_upheld" else []) + \
+        known = [office.captain(w)] + ([victim] if victim in w.npcs and ftype == "accusation_upheld" else []) + \
                 ([acc] if ftype == "false_accusation" and acc in w.npcs else [])
         nid = w.add_fact(ftype, {"accuser": "player", "accused": acc, "victim": victim}, place=src["place"],
                          data={"crime": crime_id}, secrecy="public", importance=3, causes=[c["id"], sid], log=False,
@@ -345,7 +346,7 @@ def remark(w, nid: str) -> str | None:
             if nid != r.get("accused") and speech.chance(w, nid, 30 + n["traits"]["gossip"] * 4):
                 return T.fill(speech.pick(w, nid, NOD_UPHELD), n=name)
             continue
-        if t == "wild_accusations" and nid != "zhao" and speech.chance(w, nid, 40 + n["traits"]["gossip"] * 4):
+        if t == "wild_accusations" and nid != office.captain(w) and speech.chance(w, nid, 40 + n["traits"]["gossip"] * 4):
             return T.fill(speech.pick(w, nid, HEARD_WILD), n=name)
         if t == "denial" and r.get("who") != nid and speech.chance(w, nid, 40 + n["traits"]["gossip"] * 4):
             return T.fill(speech.pick(w, nid, HEARD_DENIAL), n=name, a=w.name(r.get("who")))

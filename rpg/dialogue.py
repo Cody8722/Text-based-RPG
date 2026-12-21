@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import accuse, behaviors, bonds, confess, market, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
@@ -278,11 +279,11 @@ def talk_actions(w, nid) -> list[dict]:
         for ln in w.open_loans(lender="qian"):
             if ln["borrower"] != "player" and ln.get("fact") in p["knows"] and p["money"] >= ln["due_amount"]:
                 out.append(act(f"pay_for:{ln['id']}", f"替{w.name(ln['borrower'])}還清欠款（{ln['due_amount']}文）", "money"))
-    if nid == "xiaoli" and n["status"] == "normal":
+    if nid == office.deputy(w) and n["status"] == "normal":
         for jid in known_jailed(w):
             if p["money"] >= 30:
                 out.append(act(f"bribe_release:{jid}", f"塞錢讓他放了{w.name(jid)}（30文）", "money", hint="risky"))
-    if nid == "zhao" and n["status"] == "normal":
+    if nid == office.captain(w) and n["status"] == "normal":
         for jid in known_jailed(w):
             if p["money"] >= 50:
                 out.append(act(f"bail:{jid}", f"替{w.name(jid)}繳保釋金（50文）", "money"))
@@ -297,7 +298,7 @@ def talk_actions(w, nid) -> list[dict]:
                     continue
                 crimes[accuse.crime_of(f)] = fid          # 同一樁案子留最後聽到的那份報失
         recent = sorted(crimes.values(), key=lambda x: (w.facts[x]["day"], w.facts[x].get("period", 0)), reverse=True)
-        people = people_of_interest(w, "zhao")
+        people = people_of_interest(w, office.captain(w))
         for fid in recent[:ACCUSE_CASES]:
             f = w.facts[fid]
             said = accuse.player_claims(w, accuse.crime_of(f))
@@ -865,9 +866,9 @@ def h_tell(w, nid, fid):
         what = speech.story_text(w, story, speaker="player", listener=nid, timed=False, owner="_player")
     sim.beat(w, "action", f"你跟{w.name(nid)}說：「{what}。」")
     culprit = w.culprit_of(f)
-    if nid == "zhao" and f["type"] in ("theft", "caught_stealing", "debt_beating", "fight", "clue", "theft_report", "smuggling"):
+    if nid == office.captain(w) and f["type"] in ("theft", "caught_stealing", "debt_beating", "fight", "clue", "theft_report", "smuggling"):
         say(w, nid, f"{w.name(nid)}眉頭一皺，掏出一本皺巴巴的冊子記了幾筆：「這消息有用。」")
-        w.adjust_opinion("zhao", "player", 5)
+        w.adjust_opinion(office.captain(w), "player", 5)
     elif f["type"] == "secret_support" and f["roles"].get("beneficiary") in w.family_of(nid) + [nid]:
         say(w, nid, f"{w.name(nid)}愣住了，好一陣子說不出話。")
     elif culprit and w.opinion(nid, culprit) >= 50:
@@ -1243,12 +1244,12 @@ def h_bribe_release(w, nid, jid):
     j = w.npcs.get(jid)
     if not j or j["status"] != "jailed":
         return
-    if w.roll(w.npcs["xiaoli"]["traits"]["greed"] * 9, "risk"):
-        w.transfer("player", "xiaoli", 30)
+    if w.roll(w.npcs[office.deputy(w)]["traits"]["greed"] * 9, "risk"):
+        w.transfer("player", office.deputy(w), 30)
         j["status"] = "normal"
         j["jail_until"] = 0
-        fid = w.add_fact("bribe", {"briber": "player", "guard": "xiaoli", "prisoner": jid}, place="yamen",
-                         secrecy="secret", importance=3, known_by=["xiaoli", jid])
+        fid = w.add_fact("bribe", {"briber": "player", "guard": office.deputy(w), "prisoner": jid}, place="yamen",
+                         secrecy="secret", importance=3, known_by=[office.deputy(w), jid])
         from .player import deed
 
         deed(w, fid)
@@ -1256,17 +1257,17 @@ def h_bribe_release(w, nid, jid):
         say(w, nid, f"{w.name(nid)}把錢收進袖子：「趁捕頭不在……快點。」")
     else:
         say(w, nid, f"{w.name(nid)}縮了縮脖子：「你、你想害死我啊？捕頭盯著呢。」")
-        w.adjust_opinion("zhao", "player", -5)
+        w.adjust_opinion(office.captain(w), "player", -5)
 
 
 def h_bail(w, nid, jid):
     j = w.npcs.get(jid)
     if not j or j["status"] != "jailed":
         return
-    w.transfer("player", "zhao", 50)
+    w.transfer("player", office.captain(w), 50)
     j["status"] = "normal"
     j["jail_until"] = 0
-    fid = w.add_fact("release", {"who": jid}, place="yamen", importance=2, known_by=[jid, "zhao"])
+    fid = w.add_fact("release", {"who": jid}, place="yamen", importance=2, known_by=[jid, office.captain(w)])
     w.adjust_opinion(jid, "player", 35)
     say(w, nid, f"{w.name(nid)}收了錢，開了木柵：「既然有人作保，就先放你出去。」")
 

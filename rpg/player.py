@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from . import office
 import math
 
 from . import act, behaviors, bonds, dialogue, herbs, market, night, outcomes, privshop, rapport, reactions, routes, trails, scene, scenery, sim, speech, street, townmap, views, vocation
@@ -235,7 +236,7 @@ def _available_actions(w: World) -> list[dict]:
         return pending_actions(w)
     if jailed(w):
         out = [act_("jail_wait", "在拘房裡熬過這一天", "here")]
-        if w.free("xiaoli") and p["money"] >= 30:
+        if w.free(office.deputy(w)) and p["money"] >= 30:
             out.append(act_("jail_bribe", "偷偷塞三十文給看守的衙役", "here"))
         return out
     clarify = [act_("do_opt:%d" % i, o["label"], "clarify") for i, o in act.live_options(w)]
@@ -537,10 +538,10 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     elif kind == "jail_wait":
         jail_day(w)
     elif kind == "jail_bribe":
-        w.transfer("player", "xiaoli", 30)
+        w.transfer("player", office.deputy(w), 30)
         p["jailed_until"] = 0
-        fid = w.add_fact("bribe", {"briber": "player", "guard": "xiaoli", "prisoner": "player"}, place="yamen",
-                         secrecy="secret", importance=3, known_by=["xiaoli"])
+        fid = w.add_fact("bribe", {"briber": "player", "guard": office.deputy(w), "prisoner": "player"}, place="yamen",
+                         secrecy="secret", importance=3, known_by=[office.deputy(w)])
         deed(w, fid)
         sim.beat(w, "action", f"{T.seen_name(w, 'xiaoli')}左右看了看，把錢收進袖子裡，悄悄拉開了木柵：「快走，就當我沒看見。」")
     elif kind == "inventory":
@@ -866,7 +867,8 @@ def look_line(w: World, nid: str, who: str | None = None) -> str:
         return f"{who}已經睡下了"
     if closed_up(w, nid):
         return f"{who}{speech.pick(w, f'_act:{nid}', NIGHT_HOME_ACTIVITY)}"
-    acts = T.ACTIVITY.get(n.get("voice_key", nid), {}).get(p["location"]) or T.PLACE_ACTIVITY.get(p["location"], ["站在一旁"])
+    acts = T.ACTIVITY.get(office.activity_key(w, nid, n.get("voice_key", nid)), {}).get(p["location"]) or \
+        T.PLACE_ACTIVITY.get(p["location"], ["站在一旁"])
     doing = speech.pick(w, f"_act:{nid}", acts)
     if dem in ("看不出什麼異樣", "神情輕鬆"):
         return f"{who}{doing}"
@@ -1356,9 +1358,9 @@ def jail_day(w: World):
     p["jail_days"] = n + 1
     pool = JAIL_DAYS[min(n, len(JAIL_DAYS) - 1)]
     sim.beat(w, "action", speech.pick(w, "_jail", pool))
-    sounds = [x for x in JAIL_SOUNDS if ("{zhao}" not in x or w.free("zhao")) and ("{li}" not in x or w.free("xiaoli"))]
+    sounds = [x for x in JAIL_SOUNDS if ("{zhao}" not in x or w.free(office.captain(w))) and ("{li}" not in x or w.free(office.deputy(w)))]
     if speech.chance(w, "_jail", 70):
-        sim.beat(w, "ambient", T.fill(speech.pick(w, "_jail_sound", sounds), zhao=T.seen_name(w, "zhao"), li=T.seen_name(w, "xiaoli")))
+        sim.beat(w, "ambient", T.fill(speech.pick(w, "_jail_sound", sounds), zhao=T.seen_name(w, office.captain(w)), li=T.seen_name(w, office.deputy(w))))
     sim.advance_to_next_dawn(w)
     check_release(w)
     if not jailed(w):

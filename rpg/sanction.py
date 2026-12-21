@@ -56,10 +56,10 @@ SUSPEND_DAYS = 5           # 第一次：停差扣俸幾天
 DISMISS_AFTER = 2          # 第幾次被查到就丟差事
 
 
-def _patrol():
-    from . import night
+def _patrol(w):
+    from . import office
 
-    return night.PATROL
+    return office.patrol(w)
 
 
 def on_duty(w, nid: str) -> bool:
@@ -136,7 +136,7 @@ def guards_at(w, loc, exclude=()) -> list[str]:
     from .player import asleep
 
     out = []
-    for g in _patrol():
+    for g in _patrol(w):
         n = w.npcs.get(g)
         if not n or g in exclude or n["status"] != "normal" or n.get("bedridden") or not on_duty(w, g):
             continue
@@ -149,12 +149,12 @@ def spot(w, fid: str):
     """A：出事的地方有巡檢所的人在，擲骰當場扣人；扣了就照 B 賠、照 D 記一筆。"""
     f = w.facts[fid]
     who = offender_of(f)
-    if who in (None, "player") or who not in w.npcs or who in _patrol() or handled(w, fid):
+    if who in (None, "player") or who not in w.npcs or who in _patrol(w) or handled(w, fid):
         return
     n = w.npcs[who]
     if n["status"] != "normal":
         return
-    if f["type"] == "theft" and not any(g in w.npcs[g]["knows"] and fid in w.npcs[g]["knows"] for g in _patrol()):
+    if f["type"] == "theft" and not any(g in w.npcs and fid in w.npcs[g]["knows"] for g in _patrol(w)):
         return      # 偷到手而沒被看見：只有巡的人親眼看到才當場扣（其他照舊等失主報案）
     guards = guards_at(w, f["place"], exclude=(who,))
     if not guards:
@@ -238,7 +238,7 @@ def watch_officers(w):
         f = w.facts.get(f"f{i}")
         if not f or not f["truth"] or f["type"] not in AUDIT_TYPES:
             continue
-        if f["roles"].get(AUDIT_TYPES[f["type"]]) in _patrol():
+        if f["roles"].get(AUDIT_TYPES[f["type"]]) in _patrol(w):
             watch.append(f["id"])
     w.flags["_audit_seq"] = w.fact_seq
 
@@ -258,7 +258,7 @@ def audit(w):
         n = w.npcs.get(g)
         if not n or n["status"] == "dead" or n.get("dismissed"):
             continue
-        knowers = sum(1 for o, on in w.npcs.items() if o not in _patrol() and on["status"] != "dead" and fid in on["knows"])
+        knowers = sum(1 for o, on in w.npcs.items() if o not in _patrol(w) and on["status"] != "dead" and fid in on["knows"])
         pct = clamp(AUDIT_BASE + knowers * AUDIT_PER_KNOWER, 0, AUDIT_HI)
         if not w.roll(pct, "risk", hi=AUDIT_HI):
             keep.append(fid)
@@ -272,11 +272,14 @@ def discipline(w, g: str, fid: str):
     times = len([s for s in n.get("sanctions", ()) if s.get("kind") == "officer"]) + 1
     dismissed = times >= DISMISS_AFTER
     if dismissed:
+        from . import office
+
         n["dismissed"] = True
+        office.vacate(w, g)
     else:
         n["suspended_until"] = w.day + SUSPEND_DAYS
     did = w.add_fact("officer_disciplined", {"who": g}, place="yamen", data={"dismissed": dismissed},
-                     importance=4, causes=[fid], known_by=[o for o in _patrol() if o in w.npcs])
+                     importance=4, causes=[fid], known_by=[o for o in _patrol(w) if o in w.npcs])
     w.flags.setdefault("_town_news", []).append(did)
     record(w, g, "officer", did)
     note_record(w, g, did)

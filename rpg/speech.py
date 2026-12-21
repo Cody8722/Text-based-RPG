@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from . import office
 import random
 
 from .content import text as T
@@ -239,6 +240,8 @@ SPOKEN = {
                "{guard}{when}把{suspect}抓進了拘房"],
     "release": ["{who}{when}從拘房放出來了", "{who}{when}出了巡檢所"],
     "officer_disciplined": ["{who}{when}被上頭查了，差事給停了", "聽說{who}{when}的事傳到了縣裡，被罰了"],
+    "officer_reinstated": ["{who}{when}又回巡檢所當差了", "聽說{who}{when}把丟了的差事又要了回來"],
+    "officer_appointed": ["{when}縣裡派{who}接了{former}的差事", "巡檢所{when}換了人，現在是{who}在當差"],
     "bribe": ["{briber}塞了錢給{guard}，{prisoner}才從拘房出來的"],
     "trail_seen": ["有人{when}看見{who}從那一帶匆匆走過"],
     "private_shop": ["{who}{when}在家裡偷偷做起買賣，沒報官", "聽說{who}在家裡私下開了個小攤子"],
@@ -937,7 +940,7 @@ def deed_remark(w, nid) -> str | None:
     remarked[key] = len(mine)
     latest = mine[-1]
     involved = nid in latest["roles"].values() or any(n["knows"].get(f["id"], {}).get("src") == "witness" for f in mine)
-    role_guard = nid in ("zhao", "xiaoli") and key == "crime:player"
+    role_guard = nid in office.patrol(w) and key == "crime:player"
     if not (involved or role_guard or chance(w, nid, 30 + n["traits"]["gossip"] * 5 + abs(w.opinion(nid, "player")) / 3)):
         return None
     name = w.name(nid)
@@ -947,9 +950,9 @@ def deed_remark(w, nid) -> str | None:
         arrested = any(f["type"] == "arrest" for f in mine)
         if any(f["roles"].get("victim") == nid for f in mine):
             return f"{name}一見是你，臉就沉了下來：{pick(w, nid, VICTIM_OF_PLAYER)}"
-        if arrested and nid == "zhao":
+        if arrested and nid == office.captain(w):
             return f"{name}斜眼看你：{pick(w, nid, GUARD_AFTER)}"
-        if arrested and nid == "xiaoli":
+        if arrested and nid == office.deputy(w):
             return f"{name}咧嘴一笑：{pick(w, nid, JAILER_AFTER)}"
     if kind == "thwarted":
         # 被玩家攔下、勸住的人：不會反過來誇玩家講義氣
