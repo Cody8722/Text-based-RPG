@@ -7,9 +7,10 @@
   python -m rpg.cli playcheck [--seeds 10 --days 30 --policy random,honest --json out.json]   腳本化試玩，檢查可玩標準
   python -m rpg.cli herbs --seeds 100 --days 60 [--bg escort,scholar]   上山採藥：採到幾把、採錯率、熟練（只印數字）
   python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
+  python -m rpg.cli footfall --seed 42 --days 10 [--day 9] [--policy work]   人流熱力圖：某天各坊各時辰的進出與停留（上帝視角）
   python -m rpg.cli mapgen --seed 7 [--svg 地圖.svg] [--log] [--json 地圖.json]   長一個鎮的地圖看看（不碰世界）
   python -m rpg.cli mapgen --check 1000 [--first-seed 1]   硬條件、重抽次數、生成時間的統計
-  econ、playcheck、scenes、flows、herbs、mapgen 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  econ、playcheck、scenes、flows、herbs、mapgen、footfall 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -226,6 +227,36 @@ def cmd_flows(a):
             f.write(text + "\n")
 
 
+def cmd_footfall(a):
+    """跑一局（腳本玩家照 econ 的方式過日子），印某天各坊各時辰的人流表。"""
+    from . import econ, footfall, holdout, player as P
+    from .world import new_world
+
+    try:
+        holdout.refuse("footfall", [a.seed], a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    w = new_world(a.seed, a.bg)
+    if not footfall.active(w):
+        print("這一局沒有地圖（舊鎮），不記人流。")
+        return
+    start, state, steps = w.day, {}, 0
+    while w.day - start < a.days and steps < a.days * 120:
+        steps += 1
+        try:
+            P.perform(w, econ.choose(w, a.policy, state))
+        except P.ActionError:
+            P.perform(w, "wait")
+    shown = a.day if a.day else w.display_day(w.day) - 1
+    day = shown + w.day_offset
+    if day not in footfall.days(w):
+        kept = [w.display_day(d) for d in footfall.days(w)]
+        print(f"第 {shown} 日沒有紀錄（只留最近 {footfall.KEEP_DAYS} 天；有紀錄的顯示日：{kept[0]}～{kept[-1]}）")
+        return
+    print("\n".join(footfall.table_lines(w, day)))
+
+
 def cmd_mapgen(a):
     import json
     import time
@@ -298,7 +329,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen}[a.cmd](a)
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -351,6 +382,13 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--out", default="", help="另外把報告寫成 Markdown 檔")
     f.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     f.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    ff = sub.add_parser("footfall")
+    ff.add_argument("--seed", type=int, default=42)
+    ff.add_argument("--days", type=int, default=10, help="玩家抵達後跑幾天")
+    ff.add_argument("--day", type=int, default=0, help="印哪一天（玩家看到的第幾日；抵達前是 0 或負的）；預設最後一個跑完的整天")
+    ff.add_argument("--bg", default="peddler", help="玩家出身")
+    ff.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    ff.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")

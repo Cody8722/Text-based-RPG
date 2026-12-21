@@ -247,6 +247,9 @@ def period_tick(w: World):
     bonds.period_hook(w)
     dun_hook(w)
     trails.sync_places(w)            # 這個時辰各人做完自己的事：換了地方的記下去向（不碰亂數）
+    from . import footfall
+
+    footfall.record(w)               # 人流熱力圖：各坊這個時辰的進、出、停留（只記錄、不碰亂數）
     ambient(w)
 
 
