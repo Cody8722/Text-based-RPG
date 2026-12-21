@@ -112,12 +112,13 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3", "C1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字",
+                "C1": "傳聞串事分得清誰做了什麼"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -495,6 +496,8 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             if w.day != before["day"]:
                 _check_pins(run, w)
             _check_told_party(run, w, beats, aid)
+            # ---- C1
+            _check_chains(run, w, raw, aid)
             # ---- R5
             _check_when(run, w, raw, aid, before["knows"], state, v["actions"])
             # ---- L1
@@ -1165,6 +1168,47 @@ def _check_told_party(run: Run, w, beats, aid: str):
         m = re.match(r"你跟[^：「]{1,8}說：「(?P<said>[^」]*)」", b["text"])
         if m and nid in w.facts[fid]["roles"].values() and _names_listener(w, nid, m.group("said")):
             run.flag("R6", "「告訴」當事人本人卻用第三人稱叫他", text=b["text"][:160], action=aid, day=w.day)
+
+
+# C1：好幾件事串成一句時，一段沒寫主詞（「前陣子被捕頭抓進巡檢所了」「關了幾天」）
+BARE_SEG = re.compile(r"^(?:後來|前陣子|前幾天|昨天|前天|今天|剛才)?(?:被|關了幾天)")
+
+
+def _check_chains(run: Run, w, beats, aid: str):
+    """C1：傳聞把好幾件事串成一句（speech._chain 記下的每一段）。分號後的段落換了一件事
+    （另一筆失竊、另一個苦主，照每段說到的事實由這裡自己對）就要另起一句，不能用分號、不能用「也」接進來；
+    沒寫主詞的段落只能緊接在同一個主詞後面——否則讀起來像說話的人或失主被抓。"""
+    from . import speech
+
+    for b in beats:
+        text = b.get("text") or ""
+        for ch in (b.get("tag") or {}).get("chains") or []:
+            segs = ch.get("segs") or []
+            said, prev = set(), None
+            for g in segs:
+                cases = set()
+                for fid in g.get("facts") or []:
+                    if fid in w.facts:
+                        cases |= speech.event_cases(w, w.facts[fid])
+                t = g.get("text") or ""
+                other = bool(cases and said and not cases & said)
+                sample = dict(seg=t[:80], text=text[:200], action=aid, day=w.day)
+                if t and t not in text:
+                    pass                  # 這一串沒出現在這個片段裡（替別處產生的）：不看
+                elif prev is None:
+                    if BARE_SEG.match(t):
+                        run.flag("C1", "串事的第一段就沒有主詞", **sample)
+                else:
+                    if other and g.get("join") == "；":
+                        run.flag("C1", "分號後接了另一個苦主的事，沒有另起一句", **sample)
+                    if other and "也" in t[:12] + t[-10:] and g.get("join") != "。":
+                        run.flag("C1", "用「也」把另一件事接進來", **sample)
+                    if BARE_SEG.match(t) and (other or prev.get("subj") != ch.get("about")):
+                        run.flag("C1", "分號後換了主詞卻沒帶出來", **sample)
+                if "也從身上" in t or t.startswith("的錢"):
+                    run.flag("C1", "搜回錢沒說從誰身上", **sample)
+                said |= cases
+                prev = g
 
 
 GONE_TYPES = P.GONE_TYPES                          # R4：被抓走、死了、逃了

@@ -52,6 +52,7 @@ TAG_KEYS = {"what", "night", "goal", "place", "who",
             "mentions",      # 點了誰：[{id, how: name/role, text, at, quoted}]
             "facts",         # 說到哪幾件事（fid）
             "whens",         # 用了哪個時間詞：[[詞, 那件事的 fid]]
+            "chains",        # 好幾件事串成一句時，每一段講誰、講哪幾件事、怎麼接上（speech._chain；playcheck C1 讀）
             "claims",        # 照條件挑的描寫說了什麼：[[哪個地方, 條件（人數階 lo/hi、open、night……）, 那一截文字]]
             "opening",       # 用了場面開場的句型（場面或事實的種類）
             "bystander",     # 旁人反應出自哪一種場面的反應表

@@ -443,9 +443,23 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
     solved = [f for f in facts if f["type"] == "case_solved"]
     outs = [f for f in facts if f["type"] in ("release", "bribe")]
     stops = [f for f in facts if f["type"] == "thief_stopped"]
-    parts = []
+    segs = []      # 串起來的每一段：說了什麼、主詞是誰、講的是哪一筆失竊（哪個苦主）
+
+    def add(text, fs, subj=None, bare=False):
+        """bare＝這一段沒寫主詞（「後來被捕頭抓進巡檢所了」），主詞是 subj；接的時候前一段主詞不同就補上。"""
+        if text:
+            segs.append({"text": text, "subj": subj, "bare": bare, "facts": [f["id"] for f in fs],
+                         "cases": set().union(*(event_cases(w, f) for f in fs)) if fs else set()})
+
+    def apart(fs) -> bool:
+        """這幾件事跟前面說過的是不同的失竊、不同的苦主：另起一句，不用分號接、不用「也」。"""
+        cs = set().union(*(event_cases(w, f) for f in fs)) if fs else set()
+        said = set().union(*(g["cases"] for g in segs)) if segs else set()
+        return bool(cs and said and not cs & said)
+
     if len(steals) == 1:
-        parts.append(spoken(w, steals[0], timed=timed, owner=owner, speaker=speaker, listener=listener))
+        t = spoken(w, steals[0], timed=timed, owner=owner, speaker=speaker, listener=listener)
+        add(t, steals, subj=subject if _leads_with(w, t, s, steals[0], timed) else None)
     elif steals:
         refs = [f["roles"].get("victim") for f in steals]
         victims = _names(n, refs)
@@ -462,7 +476,7 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
             tpl += f"，光是當場被逮住就有{cn(len(caught))}回"
         elif len(caught) == 1 and len(steals) > 1:
             tpl += "，有一回還被當場逮住"
-        parts.append(tpl)
+        add(tpl, steals, subj=subject)
         solved = [f for f in solved if f["roles"].get("victim") not in refs]     # 搜回來的錢上面已經說了
     # 同一個人、同一段對話裡，同一筆失竊不講出兩個犯人：自己認定（或剛說過）是別人拿的，聽來的指認就當成「別人的說法」帶過
     doubted = list(contested)
@@ -484,49 +498,115 @@ def _crime_text(w, facts, speaker, listener, subject, timed, owner) -> str:
         if len(accs) == 1:
             a = accs[0]
             if steals and a["roles"].get("accuser") == speaker:
-                parts.append(f"我看，偷{n(a['roles'].get('victim'))}錢的八成也是{s}")
+                add(f"我看，偷{n(a['roles'].get('victim'))}錢的八成也是{s}", [a])
             elif steals:
-                parts.append(f"{n(a['roles'].get('accuser'))}還說，偷{n(a['roles'].get('victim'))}錢的也是{s}")
+                acc, vic = a["roles"].get("accuser"), a["roles"].get("victim")
+                whose = "自己" if acc == vic else n(vic)      # 「馮員外還說，偷馮員外錢的也是小虎」
+                add(f"{n(acc)}還說，偷{whose}錢的也是{s}", [a])
             else:
-                parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
+                add(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener), [a])
         else:
             victims = _names(n, [a["roles"].get("victim") for a in accs])
-            parts.append(f"好幾個人都說，{victims}丟的錢跟{s}脫不了關係")
+            add(f"好幾個人都說，{victims}丟的錢跟{s}脫不了關係", accs)
     if len(doubted) == 1:
         a, mine = doubted[0]
         acc, vic = a["roles"].get("accuser"), a["roles"].get("victim")
         who = "有人" if acc in (None, speaker) else n(acc)
         whose = "自己" if acc == vic and acc not in (None, speaker) else n(vic)
-        parts.append(pick(w, owner, [f"{who}說{whose}丟的錢是{s}拿的——可照我知道的，那是{n(mine)}幹的",
-                                     f"也有人把{n(vic)}丟的錢算到{s}頭上，我看是{n(mine)}"]))
+        add(pick(w, owner, [f"{who}說{whose}丟的錢是{s}拿的——可照我知道的，那是{n(mine)}幹的",
+                            f"也有人把{n(vic)}丟的錢算到{s}頭上，我看是{n(mine)}"]), [a])
     elif doubted:
         victims = _names(n, [a["roles"].get("victim") for a, _ in doubted])
-        parts.append(f"也有人把{victims}丟的錢算到{s}頭上——可照我知道的，不是這麼回事")
+        add(f"也有人把{victims}丟的錢算到{s}頭上——可照我知道的，不是這麼回事", [a for a, _ in doubted])
     if arrests:
         a = arrests[-1]
         out_after = [o for o in outs if o["day"] >= a["day"]]
         guard = n(a["roles"].get("guard"))
+        how = ""
         if out_after:
-            o = out_after[-1]
-            how = "是有人塞了錢才放的" if o["type"] == "bribe" else "已經放出來了"
-            parts.append(f"{'後來' if parts else ''}被{guard}抓進巡檢所關了幾天，{how}")
-        elif parts:
-            parts.append(f"{when_of(w, a) if timed else '後來'}被{guard}抓進巡檢所了")
+            how = "是有人塞了錢才放的" if out_after[-1]["type"] == "bribe" else "已經放出來了"
+        if segs and apart([a]):
+            # 被抓是為了另一個苦主的事：另起一句，照抓人那條事實說（帶罪名），不接在前面那件事後面
+            add(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener), [a])
+            if how:
+                add(f"關了幾天，{how}", [], subj=subject, bare=True)
+        elif how:
+            add(f"{'後來' if segs else ''}被{guard}抓進巡檢所關了幾天，{how}", [a], subj=subject, bare=True)
+        elif segs:
+            add(f"{when_of(w, a) if timed else '後來'}被{guard}抓進巡檢所了", [a], subj=subject, bare=True)
         else:
-            parts.append(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener))
+            add(spoken(w, a, timed=timed, owner=owner, speaker=speaker, listener=listener), [a])
     elif outs:
-        parts.append(spoken(w, outs[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
+        add(spoken(w, outs[-1], timed=timed, owner=owner, speaker=speaker, listener=listener), [])
     if solved:
-        if arrests or parts:
-            parts.append(f"{n(solved[-1]['roles'].get('victim'))}的錢也從身上搜回來了")
+        sv = solved[-1]
+        if not segs or apart([sv]):
+            # 搜回來的是另一個苦主的錢：自己一句、照破案那條事實說，不用「也」接進前一件事
+            add(spoken(w, sv, timed=timed, owner=owner, speaker=speaker, listener=listener), [sv])
         else:
-            parts.append(spoken(w, solved[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
+            same = bool(arrests) and bool(event_cases(w, sv) & event_cases(w, arrests[-1]))
+            add(f"{n(sv['roles'].get('victim'))}的錢{'也' if same else '後來'}從{s}身上搜回來了", [sv])
     if stops and not caught:
         # 扒手被旁人攔下（street.py）：知道當場逮住那一條的，上面已經說了是誰攔的；只知道「有人攔下了賊」的照這一條說
-        parts.append(spoken(w, stops[-1], timed=timed, owner=owner, speaker=speaker, listener=listener))
-    out = "；".join(p for p in parts if p)
+        add(spoken(w, stops[-1], timed=timed, owner=owner, speaker=speaker, listener=listener), [stops[-1]])
+    out = _chain(w, segs, s, subject)
     # 這個故事裡的事上面都沒說到（不認得的類型）：照最新一條的事實句說，一件事的說法不會是空的
     return out or spoken(w, facts[-1], timed=timed, owner=owner, speaker=speaker, listener=listener)
+
+
+def event_cases(w, f: dict) -> set:
+    """這件事是哪一筆失竊、哪個苦主的事（串事時分清是不是同一件）：{原始偷竊的 fid, "v:苦主"}；認不出來就是空的。
+    抓人的事照它的起因（哪一筆案子）算；放出來、塞錢放人不單獨算（跟著那次抓人）。"""
+    if f["type"] == "arrest":
+        c = next((w.facts[x] for x in f.get("causes") or [] if x in w.facts), None)
+        if not c:
+            return set()
+        if c["type"] == "theft_report" and c["data"].get("crime") in w.facts:
+            c = w.facts[c["data"]["crime"]]
+        f = c
+    out = set()
+    if f["type"] in ("theft", "caught_stealing", "thief_stopped"):
+        out.add(w.root_fact(f["id"])["id"])
+    elif f["type"] in ("accusation", "case_solved", "theft_report"):
+        k = claim_key(w, f)
+        if k and not k.startswith("loss:"):
+            out.add(k)
+    elif f["type"] in ("release", "bribe"):
+        return out
+    v = f["roles"].get("victim") or (f["roles"].get("target") if f["type"] == "thief_stopped" else None)
+    if v:
+        out.add(f"v:{v}")
+    return out
+
+
+def _leads_with(w, text: str, name: str, f: dict, timed: bool) -> bool:
+    """這句話開頭就是 name（前面頂多一個時間詞）：主詞就是他，下一段沒寫主詞也接得上。"""
+    if text.startswith(name):
+        return True
+    return timed and text.startswith(when(w, event_day(w, f)) + name)
+
+
+def _chain(w, segs: list[dict], s: str, subject) -> str:
+    """把一段段接成一句話。同一個苦主的事用分號接；換成另一個苦主的事另起一句。
+    沒寫主詞的那一段，只有緊接在同一個主詞後面才省略；否則把主詞帶回來（不會讀成說話的人、失主被抓）。"""
+    from . import tags
+
+    out, prev, said = "", None, set()
+    shown = []
+    for g in segs:
+        other = bool(g["cases"] and said and not g["cases"] & said)
+        text = g["text"]
+        if g["bare"] and (prev is None or other or prev["subj"] != g["subj"]):
+            text = s + text
+        join = "" if prev is None else ("。" if other else "；")
+        out += join + text
+        shown.append({"text": text, "join": join, "subj": g["subj"], "facts": g["facts"]})
+        said |= g["cases"]
+        prev = g
+    if len(shown) > 1:
+        # 句子標籤：每一段是講誰、講哪幾件事、怎麼接上的（playcheck C1 讀）
+        tags.note(w, out, chains={"about": subject, "segs": shown})
+    return out
 
 
 def steal_outcomes(w, n, steals, caught, solved, one_victim: bool) -> str:

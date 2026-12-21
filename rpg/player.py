@@ -1264,7 +1264,9 @@ def do_notices(w: World):
     if keys:
         items = [speech.story_text(w, [x for x in speech.story_facts(w, "player", k) if x["type"] in NOTICE_TYPES]
                                    or speech.story_facts(w, "player", k), owner="_notice") for k in keys]
-        sim.beat(w, "board", "告示牌上新貼了幾張告示：" + "；".join(items) + "。" if len(items) > 1 else
+        # 一張告示自己分了好幾句（另一個苦主的事另起一句，speech._chain）：張與張之間也用句號隔開
+        sep = "。" if any("。" in x for x in items) else "；"
+        sim.beat(w, "board", "告示牌上新貼了幾張告示：" + sep.join(items) + "。" if len(items) > 1 else
                  "告示牌上新貼了一張告示：" + items[0] + "。")
     else:
         sim.beat(w, "action", speech.pick(w, "_notice", ["告示牌上都是些舊告示，沒什麼新鮮事。",
