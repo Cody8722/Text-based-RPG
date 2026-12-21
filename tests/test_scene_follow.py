@@ -14,7 +14,7 @@ import unittest
 from support import check_invariants, new_world  # support 會把專案根目錄放進 sys.path
 from rpg import playcheck, scene, sim, street
 from rpg import player as P
-from test_street_scenes import opening, place_crowd, townsfolk
+from test_street_scenes import about_to_fall, opening, place_crowd, townsfolk
 
 SHAPES = playcheck._opening_shapes()
 
@@ -42,16 +42,11 @@ def quarrel(seed: int):
 def fall(seed: int):
     for s in range(300):
         w = opening(9)
-        folk = townsfolk(w)
-        nid = next(x for x in folk if w.npcs[x].get("home") not in ("street", "market"))
-        place_crowd(w, "street", [nid] + [x for x in folk if x != nid][:3])
-        w.npcs[nid]["symptom_until"] = w.day
-        w.npcs[nid]["health"] = 50
-        w.npcs[nid].pop("last_collapse_day", None)    # 開局前幾天倒過的人隔幾天內不會再倒；這裡要量的是倒下之後
+        nid = about_to_fall(w, "street", 3)
         w.rng.seed(seed * 1000 + s)
         if street.maybe_collapse(w, nid):
             return w, nid
-    raise AssertionError("倒不下去")
+    raise AssertionError("擲了 300 次都沒倒下")
 
 
 class QuarrelFollowTests(unittest.TestCase):

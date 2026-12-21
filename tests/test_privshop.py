@@ -247,6 +247,8 @@ class PatrolTests(unittest.TestCase):
         try:
             total = sum(n["money"] for n in w.npcs.values()) + w.player["money"]
             guards = {g: w.money(g) for g in privshop.night.PATROL}
+            wine = {g: w.npcs[g].get("goods", {}).get("wine", 0) for g in privshop.night.PATROL}
+            old_facts = set(w.facts)
             w.npcs[shop["who"]]["location"] = shop["loc"]
             privshop.patrol(w)
         finally:
@@ -257,8 +259,13 @@ class PatrolTests(unittest.TestCase):
         # 鎮上可能本來就有別家私店一起被巡到：看這一家的那條
         f = next(f for f in w.facts.values() if f["type"] == "private_shop_fined" and f["roles"]["who"] == shop["who"])
         self.assertIn(f["roles"]["guard"], privshop.night.PATROL)
-        seized = f["data"].get("seized", 0)
-        self.assertEqual(seized, w.npcs[f["roles"]["guard"]].get("goods", {}).get("wine", 0))
+        g = f["roles"]["guard"]
+        # 巡的人身上原本可能就有收過的酒，同一趟也可能收了別家：收進來的＝這一趟每家扣下的加起來
+        fines = [x for fid, x in w.facts.items() if fid not in old_facts and x["type"] == "private_shop_fined"
+                 and x["roles"]["guard"] == g]
+        self.assertGreater(f["data"].get("seized", 0), 0)
+        self.assertEqual(sum(x["data"].get("seized", 0) for x in fines),
+                         w.npcs[g].get("goods", {}).get("wine", 0) - wine[g])
 
     def test_keeper_stays_home_in_hours(self):
         w = new_world(5, "scholar")

@@ -106,24 +106,38 @@ class InterventionTests(unittest.TestCase):
         with self.assertRaises(player_mod.ActionError):
             player_mod.perform(w, f"pay_for:{lid}")
 
+    def _beating_world(self):
+        """一個討債的、一個欠債的都在鎮上走得動的世界（照當下世界挑人，不寫死種子裡的誰）。"""
+        from rpg import limits
+
+        w = new_world(11, "escort")
+        collector = "liu6"            # 錢三爺手下收帳的（劇本裡的身分，不是挑出來的）
+        if not w.free(collector):
+            self.fail(f"這個世界裡收帳的{collector}不在鎮上（{w.npcs[collector]['status']}），測不了當街討債")
+        debtors = [n for n, x in sorted(w.npcs.items()) if w.free(n) and n not in (collector, "qian", "player")
+                   and not limits.is_child(w, n) and not x.get("bedridden") and not x.get("traveler")]
+        if not debtors:
+            self.fail("這個世界找不到在鎮上走得動、可以欠債挨打的人")
+        return w, collector, debtors[0]
+
     def test_beating_intervention_choices_have_different_consequences(self):
         outcomes = {}
         for choice in ("pay", "watch"):
-            w = new_world(11, "escort")
+            w, collector, debtor = self._beating_world()
             self.w = w
             for ln in list(w.loans.values()):
-                if ln["borrower"] == "zhou":
+                if ln["borrower"] == debtor:
                     ln["status"] = "repaid"
-            lid, fid = self._overdue_loan()
-            w.npcs["zhou"]["location"] = w.player["location"]
-            w.npcs["zhou"]["money"] = 5     # 身上沒錢可搜：討債的搜身拿多少看性子，有錢就可能當場還清
+            lid, fid = self._overdue_loan(borrower=debtor)
+            w.npcs[debtor]["location"] = w.player["location"]
+            w.npcs[debtor]["money"] = 5     # 身上沒錢可搜：討債的搜身拿多少看性子，有錢就可能當場還清
             w.player["money"] = 500
-            sim.open_pending_beating(w, "liu6", "zhou", w.player["location"], w.loans[lid], mode="beat")
+            sim.open_pending_beating(w, collector, debtor, w.player["location"], w.loans[lid], mode="beat")
             ids = {a["id"] for a in player_mod.available_actions(w)}
             self.assertTrue(ids <= {"pend:stop", "pend:pay", "pend:talk", "pend:watch"}, "only intervention choices while pending")
-            hp = w.npcs["zhou"]["health"]
+            hp = w.npcs[debtor]["health"]
             player_mod.perform(w, f"pend:{choice}")
-            outcomes[choice] = (w.loans[lid]["status"], w.npcs["zhou"]["health"] < hp)
+            outcomes[choice] = (w.loans[lid]["status"], w.npcs[debtor]["health"] < hp)
         self.assertEqual(outcomes["pay"], ("repaid", False))
         self.assertEqual(outcomes["watch"], ("open", True))
 
