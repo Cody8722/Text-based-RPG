@@ -1,7 +1,7 @@
 """坊門過夜（第六輪試玩第 19 項，Cody 選 BCD）。
 
 B：入夜快過去時，玩家醒著就看得到坊門快關的樣子——從世界狀態讀出來（鐘點、眼前誰要過坊、落腳處隔不隔坊門），
-   只寫旁白、不擲骰、不改世界。
+   只寫旁白、不擲骰、不改世界。第七輪：在玩家動手前說（這一步會跨過上閂也先說），做的時候門關了就照實交代。
 C：關在坊門外多兩條路：塞錢給守門的、就近求借宿。成不成都擲骰（roll_logged），錢從玩家身上進對方口袋。
 D：整夜沒睡的隔天體力打折（market.vigor），做活另擲一次失手（market.effort，roll_logged）。
 """
@@ -70,18 +70,59 @@ def far_from_bed(w):
 
 class DuskSignTests(unittest.TestCase):
     def test_signs_at_dusk_once_per_stage(self):
+        """一格一格往前、每一步動手前看一次：暮鼓兩通各說一次，第一通在剩半個時辰時。"""
         w = new_world(42, "scholar")
         to_period(w, 4)
         far_from_bed(w)
         mark = len(w.feed)
-        sim.advance(w, TICKS_PER_PERIOD)       # 走完入夜
+        for _ in range(TICKS_PER_PERIOD):
+            night.dusk_before(w, "look")
+            sim.advance(w, 1)
         signs = [b for b in w.feed[mark:] if (b.get("tag") or {}).get("what") == "dusk_sign"]
         self.assertEqual(len(signs), len(night.DUSK_SIGNS))
         self.assertTrue(all("暮鼓" in b["text"] for b in signs))
         self.assertIn("半個時辰", signs[0]["text"])
         mark = len(w.feed)
-        sim.advance(w, TICKS_PER_PERIOD * 2)
+        for _ in range(TICKS_PER_PERIOD * 2):
+            night.dusk_before(w, "look")
+            sim.advance(w, 1)
         self.assertFalse([b for b in w.feed[mark:] if (b.get("tag") or {}).get("what") == "dusk_sign"])
+
+    def test_time_passing_alone_says_nothing(self):
+        """提醒只在玩家動手前說，不在時間推進的半途插進來（那時候讀到，門可能已經關了）。"""
+        w = new_world(42, "scholar")
+        to_period(w, 4)
+        far_from_bed(w)
+        mark = len(w.feed)
+        sim.advance(w, TICKS_PER_PERIOD)
+        self.assertFalse([b for b in w.feed[mark:] if (b.get("tag") or {}).get("what") == "dusk_sign"])
+
+    def test_warns_before_an_action_that_crosses_the_shut(self):
+        """這一步會跨過上閂那一刻：動手前先說還剩多久（照實的格數），做完說門上了閂；
+        「再過……上閂」那一句的時刻門一定還開著。"""
+        for into in range(TICKS_PER_PERIOD - night.DUSK_SIGNS[0] + 1, TICKS_PER_PERIOD):
+            w = new_world(42, "scholar")
+            to_period(w, 4, into)
+            far_from_bed(w)
+            w.player.pop("walk", None)
+            left = night.ticks_to_shut(w)
+            self.assertLess(left, player_mod.COST["wait"] + 1)
+            beats = player_mod.perform(w, "wait")
+            whats = [(b.get("tag") or {}).get("what") for b in beats]
+            self.assertIn("dusk_sign", whats)
+            self.assertIn("dusk_shut", whats)
+            self.assertLess(whats.index("dusk_sign"), whats.index("dusk_shut"))
+            sign = beats[whats.index("dusk_sign")]
+            self.assertLess(sign["tick"], w.clock - w.clock % TICKS_PER_PERIOD)
+            self.assertIn(player_mod.time_label(left), sign["text"])
+            self.assertNotIn("dusk_sign", whats[whats.index("dusk_shut"):])
+
+    def test_no_shut_line_when_action_ends_before(self):
+        w = new_world(42, "scholar")
+        to_period(w, 4, 0)
+        far_from_bed(w)
+        beats = player_mod.perform(w, "look")
+        self.assertNotIn("dusk_shut", [(b.get("tag") or {}).get("what") for b in beats])
 
     def test_signs_do_not_touch_the_world(self):
         """徵兆只讀狀態：不碰 world.rng，不改世界雜湊（措辭記性在 World.text）。"""
@@ -91,7 +132,7 @@ class DuskSignTests(unittest.TestCase):
         w.clock += 1
         rng, h = w.rng.getstate(), w.state_hash()
         n = len(w.feed)
-        night.dusk(w)
+        night.dusk_before(w, "look")
         self.assertEqual(len(w.feed), n + 1)
         self.assertEqual(w.rng.getstate(), rng)
         self.assertEqual(w.state_hash(), h)
@@ -105,7 +146,7 @@ class DuskSignTests(unittest.TestCase):
         for nid in w.present_npcs(bed):
             w.npcs[nid]["location"] = None
         n = len(w.feed)
-        night.dusk(w)
+        night.dusk_before(w, "look")
         self.assertEqual(len(w.feed), n)
 
     def test_no_signs_while_asleep_or_jailed(self):
@@ -114,7 +155,7 @@ class DuskSignTests(unittest.TestCase):
         far_from_bed(w)
         w.player["sleeping"] = True
         n = len(w.feed)
-        night.dusk(w)
+        night.dusk_before(w, "look")
         self.assertEqual(len(w.feed), n)
 
     def test_says_whether_you_can_make_it(self):
@@ -130,7 +171,7 @@ class DuskSignTests(unittest.TestCase):
                 bed = "inn" if w.player["money"] >= market.inn_price(w) else "temple"
                 way = night.route_gates(w, here, bed) if here != bed else None
                 n = len(w.feed)
-                night.dusk(w)
+                night.dusk_before(w, "look")
                 text = w.feed[-1]["text"] if len(w.feed) > n else ""
                 if way and way[0]:
                     if way[1] <= night.DUSK_SIGNS[0]:
@@ -157,7 +198,7 @@ class DuskSignTests(unittest.TestCase):
                 if going:
                     w.player["location"] = here
                     w.text.pop("dusk", None)
-                    night.dusk(w)
+                    night.dusk_before(w, "look")
                     self.assertIn("收拾起東西", w.feed[-1]["text"])
                     return
         self.fail("沒有碰到要過坊的人")

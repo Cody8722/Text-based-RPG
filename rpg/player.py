@@ -460,6 +460,8 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
     why = bonds.why_of(action_id)
     shared = bonds.shared_targets(w, action_id, partner)   # 真的一起經歷了一件事的人（不是光聊天）
     see_faces(w)
+    start = w.clock
+    warned = night.dusk_before(w, action_id)     # 坊門快上閂了：在動手之前說（會跨過上閂那一刻也先說）
     if kind not in ("goto", "walk_on", "pend"):
         routes.stop(w)                  # 做了別的事（或喊停）：自動走就停了
     if kind == "goto":
@@ -546,6 +548,7 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         sim.beat(w, "action", f"{T.seen_name(w, 'xiaoli')}左右看了看，把錢收進袖子裡，悄悄拉開了木柵：「快走，就當我沒看見。」")
     elif kind == "inventory":
         sim.beat(w, "system", "你身上有" + ("、".join(carried_words(w)) or "什麼也沒有") + "。")
+    night.dusk_after(w, action_id, start, warned)  # 做的時候坊門上了閂：照實交代
     see_faces(w)
     partners = {x for x in (partner, p.get("talking_to")) if x} | involved
     for nid in shared:
@@ -1265,7 +1268,9 @@ def do_notices(w: World):
     if keys:
         items = [speech.story_text(w, [x for x in speech.story_facts(w, "player", k) if x["type"] in NOTICE_TYPES]
                                    or speech.story_facts(w, "player", k), owner="_notice") for k in keys]
-        sim.beat(w, "board", "告示牌上新貼了幾張告示：" + "；".join(items) + "。" if len(items) > 1 else
+        # 一張告示自己分了好幾句（另一個苦主的事另起一句，speech._chain）：張與張之間也用句號隔開
+        sep = "。" if any("。" in x for x in items) else "；"
+        sim.beat(w, "board", "告示牌上新貼了幾張告示：" + sep.join(items) + "。" if len(items) > 1 else
                  "告示牌上新貼了一張告示：" + items[0] + "。")
     else:
         sim.beat(w, "action", speech.pick(w, "_notice", ["告示牌上都是些舊告示，沒什麼新鮮事。",

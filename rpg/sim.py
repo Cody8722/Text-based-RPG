@@ -52,6 +52,7 @@ TAG_KEYS = {"what", "night", "goal", "place", "who",
             "mentions",      # 點了誰：[{id, how: name/role, text, at, quoted}]
             "facts",         # 說到哪幾件事（fid）
             "whens",         # 用了哪個時間詞：[[詞, 那件事的 fid]]
+            "chains",        # 好幾件事串成一句時，每一段講誰、講哪幾件事、怎麼接上（speech._chain；playcheck C1 讀）
             "claims",        # 照條件挑的描寫說了什麼：[[哪個地方, 條件（人數階 lo/hi、open、night……）, 那一截文字]]
             "opening",       # 用了場面開場的句型（場面或事實的種類）
             "bystander",     # 旁人反應出自哪一種場面的反應表
@@ -203,7 +204,6 @@ def advance(w: World, ticks: int):
             if w.clock % TICKS_PER_DAY == 0:
                 day_start(w)
             period_tick(w)
-        night.dusk(w)            # 入夜快過去了：坊門快關的樣子（只讀狀態、只寫旁白）
 
 
 def advance_to_next_dawn(w: World):
@@ -247,6 +247,9 @@ def period_tick(w: World):
     bonds.period_hook(w)
     dun_hook(w)
     trails.sync_places(w)            # 這個時辰各人做完自己的事：換了地方的記下去向（不碰亂數）
+    from . import footfall
+
+    footfall.record(w)               # 人流熱力圖：各坊這個時辰的進、出、停留（只記錄、不碰亂數）
     ambient(w)
 
 
