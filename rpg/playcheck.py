@@ -112,12 +112,12 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3", "D1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字", "D1": "暮鼓提醒趕在坊門關前"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -503,6 +503,8 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             _check_intent(run, w, state)
             # ---- N1
             _check_night_order(run, w, raw, aid, before["roll_last"], before["walk_dest"])
+            # ---- D1
+            _check_dusk(run, w, raw, aid)
             # ---- A5
             if kind in ("eat", "eat_credit", "alms_gruel") or (w.day != before["day"] and
                                                                  not w.player.get("hungry_days")):
@@ -1817,6 +1819,27 @@ def _check_night_order(run: Run, w, beats, aid: str, last_before, walk_dest=None
     for b in beats[dawn + 1:]:
         if _tag(b, "night"):
             run.flag("N1", "天亮之後的旁白還在講巡夜、夜禁", text=b["text"][:160], action=aid, day=w.day)
+
+
+def _shut_tick(tick: int) -> int:
+    """tick 那一天坊門上閂的那一刻。"""
+    from . import night
+
+    return tick - tick % TICKS_PER_DAY + night.GATE_SHUT[0] * TICKS_PER_PERIOD
+
+
+def _check_dusk(run: Run, w, beats, aid: str):
+    """D1：「再過……就要上閂」只能在門還開著的時候說；說了以後這一步做完門已經關了，
+    同一步裡後面要交代門上了閂（不然玩家讀到的最後一句坊門消息是假的）。看標籤與片段的 tick，不看措辭。"""
+    for i, b in enumerate(beats):
+        if _tag(b, "what") != "dusk_sign":
+            continue
+        shut = _shut_tick(b["tick"])
+        if b["tick"] >= shut:
+            run.flag("D1", "坊門已經關了，暮鼓還說再過一會兒才上閂", text=b["text"][:160], action=aid, day=w.day)
+            continue
+        if w.clock >= shut and not any(_tag(x, "what") == "dusk_shut" for x in beats[i + 1:]):
+            run.flag("D1", "提醒完這一步就跨過了關門，卻沒交代門已上閂", text=b["text"][:160], action=aid, day=w.day)
 
 
 def _check_stale_options(run: Run, w, actions, opts_since):

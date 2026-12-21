@@ -356,14 +356,20 @@ def gate_leave_text(w, here: str, aim: str) -> str:
 
 # ---------------------------------------------------------------- 天快黑：坊門快關了的樣子
 def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, way) -> str:
-    """入夜剩 left 格時看到、聽到的（night.dusk 讀完狀態才呼叫）。
-    stage：DUSK_SIGNS 的哪一通鼓；leaving：眼前收拾著要過坊的人；bed：今晚落腳處；way：(要過幾道坊門, 要走幾格) 或 None。"""
+    """離上閂剩 left 格時看到、聽到的（night.dusk_before 在玩家動手前讀完狀態才呼叫）。
+    stage：DUSK_SIGNS 的哪一通鼓（None＝鼓還沒擂，只是這一步會跨過上閂）；leaving：眼前收拾著要過坊的人；bed：今晚落腳處；way：(要過幾道坊門, 要走幾格) 或 None。"""
     from . import night
     from .content.locations import LOCATIONS
     from .player import time_label
 
     when = time_label(left)
-    if stage == night.DUSK_SIGNS[0]:
+    if stage is None and left <= night.DUSK_SIGNS[0]:
+        # 這一通鼓先前說過了，這一步做下去會跨過上閂那一刻：再說一次還剩多久
+        drum = f"暮鼓還擂著，坊門再過{when}就要上閂"
+    elif stage is None:
+        # 暮鼓還沒擂（這一步做下去會跨過上閂那一刻，動手前先算一算）
+        drum = f"離坊門上閂還有{when}"
+    elif stage == night.DUSK_SIGNS[0]:
         drum = ("隔著雨聲，" if w.weather == "雨" else "") + f"遠處擂起了暮鼓，一通接一通，坊門再過{when}就要上閂"
     else:
         drum = f"暮鼓的最後一通快擂完了，坊門再過{when}就要上閂"
@@ -382,6 +388,25 @@ def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, 
         else:
             parts.append(f"從這裡去{name}要過{gates}，照這腳程是趕不上關門了")
     return "。".join(parts) + "。"
+
+
+def dusk_shut_text(w, since: int, bed: str, way) -> str:
+    """這一步做的時候坊門上了閂（night.dusk_after 讀完狀態才呼叫）。since：上閂到現在幾格。"""
+    from .content.locations import LOCATIONS
+    from .player import time_label
+    from .world import TICKS_PER_PERIOD
+
+    if since <= 1:
+        head = "就在這時候，遠處坊門上了閂"
+    elif since < TICKS_PER_PERIOD:
+        head = f"坊門上閂已經有{time_label(since)}了"
+    else:
+        head = "坊門早就上了閂"
+    if way and way[0]:
+        name = LOCATIONS.get(bed, {}).get("name", "落腳的地方")
+        gates = "一道坊門" if way[0] == 1 else f"{_count(way[0])}道坊門"
+        return f"{head}，從這裡去{name}隔著{gates}。"
+    return f"{head}。"
 
 
 # ---------------------------------------------------------------- 關在門外：塞錢、借宿

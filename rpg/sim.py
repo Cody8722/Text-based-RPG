@@ -203,7 +203,6 @@ def advance(w: World, ticks: int):
             if w.clock % TICKS_PER_DAY == 0:
                 day_start(w)
             period_tick(w)
-        night.dusk(w)            # 入夜快過去了：坊門快關的樣子（只讀狀態、只寫旁白）
 
 
 def advance_to_next_dawn(w: World):
