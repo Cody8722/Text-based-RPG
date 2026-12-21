@@ -106,25 +106,36 @@ class MakeYourOwnTests(unittest.TestCase):
         self.assertNotIn("buy_iron", ids(w))
 
     def test_make_needs_both_materials_and_yields_a_crude_set(self):
-        made = failed = 0
-        for seed in range(1, 41):
-            w = opening(seed=seed, bg="escort")
+        """綁成、綁不成兩條路都走一遍：擲骰的結果由測試給（不靠 40 個種子剛好擲出幾成）。"""
+        for ok in (True, False):
+            w = opening(seed=1, bg="escort")
             at(w, "market", 1)
             herbs.inv(w)[herbs.WOOD] = 1
             self.assertNotIn("make_tools", ids(w), "no iron yet")
             herbs.inv(w)[herbs.IRON] = 1
             self.assertIn("make_tools", ids(w))
+            real = w.roll
+            seen = []
+
+            def roll(pct, kind, *a, **k):
+                if pct == herbs.MAKE_PCT and kind == "skill" and not seen:
+                    seen.append(pct)
+                    return ok
+                return real(pct, kind, *a, **k)
+
+            w.roll = roll
             player_mod.perform(w, "make_tools")
+            del w.roll
+            self.assertEqual(seen, [herbs.MAKE_PCT], "綁不綁得成擲一次骰")
             self.assertFalse(herbs.inv(w).get(herbs.WOOD), "the wood is used up either way")
-            if herbs.has_tools(w):
-                made += 1
+            if ok:
+                self.assertTrue(herbs.has_tools(w))
                 self.assertTrue(herbs.crude(w))
                 self.assertFalse(herbs.inv(w).get(herbs.IRON))
             else:
-                failed += 1
+                self.assertFalse(herbs.has_tools(w))
                 self.assertEqual(herbs.inv(w)[herbs.IRON], 1, "a split handle keeps the iron")
-        self.assertGreater(made, failed)
-        self.assertGreater(failed, 0)
+        self.assertGreater(herbs.MAKE_PCT, 50, "綁得成的時候比綁不成多")
 
     def test_crude_set_breaks_more_and_digs_less(self):
         res = {}

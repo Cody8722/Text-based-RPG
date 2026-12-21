@@ -13,7 +13,7 @@ from __future__ import annotations
 import unittest
 
 from support import check_invariants, new_world  # support 會把專案根目錄放進 sys.path
-from rpg import behaviors, scenestats, street
+from rpg import behaviors, scenestats, sim, street
 from rpg import player as P
 from rpg.game import intro_beats
 
@@ -41,6 +41,25 @@ def place_crowd(w, loc, nids, player_here=True):
         w.npcs[nid]["location"] = loc
     w.player["location"] = loc if player_here else ("gate" if loc != "gate" else "dock")
     w.player["talking_to"] = None
+
+
+def can_fall_at(w, loc: str) -> list[str]:
+    """眼前這個世界裡，此刻能在 loc 當街倒下的人：照規則的前提挑（不在自己家或床上、離上次倒下已過了冷卻），
+    不寫死哪個種子裡的哪一個人——世界換一輪，挑到的人跟著換。"""
+    return [x for x in townsfolk(w) if loc not in (w.npcs[x].get("home"), sim.bed(w.npcs[x]))
+            and w.day - w.npcs[x].get("last_collapse_day", -99) >= street.COLLAPSE_GAP]
+
+
+def about_to_fall(w, loc: str, crowd: int, player_here=True) -> str:
+    """挑一個能倒的人，連同幾個旁人放到 loc，讓他舊疾發作、身子虛。挑不到就明說為什麼。"""
+    cands = can_fall_at(w, loc)
+    if not cands:
+        raise AssertionError(f"這個世界第 {w.day} 天沒有人能在 {loc} 倒下（都在自己家附近，或 {street.COLLAPSE_GAP} 天內倒過）")
+    nid = cands[0]
+    place_crowd(w, loc, [nid] + [x for x in townsfolk(w) if x != nid][:crowd], player_here)
+    w.npcs[nid]["symptom_until"] = w.day
+    w.npcs[nid]["health"] = 50
+    return nid
 
 
 def total_money(w):
@@ -194,13 +213,7 @@ class CollapseTests(unittest.TestCase):
 
     def setup_fall(self, player_here=True):
         w = opening(9)
-        folk = townsfolk(w)
-        nid = next(x for x in folk if w.npcs[x].get("home") not in ("street", "market"))
-        place_crowd(w, "street", [nid] + [x for x in folk if x != nid][:2], player_here)
-        w.npcs[nid]["symptom_until"] = w.day
-        w.npcs[nid]["health"] = 50
-        w.npcs[nid].pop("last_collapse_day", None)    # 開局前幾天倒過的人隔幾天內不會再倒；這裡要量的是倒下之後
-        return w, nid
+        return w, about_to_fall(w, "street", 2, player_here)
 
     def test_player_can_help(self):
         for seed in range(200):
@@ -208,6 +221,8 @@ class CollapseTests(unittest.TestCase):
             w.rng.seed(seed)
             if street.maybe_collapse(w, nid):
                 break
+        else:
+            self.fail("擲了 200 次都沒倒下")
         self.assertEqual(w.pending["kind"], "collapse")
         op = w.opinion(nid, "player")
         P.perform(w, "pend:help")
@@ -223,16 +238,19 @@ class CollapseTests(unittest.TestCase):
             w.rng.seed(seed)
             if street.maybe_collapse(w, nid):
                 break
+        else:
+            self.fail("擲了 200 次都沒倒下")
         self.assertIsNone(w.pending)
-        f = [x for x in w.facts.values() if x["type"] == "collapse"][0]
+        f = [x for x in w.facts.values() if x["type"] == "collapse" and x["roles"].get("who") == nid][-1]   # 這一回倒下的那件
         self.assertNotIn(f["id"], w.player["knows"])
 
 
 class ScenesHappenTests(unittest.TestCase):
     def test_lively_places_have_scenes(self):
         """常待在熱鬧地方（白天市集、傍晚酒館）的玩家，幾局下來碰得上不只一種場面。"""
+        # 一局 30 天碰不碰得上是擲骰；只看 8 局，世界一換輪就可能剛好只碰上兩種。固定跑滿 24 局。
         kinds = set()
-        for seed in range(1, 9):
+        for seed in range(1, 25):
             r = scenestats.run(seed, "drifter", days=30, policy="haunt")
             kinds |= set(r["pending"])
         self.assertIn("quarrel", kinds)
