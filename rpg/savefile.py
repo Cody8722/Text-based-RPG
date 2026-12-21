@@ -33,7 +33,7 @@ import re
 import shutil
 import time
 
-SAVE_VERSION = 7
+SAVE_VERSION = 8
 SLOTS = (1, 2, 3)
 BACKUPS_PER_SLOT = 5
 LEGACY_NAME = "autosave.json"      # 版本 1 時代唯一的存檔
@@ -115,7 +115,19 @@ def _v6_to_v7(d: dict) -> dict:
     return dict(d, version=7)
 
 
-MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5, 5: _v5_to_v6, 6: _v6_to_v7}
+def _v7_to_v8(d: dict) -> dict:
+    """版本 8：地主的田產登記成名下產業（world.properties 多一筆 ESTATE，業主是地主）。
+    舊存檔沒有這一筆就補上；地主不在名單裡（不該發生）就不補。其他一字不動。"""
+    from .world import ESTATE
+
+    world = d["world"]
+    props = world.setdefault("properties", {})
+    if ESTATE not in props and "feng" in world.get("npcs", {}):
+        props[ESTATE] = {"name": "馮家田產", "owner": "feng", "place": "mansion"}
+    return dict(d, version=8)
+
+
+MIGRATIONS = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5, 5: _v5_to_v6, 6: _v6_to_v7, 7: _v7_to_v8}
 
 
 def migrate(d: dict) -> tuple[dict, int]:
