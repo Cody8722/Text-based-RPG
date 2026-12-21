@@ -204,7 +204,6 @@ def advance(w: World, ticks: int):
             if w.clock % TICKS_PER_DAY == 0:
                 day_start(w)
             period_tick(w)
-        night.dusk(w)            # 入夜快過去了：坊門快關的樣子（只讀狀態、只寫旁白）
 
 
 def advance_to_next_dawn(w: World):
@@ -248,6 +247,9 @@ def period_tick(w: World):
     bonds.period_hook(w)
     dun_hook(w)
     trails.sync_places(w)            # 這個時辰各人做完自己的事：換了地方的記下去向（不碰亂數）
+    from . import footfall
+
+    footfall.record(w)               # 人流熱力圖：各坊這個時辰的進、出、停留（只記錄、不碰亂數）
     ambient(w)
 
 

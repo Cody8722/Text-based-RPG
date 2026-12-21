@@ -9,8 +9,10 @@
 - 夜禁：深夜（CURFEW）。巡夜的是巡檢所的人（PATROL，還在鎮上、沒臥床的才算）。在街上走一段擲一次「撞上巡夜」，
   撞上再擲「放不放你過」（去請大夫、抓藥、自己病著的放行機率高很多，但不是 100），沒放就罰錢，錢數也擲；
   罰的錢交到攔人的那個人手上（不憑空消失）。
-- 天快黑（第六輪試玩第 19 項）：入夜剩半個時辰、剩最後一格時擂暮鼓（dusk）。玩家醒著、而且坊門跟他或眼前的人相干
+- 天快黑（第六輪試玩第 19 項）：入夜剩半個時辰、剩最後一格時擂暮鼓。玩家醒著、而且坊門跟他或眼前的人相干
   （今晚落腳處要過坊門、眼前有人照作息要過坊），就看得到、聽得到：鼓擂到第幾通、誰在收拾、照腳程趕不趕得上。只讀狀態。
+  第七輪試玩：提醒在玩家動作開始前說（dusk_before），這個動作會跨過上閂那一刻也先說；做的時候門關了，
+  做完照實說門已上閂（dusk_after）。原本在時間推進的每一格裡說，動作一長，玩家讀到時門往往已經關了。
 - 關在坊門外：除了說情、翻牆、回頭，守門的（這一坊在家的大人，gate_keeper）在家就能塞錢（BRIBE，擲骰，成了錢進他口袋），
   門這一側有人家（lodge_host）就能求借宿（LODGE_PRICE，擲骰，成了錢給主人家、睡到天亮）。
 
@@ -171,40 +173,109 @@ def route_gates(w, src: str | None, dst: str | None) -> tuple[int, int] | None:
     return gates, ticks
 
 
-def dusk(w):
-    """入夜這個時辰剩 DUSK_SIGNS 格時，玩家醒著就看得到、聽得到坊門快關了的樣子。
-    每一截都從此刻的世界讀出來：鼓擂到第幾通（鐘點）、眼前誰收拾著要過坊（作息表）、
-    你今晚落腳的地方隔不隔坊門、照腳程趕不趕得上（地圖）。只讀狀態、只寫旁白，不擲骰、不改世界。
-    哪一通鼓今晚已經說過，是措辭的記性（World.text），不進世界狀態。"""
-    if not active(w) or w.period != DUSK_PERIOD:
-        return
-    from .world import TICKS_PER_PERIOD
+def ticks_to_shut(w) -> int | None:
+    """離今晚坊門上閂還有幾格；已經關了（深夜）就回 None。"""
+    from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
-    left = TICKS_PER_PERIOD - w.clock % TICKS_PER_PERIOD
-    stage = next((k for k in DUSK_SIGNS if left == k), None)
-    p = w.player
-    loc = p.get("location")
-    if stage is None or loc is None or w.pending or p.get("sleeping") or not p.get("arrived", True) \
-            or p.get("jailed_until", 0) >= w.day:
-        return
-    rec = w.text.get("dusk")
-    if not isinstance(rec, dict) or rec.get("day") != w.day:
-        rec = w.text["dusk"] = {"day": w.day, "done": []}
-    if stage in rec["done"]:
-        return
-    from . import market, outcomes, sim
+    pos = w.clock % TICKS_PER_DAY
+    shut = GATE_SHUT[0] * TICKS_PER_PERIOD
+    return shut - pos if pos < shut else None
+
+
+def _stake(w, loc: str):
+    """坊門關不關跟玩家、跟眼前的人相不相干：(眼前收拾著要過坊的人, 今晚落腳處, (幾道坊門, 幾格) 或 None)；
+    都不相干回 None（鼓照擂，旁白不提，免得天天同一句）。"""
+    from . import market
 
     leaving = [nid for nid in w.present_npcs(loc)
                if not w.npcs[nid].get("bedridden") and crosses_gate(w, loc, night_spot(w, w.npcs[nid]))]
-    bed = "inn" if p["money"] >= market.inn_price(w) else "temple"
+    bed = "inn" if w.player["money"] >= market.inn_price(w) else "temple"
     way = route_gates(w, loc, bed) if loc != bed else None
     if not leaving and not (way and way[0]):
-        # 坊門關不關跟你、跟眼前的人都不相干（今晚落腳處不必過坊門，也沒人要趕著過坊）：鼓照擂，旁白不提
-        return
-    rec["done"].append(stage)
+        return None
+    return leaving, bed, way
+
+
+def _dusk_memory(w) -> dict:
+    rec = w.text.get("dusk")
+    if not isinstance(rec, dict) or rec.get("day") != w.day:
+        rec = w.text["dusk"] = {"day": w.day, "done": []}
+    return rec
+
+
+def dusk_before(w, aid: str) -> bool:
+    """玩家動手做事之前，先看坊門還有多久上閂（第七輪試玩：提醒太晚）。
+
+    提醒要在動作開始前說，才對得上玩家讀到它的那一刻：
+    - 暮鼓已經擂到 DUSK_SIGNS 的哪一通（入夜剩半個時辰、剩最後一格），今晚還沒說過，就說；
+    - 或者這個動作照按鈕的時間會跨過上閂那一刻，就先說還剩多久。
+    每一截都從此刻的世界讀出來（鐘點、作息、地圖），只讀狀態、只寫旁白，不擲骰、不改世界；
+    說過哪一通是措辭的記性（World.text）。回傳有沒有說。"""
+    if not active(w):
+        return False
+    p = w.player
+    loc = p.get("location")
+    if loc is None or w.pending or p.get("sleeping") or not p.get("arrived", True) \
+            or p.get("jailed_until", 0) >= w.day:
+        return False
+    left = ticks_to_shut(w)
+    if left is None:
+        return False
+    from .player import action_ticks
+
+    ticks = action_ticks(aid, w)
+    if ticks in ("sleep", "day"):
+        return False            # 就地睡下、關著過一天：門關不關跟這一步不相干
+    rec = _dusk_memory(w)
+    reached = [k for k in DUSK_SIGNS if left <= k and k not in rec["done"]]
+    stage = min(reached) if reached else None
+    crossing = isinstance(ticks, int) and ticks >= left
+    if stage is None and not crossing:
+        return False
+    stake = _stake(w, loc)
+    if stake is None:
+        return False
+    if stage is not None:
+        rec["done"].extend(k for k in DUSK_SIGNS if k >= stage and k not in rec["done"])
+    from . import outcomes, sim
+
+    leaving, bed, way = stake
     text = outcomes.dusk_text(w, stage, left, loc, leaving, bed, way)
     # 這是鐘點的提醒（跟清晨「新的一天」同類），不是地點隨機的路人小事（ambient）
     sim.beat(w, "system", text, tag={"what": "dusk_sign", "night": True, "place": bed})
+    return True
+
+
+def dusk_after(w, aid: str, start: int, warned: bool):
+    """這一步做的時候坊門上了閂（開始時還開著、做完已經關了）：照實說門已經上閂，
+    讓玩家讀到的最後一句坊門消息跟此刻對得上。動作前提醒過的一定交代；沒提醒過的，
+    門關跟你、跟眼前的人相干才說。走到坊門前被擋下的，那一句已經說了門關著，不重複。"""
+    from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
+
+    if not active(w):
+        return
+    shut = start - start % TICKS_PER_DAY + GATE_SHUT[0] * TICKS_PER_PERIOD
+    if not start < shut <= w.clock:
+        return
+    p = w.player
+    loc = p.get("location")
+    if loc is None or p.get("sleeping") or p.get("jailed_until", 0) >= w.day:
+        return
+    from .player import action_ticks
+
+    if action_ticks(aid, w) in ("sleep", "day"):
+        return
+    if any((b.get("tag") or {}).get("what") == "gate_shut" for b in w.feed):
+        return
+    stake = _stake(w, loc)
+    if stake is None and not warned:
+        return
+    from . import market, outcomes, sim
+
+    bed = stake[1] if stake else ("inn" if p["money"] >= market.inn_price(w) else "temple")
+    way = stake[2] if stake else (route_gates(w, loc, bed) if loc != bed else None)
+    text = outcomes.dusk_shut_text(w, w.clock - shut, bed, way)
+    sim.beat(w, "system", text, tag={"what": "dusk_shut", "night": True, "place": bed})
 
 
 # ---------------------------------------------------------------- NPC
