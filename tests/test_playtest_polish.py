@@ -99,8 +99,9 @@ class FootprintTests(unittest.TestCase):
         w = opening(bg="herbalist")
         for _ in range(5):
             at(w, "market", 1)
-            if "stall:herbal" in ids(w):
-                player_mod.perform(w, "stall:herbal")
+            stall = next((a for a in ids(w) if a.startswith("stall:")), None)    # 有藥草擺藥草攤，沒有就看診
+            if stall:
+                player_mod.perform(w, stall)
             w.pending = None
             at(w, "market", 2)
             for nid in [n for n in w.present_npcs("market") if not player_mod.asleep(w, n)][:2]:
