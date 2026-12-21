@@ -248,8 +248,9 @@ class CollapseTests(unittest.TestCase):
 class ScenesHappenTests(unittest.TestCase):
     def test_lively_places_have_scenes(self):
         """常待在熱鬧地方（白天市集、傍晚酒館）的玩家，幾局下來碰得上不只一種場面。"""
+        # 一局 30 天碰不碰得上是擲骰；只看 8 局，世界一換輪就可能剛好只碰上兩種。固定跑滿 24 局。
         kinds = set()
-        for seed in range(1, 9):
+        for seed in range(1, 25):
             r = scenestats.run(seed, "drifter", days=30, policy="haunt")
             kinds |= set(r["pending"])
         self.assertIn("quarrel", kinds)

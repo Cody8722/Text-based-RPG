@@ -18,6 +18,7 @@ BLOWS = {
     "ill": ("who", "ill", 4),
     "arrest": ("suspect", "shamed", 5),
     "release": ("who", "shamed", 4),
+    "officer_disciplined": ("who", "shamed", 5),
     "caught_stealing": ("thief", "shamed", 4),
     "accusation": ("accused", "shamed", 2),
     "gamble_loss": ("who", "lost", 3),

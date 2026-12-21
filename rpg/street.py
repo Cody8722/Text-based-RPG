@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from . import limits, sim, speech
+from . import limits, sanction, sim, speech
 from .world import rare_pct
 from .content import text as T
 
@@ -94,7 +94,7 @@ def w_quarrel(w, n: dict) -> float:
     if not target or score < QUARREL_MIN:
         return 0
     drunk = 1.6 if n.get("drunk_until", -1) >= w.clock else 1
-    return max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk
+    return max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk * sanction.deterred(n, ("quarrel", "fight"))
 
 
 def r_quarrel(w, n: dict):

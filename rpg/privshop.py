@@ -28,7 +28,7 @@
 
 from __future__ import annotations
 
-from . import limits, night
+from . import limits, night, sanction
 
 KINDS = ("wine", "gamble", "pawn")
 KIND_NAME = {"wine": "私酒", "gamble": "小賭局", "pawn": "私當"}
@@ -297,7 +297,7 @@ def _report(w, s: dict):
         mulled.append(nid)
         if not w.roll(report_pct(w, nid, s), "risk"):
             continue
-        guards = [g for g in night.PATROL if g != s["who"] and w.free(g)]
+        guards = [g for g in night.PATROL if g != s["who"] and w.free(g) and sanction.on_duty(w, g)]
         if not guards:
             return
         guard = w.pick_weighted([(g, 1) for g in guards])

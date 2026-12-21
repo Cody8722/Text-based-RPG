@@ -111,27 +111,33 @@ class PlayerTests(unittest.TestCase):
 
     def test_trace_reports_next_stop_not_current_place(self):
         """第六輪：問到了，說的是他離開這裡以後第一個到的地方（照著追一站一站接得上），不是他現在在哪。"""
-        w = new_world(42, "peddler")
-        n = w.npcs["liu6"]
-        hist = []
-        for _ in range(6 * 8):
-            sim.advance(w, 1)
-            w.pending = None
-            loc = n.get("location")
-            if loc and (not hist or hist[-1] != loc):
-                hist.append(loc)
-                if len(hist) >= 2 and not trails.passed_by(w, hist[-2]):
-                    self.assertEqual(trails.heading_from(w, "liu6", hist[-2])[1], loc, hist)
-        # 找一個他離開後又走了不只一站的地方，叫玩家站在那裡問
-        # 用找到的那一次的位置取下一站（同一個地方早先也去過的話，hist.index 會拿到更早那一次）
-        i_here = next(i for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x))
+        # 挑一個這兩天真的在鎮上走動、離開某處後又走了不只一站的人（照當下世界挑，不寫死誰：被關著、臥床的人不走動）
+        for who in [x for x, m in sorted(new_world(42, "peddler").npcs.items()) if m["status"] == "normal"]:
+            w = new_world(42, "peddler")
+            n = w.npcs[who]
+            hist = []
+            for _ in range(6 * 8):
+                sim.advance(w, 1)
+                w.pending = None
+                loc = n.get("location")
+                if loc and (not hist or hist[-1] != loc):
+                    hist.append(loc)
+                    if len(hist) >= 2 and not trails.passed_by(w, hist[-2]):
+                        self.assertEqual(trails.heading_from(w, who, hist[-2])[1], loc, hist)
+            # 找一個他離開後又走了不只一站的地方，叫玩家站在那裡問
+            # 用找到的那一次的位置取下一站（同一個地方早先也去過的話，hist.index 會拿到更早那一次）
+            i_here = next((i for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x)), None)
+            if i_here is not None and w.free(who):
+                break
+        else:
+            self.fail("這個世界兩天裡沒有人離開一個地方後又走了不只一站")
         here, nxt = hist[i_here], hist[i_here + 1]
         self.assertNotEqual(nxt, n["location"])
         w.player["location"] = here
-        w.player["met"].append("liu6")
+        w.player["met"].append(who)
         w.roll_logged = lambda *a, **k: True          # 只看問到了說什麼（問不問得到另有擲骰）
         mark = len(w.feed)
-        P.do_trace(w, "liu6")
+        P.do_trace(w, who)
         said = [b["text"] for b in w.feed[mark:] if "打這兒過" in b["text"]]
         from rpg.content.locations import LOCATIONS
         self.assertIn("往" + LOCATIONS[nxt]["name"], said[0])
