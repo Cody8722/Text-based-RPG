@@ -159,4 +159,4 @@ def tag_plain(w, beats: list[dict]):
 
 
 # 標籤裡是清單的欄位（同一片段可以有好幾筆）
-LIST_KEYS = {"facts", "whens", "claims", "opening", "bystander"}
+LIST_KEYS = {"facts", "whens", "claims", "opening", "bystander", "chains"}
