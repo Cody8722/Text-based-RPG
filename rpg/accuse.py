@@ -166,7 +166,7 @@ def conclude(w):
         guilty = bool(case) and case.get("true_culprit") == acc
         if guilty and w.free(acc):
             pct = FIND_BASE + w.opinion("zhao", "player") // 2 - FIND_SHIFT * inq.get("shift", 0)
-            if w.roll(pct):
+            if w.roll(pct, "skill"):
                 case["status"] = "pending_arrest"
                 sim.do_arrest(w, case["id"], acc)
                 if case.get("arrested") == acc:
@@ -206,7 +206,7 @@ def react(w, who: str, fid: str) -> bool:
             n.setdefault("accused_by_player", [])
             if fid not in n["accused_by_player"]:
                 n["accused_by_player"].append(fid)
-            if not guilty and w.roll(40 + n["traits"]["pride"] * 5 + n["traits"]["courage"] * 2):
+            if not guilty and w.roll(40 + n["traits"]["pride"] * 5 + n["traits"]["courage"] * 2, "react", hi=95):
                 # 冤枉的人逢人喊冤：這是他自己說出口的事，會被傳開
                 did = w.add_fact("denial", {"who": who, "accuser": "player"}, place=n["location"],
                                  data={"crime": f["data"].get("crime"), "victim": r.get("victim")}, secrecy="public",

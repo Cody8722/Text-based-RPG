@@ -30,7 +30,7 @@ BACKGROUNDS = {
 }
 
 INN_PRICE = 12
-TEMPLE_THEFT_PCT = 35   # 睡廟簷下、身邊有手腳不乾淨的人時，錢袋被摸走的機率（只剩老實人時夾到 3%）
+TEMPLE_THEFT_PCT = 35   # 睡廟簷下、身邊有手腳不乾淨的人時，錢袋被摸走的機率（只剩老實人時是違規冒險那一類的下限 1%）
 DRINK_PRICE = 5
 
 
@@ -655,6 +655,8 @@ def check_collapse(w: World):
     sim.beat(w, "system", "眼前一黑，你什麼都不知道了。", tag={"what": "collapse"})
     sleep_through(w)
     p["location"] = "pharmacy"
+    # 在藥鋪醒來：人就在這裡，這地方從此認得（不然之後從這裡走出去，回頭卻找不到路）
+    p.setdefault("visits", {})["pharmacy"] = [w.clock, w.period in NIGHT_PERIODS]
     p["health"] = 35
     sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
 
@@ -720,12 +722,12 @@ def curfew_patrol(w: World, dest: str):
     """深夜在街上走：可能撞上巡夜（擲骰），撞上了可能被放過、也可能被罰（都擲骰）。"""
     guards = night.on_patrol(w)
     loc = w.player["location"]
-    if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, place=loc):
+    if not guards or not w.roll_logged("curfew_patrol", night.PATROL_PCT, "skill", place=loc):
         return
     guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
     who = T.seen_noun(w, guard)          # 接在「巡夜的」後面
     errand = night.errand(w, "player", dest)
-    if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, errand=errand):
+    if w.roll_logged("curfew_let_go", night.ERRAND_LET_GO_PCT if errand else night.LET_GO_PCT, "choice", errand=errand):
         sim.beat(w, "action", f"街角一盞燈籠晃了過來，是巡夜的{who}。對方拿燈照了照你的臉，擺擺手讓你走了。",
                  tag={"what": "curfew_let_go", "night": True, "who": guard})
         return
@@ -760,7 +762,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         return
     if choice == "plead":
         pct = night.PLEAD_PCT + bonds.stage(w) * night.PLEAD_PER_STAGE
-        ok = w.roll_logged("ward_plead", pct, place=p["location"])
+        ok = w.roll_logged("ward_plead", pct, "choice", place=p["location"])
         # 結果句照當下的狀態組：今晚第幾回、以前敲過沒、鎮上認不認得你、是不是急事（第六輪試玩第 7 項）
         sim.beat(w, "action", outcomes.plead_text(w, ok, p["location"], dest), tag={"what": "ward_plead", "night": True})
         if ok:
@@ -775,7 +777,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             sim.advance(w, GATE_TICKS["bribe"])
             return
         pct = night.BRIBE_PCT + bonds.stage(w) * night.BRIBE_PER_STAGE + w.opinion(keeper, "player") / 4
-        ok = w.roll_logged("ward_bribe", pct, place=p["location"], who=keeper)
+        ok = w.roll_logged("ward_bribe", pct, "risk", place=p["location"], who=keeper)
         if ok:
             w.transfer("player", keeper, night.BRIBE, why="gate_bribe")   # 錢從你身上進守門那人的口袋
         sim.beat(w, "action", outcomes.bribe_text(w, ok, keeper, p["location"], dest),
@@ -793,7 +795,7 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
             sim.advance(w, GATE_TICKS["lodge"])
             return
         pct = night.LODGE_PCT + bonds.stage(w) * night.LODGE_PER_STAGE + w.opinion(host, "player") / 3
-        ok = w.roll_logged("ward_lodge", pct, place=here, host=host)
+        ok = w.roll_logged("ward_lodge", pct, "choice", place=here, host=host)
         sim.beat(w, "action", outcomes.lodge_text(w, ok, host, here), tag={"what": "ward_lodge", "night": True, "who": host})
         if ok:
             # 借宿的錢給主人家；今晚在這裡有個地鋪（睡不睡、什麼時候睡，玩家自己決定：sleep_actions 的 sleep_lodged）
@@ -803,13 +805,13 @@ def resolve_ward_gate(w: World, pd: dict, choice: str):
         sim.advance(w, GATE_TICKS["lodge"])
     elif choice == "climb":
         pct = night.CLIMB_BASE + prowess(w) * night.CLIMB_PER_PROWESS
-        if not w.roll_logged("ward_climb", pct, place=p["location"]):
+        if not w.roll_logged("ward_climb", pct, "skill", place=p["location"]):
             w.hurt("player", 3)
             sim.beat(w, "action", outcomes.climb_fall_text(w, p["location"], prowess(w), 3), tag={"what": "ward_climb_fall", "night": True})
             sim.advance(w, GATE_TICKS["climb"])
             return
         guards = night.on_patrol(w)
-        if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, place=p["location"]):
+        if guards and w.roll_logged("ward_climb_seen", night.CLIMB_SEEN_PCT, "skill", place=p["location"]):
             guard = guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards])
             got = night.fine(w, "player", guard)
             sim.beat(w, "action", f"你剛翻過牆頭落地，一盞燈籠就照到了臉上，是巡夜的{T.seen_noun(w, guard)}。"
@@ -879,11 +881,11 @@ def find_clue(w: World, loc: str):
         if any(w.facts[f]["type"] == "clue" and w.facts[f]["data"].get("crime") == case["crime"] for f in w.player["knows"]):
             continue
         bonus = 10 if w.player["background"] in ("scholar", "peddler") else 0
-        if not w.roll(30 + prowess(w) * 3 + bonus):
+        if not w.roll(30 + prowess(w) * 3 + bonus, "skill"):
             continue
         truth = case.get("true_culprit")
         # 「在某人身上見過」：只會想到自己見過的人（沒見過的人，玩家不可能認出他身上的東西）
-        lucky = truth and w.roll(70)
+        lucky = truth and w.roll(70, "skill")
         suspect = truth if lucky and T.knows_face(w, truth) else None
         if not suspect:
             pool = [i for i, n in w.npcs.items() if n["status"] in ("normal", "jailed") and i != case.get("victim")
@@ -952,7 +954,7 @@ def do_drink(w: World):
 
 
 def overhear(w: World, loc: str, chance: float):
-    if w.rng.random() > chance + (0.15 if w.player["background"] == "peddler" else 0):
+    if not w.roll((chance + (0.15 if w.player["background"] == "peddler" else 0)) * 100, "skill"):
         return
     talkers = [i for i in w.present_npcs(loc) if not w.npcs[i].get("bedridden")]
     w.rng.shuffle(talkers)
@@ -968,7 +970,7 @@ def overhear(w: World, loc: str, chance: float):
 
 def do_gamble(w: World, bet: int):
     house = "qian" if w.free("qian") else None
-    if w.roll(42):
+    if w.roll(42, "odds"):
         if house:
             w.transfer(house, "player", bet)
         else:
@@ -1034,7 +1036,8 @@ def do_trailask(w: World, fid: str):
     loc = w.player["location"]
     tr.setdefault("asked", []).append(loc)
     pct = trails.strength(w, "trail", loc, fid) / 100
-    if w.roll_logged("trail_ask", pct, place=loc):
+    # 那裡根本沒有痕跡：問不到，是世界事實，不擲骰；有痕跡才照強度擲（痕跡很淡時可以低到 1%）
+    if (w.roll_logged("trail_ask", pct, "skill", place=loc, lo=1) if pct > 0 else w.no_roll_logged("trail_ask", place=loc)):
         thief = tr["who"]
         sid = w.add_fact("trail_seen", {"who": thief}, place=loc, data={}, causes=[fid], secrecy="private",
                          importance=2, known_by=["player"])
@@ -1056,7 +1059,8 @@ def do_trace(w: World, nid: str):
     p.setdefault("traced", {})[nid] = [w.day, w.period, loc]
     who = T.known_label(w, nid)
     pct = trails.strength(w, "scent", loc, nid) / 100
-    if w.roll_logged("trace", pct, place=loc, who=nid):
+    # 那裡根本沒有他的痕跡：追不到，是世界事實，不擲骰；有痕跡才照強度擲（痕跡很淡時可以低到 1%）
+    if (w.roll_logged("trace", pct, "skill", place=loc, who=nid, lo=1) if pct > 0 else w.no_roll_logged("trace", place=loc, who=nid)):
         # 這裡的人看得到的是他離開這裡（或從門前走過）時往哪去——他的下一站，不是他現在在哪
         rec = trails.heading_from(w, nid, loc)
         if rec and rec[1] in LOCATIONS:
@@ -1105,7 +1109,7 @@ def do_privwine(w: World):
 def do_privbet(w: World, bet: int):
     s = privshop.at(w, w.player["location"], "gamble")
     who = T.seen_name(w, s["who"])
-    if w.roll_logged("privbet", privshop.GAMBLE_WIN_PCT):
+    if w.roll_logged("privbet", privshop.GAMBLE_WIN_PCT, "odds"):
         got = w.transfer(s["who"], "player", bet, why="privshop_gamble")
         sim.beat(w, "action", f"碗一掀，你押對了。{who}把{got}文推過來，嘴裡嘀咕了一句。")
     else:
@@ -1191,7 +1195,7 @@ def do_sleep(w: World, inn: bool, rough: bool = False, host: str | None = None):
 def _night_thief(w: World, loc: str):
     """睡在外頭（廟簷下或隨處將就），錢袋可能被摸走。
 
-    跟其他偷竊同一套：身邊有手腳不乾淨的人就容易出事；只剩老實人也不是絕對不會（夾在 3% 以上），
+    跟其他偷竊同一套：身邊有手腳不乾淨的人就容易出事；只剩老實人也不是絕對不會（下限 1%），
     出手的人照 behaviors.thief_weight 挑。每一次擲骰都記進隱藏的 `flags["_roll_log"]`。
     """
     from .behaviors import thief_weight
@@ -1205,7 +1209,7 @@ def _night_thief(w: World, loc: str):
     here = sorted(here)
     rough = any(w.npcs[i]["traits"]["honesty"] <= 3 for i in here)
     tag = "temple_theft" if loc == "temple" else "night_theft"
-    if here and p["money"] >= 10 and w.roll_logged(tag, TEMPLE_THEFT_PCT if rough else 0, rough=rough, place=loc):
+    if here and p["money"] >= 10 and w.roll_logged(tag, TEMPLE_THEFT_PCT if rough else 0, "risk", rough=rough, place=loc):
         t = w.pick_weighted([(i, thief_weight(w.npcs[i])) for i in sorted(here)])
         got = w.transfer("player", t, max(5, p["money"] // 3))
         fid = w.add_fact("theft", {"thief": t, "victim": "player"}, place=loc, data={"amount": got},
@@ -1306,7 +1310,7 @@ def do_steal(w: World):
     watchers = sim.witnesses_at(w, loc, exclude=("player", victim), notice_pct=20)
     watched = p.setdefault("watched", {})
     # 玩家自己出手的成敗：落在玩家頭上的擲骰，記進隱藏的擲骰日誌（同樣的亂數，世界不變）
-    if w.roll_logged("steal", chance, victim=victim) and not (here and w.roll_logged("steal_owner_eye", 30, victim=victim)):
+    if w.roll_logged("steal", chance, "skill", victim=victim) and not (here and w.roll_logged("steal_owner_eye", 30, "skill", victim=victim)):
         got = w.transfer(victim, "player", max(5, min(60, w.money(victim) // 5)))
         fid = w.add_fact("theft", {"thief": "player", "victim": victim}, place=loc, data={"amount": got},
                          secrecy="secret", importance=4, witnesses=watchers)
@@ -1434,13 +1438,13 @@ SLEEPLESS_MISS = ["一夜沒睡，眼睛又乾又澀。還撐得住，只是今�
 
 def night_without_sleep(w: World) -> bool:
     """清晨時看昨夜有沒有睡。沒睡：今天身子不會自己緩過來，另外擲骰看熬不熬得住（連著熬越來越難）。
-    不是必然：每一夜各擲一次（`roll_logged`，記進隱藏的 `_roll_log`），夾在 3～97%。"""
+    不是必然：每一夜各擲一次（`roll_logged`，記進隱藏的 `_roll_log`），身體那一類，最高 99%。"""
     p = w.player
     if p.get("slept_for") == w.day:
         return False
     n = p.get("sleepless", 0) + 1
     p["sleepless"] = n
-    if w.roll_logged("sleepless", SLEEPLESS_PCT + SLEEPLESS_STEP * (n - 1), nights=n):
+    if w.roll_logged("sleepless", SLEEPLESS_PCT + SLEEPLESS_STEP * (n - 1), "wear", nights=n, hi=99):
         # 這裡在清晨換日的半途：不在這裡昏倒（昏倒會再睡到下一個清晨），最多熬到只剩一口氣
         w.hurt("player", min(w.rng.randint(*SLEEPLESS_HURT), max(0, p["health"] - 1)))
         sim.beat(w, "system", speech.pick(w, "_sleepless", SLEEPLESS_HIT))
@@ -1522,7 +1526,7 @@ def resolve_beating(w: World, pd: dict, choice: str):
     elif choice == "talk":
         a_n = w.npcs[a]
         chance = 20 + w.opinion(a, "player") / 2 + a_n["traits"]["kind"] * 3 + (10 if w.player["background"] == "scholar" else 0)
-        if w.roll(chance):
+        if w.roll(chance, "skill"):
             fid = w.add_fact("persuade", roles, place=loc, importance=3, known_by=[a, v],
                              witnesses=sim.witnesses_at(w, loc, exclude=(a, v, "player")))
             deed(w, fid)
@@ -1580,7 +1584,7 @@ def resolve_quarrel(w: World, pd: dict, choice: str):
     if choice == "talk":
         chance = 25 + (w.opinion(a, "player") + w.opinion(b, "player")) / 4 + w.npcs[a]["traits"]["kind"] * 2 + \
             (10 if w.player["background"] == "scholar" else 0)
-        if w.roll(chance):
+        if w.roll(chance, "skill"):
             fid = w.add_fact("persuade", {"helper": "player", "target": b, "attacker": a}, place=loc, importance=3,
                              known_by=[a, b], witnesses=sim.witnesses_at(w, loc, exclude=(a, b, "player")))
             deed(w, fid)
@@ -1681,7 +1685,7 @@ def resolve_player_threat(w: World, pd: dict, choice: str):
                 sim.beat(w, "action", f"你把身上的{have}文掏了出來。{T.seen_name(w, c)}拿走{paid}文，把剩下的{have - paid}文丟回給你："
                                       f"「這些你留著。欠的，兩天。」")
     elif choice == "beg":
-        if w.roll(35 + w.opinion(c, "player") / 2):
+        if w.roll(35 + w.opinion(c, "player") / 2, "choice"):
             ln["due_day"] = w.day + 2
             sim.beat(w, "action", f"{T.seen_name(w, c)}盯著你看了一會兒，嘆了口氣：「就兩天。兩天後再拿不出來，別怪我。」")
         else:

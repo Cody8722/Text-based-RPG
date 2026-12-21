@@ -105,7 +105,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     t = w.npcs[teller]
     culprit = believed_culprit(w, teller, fid)
     if culprit and f["type"] in ("theft", "fight", "debt_beating", "caught_stealing", "theft_report") and \
-            w.roll((10 - tr(t, "honesty")) * 4, hi=60):   # 再老實的人也有 3% 會說歪
+            w.roll((10 - tr(t, "honesty")) * 4, "risk", hi=60):   # 再老實的人也有一點機會會說歪（違規冒險那一類，下限 1%）
         # 替罪的人不能是這件事裡本來就有的人（不然會傳成「某某偷了自己的錢」）
         disliked = [(o, -v) for o, v in t["opinions"].items() if v <= -25 and o in w.npcs
                     and o not in f["roles"].values() and w.npcs[o]["status"] in ("normal", "jailed")]
@@ -124,7 +124,7 @@ def tell(w, teller: str, listener: str, fid: str) -> str:
     slanted = slant(w, teller, listener, fid)
     if slanted:
         return slanted
-    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, hi=60):
+    if f["type"] == "theft_report" and w.roll(tr(t, "gossip") * 3 + (10 - tr(t, "honesty")) * 3, "risk", hi=60):
         suspect = usual_suspect(w, teller, f)
         if suspect:
             # 街坊揣測：「八成是某某幹的」——這是一條新的、真假未定的指控
@@ -148,7 +148,7 @@ def slant(w, teller: str, listener: str, fid: str) -> str | None:
     f = w.facts[fid]
     subject = stance.subject_of(f)
     st = stance.stance(w, teller, subject)
-    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), hi=80):
+    if not st or not w.roll(stance.slant_chance(w, teller, st[0]), "choice", hi=80):
         return None
     how = stance.direction(*st)
     if f["data"].get("slant") == how and f["data"].get("amount") is None:
@@ -193,7 +193,7 @@ def r_gossip(w, n):
     w.adjust_opinion(listener, n["id"], 1)
     w.bump("gossip")
     # 玩家在旁邊：有機會聽到一耳朵
-    if sim.player_here(w, n["location"]) and w.rng.random() < 0.3:
+    if sim.player_here(w, n["location"]) and w.roll(30, "choice"):
         if w.learn("player", shared, n["id"], view=views.retell(w, n["id"], "player", shared)):
             from .content import text as T
 
@@ -242,7 +242,7 @@ def r_speculate(w, n):
     w.bump("speculation")
     for o in others_here(w, n)[:1]:
         w.learn(o, aid, n["id"])
-    if sim.player_here(w, n["location"]) and w.rng.random() < 0.5:
+    if sim.player_here(w, n["location"]) and w.roll(50, "choice"):
         if w.learn("player", aid, n["id"]):
             from .content import text as T
 
@@ -292,7 +292,7 @@ def r_gamble(w, n):
         return
     n["location"] = "den"
     bet = min(n["money"], w.rng.randint(1, 4) * 10)
-    if w.roll(42):
+    if w.roll(42, "odds"):
         win = w.transfer("qian", n["id"], bet) if w.free("qian") else w.add_money(n["id"], bet, why="gamble_no_banker")
         if win >= 30:
             fid = w.add_fact("gamble_win", {"who": n["id"]}, place="den", data={"amount": win}, secrecy="private",
@@ -349,7 +349,7 @@ def r_borrow(w, n):
     lender = find_lender(w, n, amount)
     child_lender = bool(lender) and limits.is_child(w, lender)
     scale = limits.CHILD_LEND_SCALE if child_lender else 1.0      # 孩子肯借錢的那一骰很小，但不是零
-    if lender and not w.roll(lend_chance(w, lender, n["id"]) * scale):
+    if lender and not w.roll(lend_chance(w, lender, n["id"]) * scale, "choice"):
         refused(w, lender, n, causes)
         lender = None
     pawn = None if lender else _privshop().pawn_lender(w, n, amount)
@@ -528,7 +528,7 @@ def r_steal(w, n):
         alert += 25   # 賭坊裡總有幾雙眼睛盯著錢
     pct = 60 - alert + (5 - tr(n, "honesty")) * 2
     # 偷到玩家頭上：同樣的亂數，另外記進隱藏的擲骰日誌
-    success = w.roll_logged("stolen_from", pct, thief=n["id"]) if victim == "player" else w.roll(pct)
+    success = w.roll_logged("stolen_from", pct, "skill", thief=n["id"]) if victim == "player" else w.roll(pct, "skill")
     amount = max(5, int(w.money(victim) * w.rng.uniform(0.12, 0.3)))
     amount = min(amount, 90)
     if success:
@@ -683,7 +683,7 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
     hurts = limits.overpowers(w, winner, loser)       # 孩子佔了上風多半只是掙脫跑掉；另擲一骰，偶爾真傷了人
     if not hurts:
         pass
-    elif blood and w.roll(25):
+    elif blood and w.roll(25, "skill"):
         w.hurt(loser, dmg + 40)
     else:
         e = w.ent(loser)
@@ -827,7 +827,7 @@ def r_grief(w, n):
                          known_by=[n["id"]], witnesses=sim.witnesses_at(w, n["location"], exclude=(n["id"],)))
         sim.emit(w, fid, n["location"])
         n["traits"]["temper"] = min(10, tr(n, "temper") + 3)
-    if n.get("wage_from") and n.get("employed", True) and w.rng.random() < 0.6:
+    if n.get("wage_from") and n.get("employed", True) and w.roll(60, "choice"):
         n["employed"] = False
         fid = w.add_fact("quit_job", {"who": n["id"]}, place=n["work"], data={"place": n["work"]}, importance=2,
                          known_by=[n["id"], n["wage_from"]], witnesses=sim.witnesses_at(w, n["location"], exclude=(n["id"],)))
@@ -849,7 +849,7 @@ def r_work(w, n):
     n["location"] = "dock"
     w.add_money(n["id"], w.rng.randint(5, 11))
     # 失業的人在碼頭賣力氣，偶爾會被雇走
-    if not n.get("employed", True) and w.rng.random() < 0.12 and n.get("grief_until", 0) < w.day:
+    if not n.get("employed", True) and w.roll(12, "choice") and n.get("grief_until", 0) < w.day:
         n["employed"] = True
         n["work"] = "dock"
         n["income"] = 8
@@ -870,7 +870,7 @@ def w_bribe(w, n):
 def r_bribe(w, n):
     for o in w.npcs.values():
         if o["status"] == "jailed" and (o["id"] in w.family_of(n["id"]) or w.opinion(n["id"], o["id"]) >= 60):
-            if w.roll(tr(w.npcs["xiaoli"], "greed") * 9):
+            if w.roll(tr(w.npcs["xiaoli"], "greed") * 9, "risk"):
                 w.transfer(n["id"], "xiaoli", 30)
                 o["status"] = "normal"
                 o["jail_until"] = 0

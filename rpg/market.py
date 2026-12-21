@@ -171,7 +171,7 @@ def named_patient(w, domain: str) -> str | None:
             and w.npcs[nid]["location"] != "yamen"]
     if not cand:
         return None
-    if not w.roll_logged("named_patient", NAMED_PCT, candidates=len(cand)):
+    if not w.roll_logged("named_patient", NAMED_PCT, "choice", candidates=len(cand)):
         return None
     return w.rng.choice(sorted(cand))
 
@@ -257,7 +257,7 @@ def rival_remark(w, nid: str) -> str | None:
     if done.get("rival_day") == w.day:
         return None
     done["rival_day"] = w.day
-    return T.fill(speech.pick(w, nid, RIVAL_REMARK[stage]), n=w.name(nid))
+    return T.fill(speech.pick(w, nid, RIVAL_REMARK[stage]), n=T.seen_name(w, nid))
 
 
 def note_competition(w, domain: str, pay: int):
@@ -317,7 +317,8 @@ def after_action(w):
         if asleep(w, nid):
             continue
         shop = next((x["name"] for x in w.properties.values() if x["owner"] == nid), "我這兒")
-        sim.beat(w, "speech", T.fill(RIVAL_LINES[r.pop("say")], n=w.name(nid), shop=shop))
+        # 還叫不出名字的同行（只見過臉、或頭一回碰面）：旁白照外貌、身分叫，不直接叫出名字（「認得」規則）
+        sim.beat(w, "speech", T.fill(RIVAL_LINES[r.pop("say")], n=T.seen_name(w, nid), shop=shop))
 
 
 # ---------------------------------------------------------------- 藥價
@@ -402,7 +403,7 @@ def vigor(w) -> float:
 
 # 整夜沒睡的隔天（第六輪試玩第 19 項，Cody 選 D）：體力差（vigor 打折，照實顯示在身子狀況旁），
 # 做活時另擲「失手」（effort）。Cody 2026-12-20 定：每一趟各擲一次 33%，一天裡失手幾次都算；
-# 失手那一趟收成砍一半，每砍一次再擲 10% 再砍一半，一直連下去，沒有次數上限（roll_logged，夾 3～97）
+# 失手那一趟收成砍一半，每砍一次再擲 10% 再砍一半，一直連下去，沒有次數上限（roll_logged，Cody 定的數字原樣擲）
 SLEEPLESS_VIGOR = (0.8, 0.6)    # 熬了一夜、兩夜以上
 SLIP_PCT = 33                   # 熬了夜，做一趟活失手的機率（%）
 SLIP_FACTOR = 0.5               # 每砍一次：這一趟的成果再剩一半
@@ -427,10 +428,10 @@ def effort(w, what: str) -> float:
         return v
     from . import sim
 
-    if not w.roll_logged("tired_slip", SLIP_PCT, what=what, nights=nights):
+    if not w.roll_logged("tired_slip", SLIP_PCT, "odds", what=what, nights=nights):
         return v
     cuts = 1
-    while w.roll_logged("tired_slip_again", SLIP_AGAIN_PCT, what=what, cuts=cuts):
+    while w.roll_logged("tired_slip_again", SLIP_AGAIN_PCT, "odds", what=what, cuts=cuts):
         cuts += 1
     head = "一夜沒睡" if nights == 1 else f"連著熬了{'兩' if nights == 2 else '好幾'}夜"
     more = "" if cuts == 1 else f"，跟著又{'接連' if cuts > 2 else ''}出了{T_count(cuts - 1)}回岔子"
@@ -595,7 +596,7 @@ def maybe_alms(w):
     if not givers:
         return
     p["alms_day"] = w.day
-    if not w.roll(45):
+    if not w.roll(45, "choice"):
         return
     g = w.rng.choice(sorted(givers))
     amt = w.transfer(g, "player", max(ALMS_GIFT, meal_price(w)))
@@ -657,7 +658,7 @@ MARK_LATER_MONEY = 80
 
 def mark_daily(w):
     """出身闊綽（`upkeep` 有設定）的人容易被盯上：剛進鎮、還沒被摸過的頭幾天機率高，之後錢多就偶爾再來。
-    每天各自擲骰（夾在 3～97%），每一次都記進隱藏的擲骰日誌；沒有排定「哪一天一定會發生」。"""
+    每天各自擲骰（違規冒險那一類），每一次都記進隱藏的擲骰日誌；沒有排定「哪一天一定會發生」。"""
     from .player import BACKGROUNDS, jailed
 
     p = w.player
@@ -673,7 +674,7 @@ def mark_daily(w):
         pct = MARK_LATER_PCT
     else:
         return
-    if not w.roll_logged("heir_pickpocket", pct, fresh=fresh, money=p["money"]):
+    if not w.roll_logged("heir_pickpocket", pct, "risk", fresh=fresh, money=p["money"]):
         return
     from .behaviors import thief_weight
 
@@ -742,7 +743,7 @@ def shocks_daily(w):
     if active_shock(w):
         during(w, w.flags["_shock"])
         return
-    if w.day < w.flags["_shock_next"] or not w.roll(SHOCK_DUE_PCT):
+    if w.day < w.flags["_shock_next"] or not w.roll(SHOCK_DUE_PCT, "odds"):
         return
     kind = w.rng.choice(sorted(k for k in SHOCKS if not (sh and sh["kind"] == k)))
     lo, hi = SHOCKS[kind]["days"]

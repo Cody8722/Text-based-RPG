@@ -14,7 +14,7 @@
 - 關在坊門外：除了說情、翻牆、回頭，守門的（這一坊在家的大人，gate_keeper）在家就能塞錢（BRIBE，擲骰，成了錢進他口袋），
   門這一側有人家（lodge_host）就能求借宿（LODGE_PRICE，擲骰，成了錢給主人家、睡到天亮）。
 
-每一個「過不過得去」「會不會被抓」都是擲骰（world.roll，夾 3～97）；落到玩家頭上的用 roll_logged 記下。
+每一個「過不過得去」「會不會被抓」都是擲骰（world.roll，照性質分類夾範圍）；落到玩家頭上的用 roll_logged 記下。
 """
 
 from __future__ import annotations
@@ -214,7 +214,7 @@ def npc_night_target(w, n: dict, target: str | None) -> str | None:
         return target
     if n["id"] in PATROL:          # 巡夜的人自己有鑰匙
         return target
-    return target if w.roll(NPC_GATE_PCT) else here
+    return target if w.roll(NPC_GATE_PCT, "choice") else here
 
 
 def npc_patrol(w, n: dict, here: str | None, target: str | None):
@@ -222,9 +222,9 @@ def npc_patrol(w, n: dict, here: str | None, target: str | None):
     if not curfew(w) or target is None or here == target or n["id"] in PATROL:
         return
     guards = [g for g in on_patrol(w) if g != n["id"]]
-    if not guards or not w.roll(PATROL_PCT):
+    if not guards or not w.roll(PATROL_PCT, "skill"):
         return
-    if w.roll(ERRAND_LET_GO_PCT if errand(w, n["id"], target) else LET_GO_PCT):
+    if w.roll(ERRAND_LET_GO_PCT if errand(w, n["id"], target) else LET_GO_PCT, "choice"):
         return
     fine(w, n["id"], guards[0] if len(guards) == 1 else w.pick_weighted([(g, 1) for g in guards]))
 

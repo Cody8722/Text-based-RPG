@@ -1,7 +1,7 @@
 """偷了你錢的人，見了你的面會不會說出口。
 
 - 做了虧心事的人，平常不會跟苦主提這件事（speech.deed_remark 跳過說話者自己下手的事）。
-- 可是人心說不準：見面時擲一次骰（夾在 3～97%，看這人老不老實、心軟不軟、對你怎麼看），
+- 可是人心說不準：見面時擲一次骰（違規冒險那一類，1～60%，看這人老不老實、心軟不軟、對你怎麼看），
   中了就當面招認。每一筆帳只擲一次（`flags["_confess"]` 記著擲過哪些），不是見一次面擲一次。
 - 招認是世界層的事：玩家從這個人口中得知「是他拿的」（World.learn，來源是他），
   會進見聞錄、這個人會出現在跟捕頭指認的名單裡。說出口的話一定算數，不會只是一句台詞。
@@ -50,7 +50,7 @@ def confession(w, nid: str) -> str | None:
     line = None
     for f in facts:
         rolled.append(f["id"])
-        if line is None and w.roll_logged("confess", pct(w, nid), who=nid, fact=f["id"]):
+        if line is None and w.roll_logged("confess", pct(w, nid), "risk", who=nid, fact=f["id"]):
             w.learn("player", f["id"], nid)
             amt = f["data"].get("amount", 0)
             body = T.fill(speech.pick(w, nid, LINES), when=speech.when_of(w, f), place=_loc(f["place"]), amt=amt)

@@ -38,7 +38,7 @@ WILT_PCT = {1: 12, 2: 35, 3: 65}   # 採了幾天的藥草，每一把當天清�
 WILT_MAX = 90
 
 # 不會草藥的人上山：起初每一把只有 NOVICE_PCT 採得到，採到的每一把有 NOVICE_WRONG 是認錯的草；
-# 每多上山一趟，採得到 +NOVICE_PCT_STEP、採錯 −NOVICE_WRONG_STEP，各自到上下限為止（擲骰照樣夾在 3～97%）
+# 每多上山一趟，採得到 +NOVICE_PCT_STEP、採錯 −NOVICE_WRONG_STEP，各自到上下限為止（擲骰是技藝那一類，10～90%）
 NOVICE_PCT = 25
 NOVICE_PCT_STEP = 2
 NOVICE_PCT_MAX = 45      # 熟練了也還是比真懂草藥的人（GATHER_PCT）少
@@ -180,8 +180,8 @@ def gather(w):
     base, wrong_pct = gather_odds(w)
     novice = not knows_herbs(w)
     pct = base * market.effort(w, "gather") / (2 if w.weather == "雨" else 1) * (CRUDE_YIELD if crude(w) else 1)
-    n = sum(1 for _ in range(GATHER_TRIES) if w.roll(pct))
-    bad = sum(1 for _ in range(n) if w.roll(wrong_pct)) if novice else 0
+    n = sum(1 for _ in range(GATHER_TRIES) if w.roll(pct, "skill"))
+    bad = sum(1 for _ in range(n) if w.roll(wrong_pct, "skill")) if novice else 0
     w.player["herb_trips"] = practice(w) + 1
     if n:
         bs = batches(w)
@@ -200,7 +200,7 @@ def gather(w):
     else:
         why = "雨下個不停，山路又濕又滑" if w.weather == "雨" else "好找的都被人挖過了"
         sim.beat(w, "action", T.fill(GATHER_NONE, why=why))
-    if w.roll_logged("herb_tool_break", CRUDE_BREAK_PCT if crude(w) else TOOL_BREAK_PCT, crude=crude(w)):
+    if w.roll_logged("herb_tool_break", CRUDE_BREAK_PCT if crude(w) else TOOL_BREAK_PCT, "wear", crude=crude(w)):
         made = crude(w)
         lose_tools(w)
         sim.beat(w, "action", "下山時自己綁的藥鋤散了架，藤條鬆了、鐵件也崩了口，要再採藥，得另外弄一副。" if made else
@@ -224,7 +224,7 @@ def daily(w):
             continue
         pct = WILT_PCT.get(age, WILT_MAX)
         for i in (1, 2):      # 採對的、認錯的一樣會蔫
-            gone = sum(1 for _ in range(b[i]) if w.roll(pct))
+            gone = sum(1 for _ in range(b[i]) if w.roll(pct, "wear"))
             b[i] -= gone
             lost += gone
     _tidy(w)
@@ -431,7 +431,7 @@ def cut_wood(w):
 
     w.player["wood_day"] = w.day
     pct = WOOD_PCT * market.effort(w, "wood") / (2 if w.weather == "雨" else 1)
-    if w.roll(pct):
+    if w.roll(pct, "skill"):
         inv(w)[WOOD] = 1
         sim.beat(w, "action", "你上了後山，挑了一根粗細合手的硬木砍下來當柄，又割了一捆青藤，揹著下山。"
                  + ("" if inv(w).get(IRON) else "要綁成藥鋤，還缺一塊鐵。"))
@@ -444,7 +444,7 @@ def cut_wood(w):
 def make(w):
     """自己綁：擲骰綁不綁得成；綁成了是一副比較爛的（`CRUDE_*`）；綁不成木柄劈了，鐵件還在。"""
     inv(w)[WOOD] = 0
-    if w.roll(MAKE_PCT):
+    if w.roll(MAKE_PCT, "skill"):
         inv(w)[IRON] = max(0, inv(w).get(IRON, 0) - 1)
         inv(w)[TOOL] = 1
         inv(w)[CRUDE] = True
@@ -478,7 +478,7 @@ def takeover(w):
     if not seller_ids(w) or active_sellers(w):
         return
     cands = takeover_candidates(w)
-    if not cands or not w.roll(TAKEOVER_PCT):
+    if not cands or not w.roll(TAKEOVER_PCT, "choice"):
         return
     weights = [takeover_weight(w, c) for c in cands]
     r = w.rng.random() * sum(weights)

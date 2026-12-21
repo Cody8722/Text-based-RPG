@@ -123,7 +123,12 @@ class StakeTests(unittest.TestCase):
         self.assertLess(privshop.STAKE_SCALE["shop"], privshop.STAKE_SCALE["trade"])
         self.assertLess(privshop.STAKE_SCALE["trade"], privshop.STAKE_SCALE["none"])
         self.assertLess(privshop.WILLING["shop"], privshop.WILLING["none"])
-        self.assertGreaterEqual(min(privshop.WILLING.values()), 3)
+        self.assertGreaterEqual(min(v for v in privshop.WILLING.values() if v is not None), 1)
+        # 官差開私店是罕見的大事：照一局 30 天倒算，挑中後敢開的機率很小但不是零，也比有店面的人小
+        from rpg.world import rare_pct
+        officer = rare_pct(privshop.OFFICER_P30, privshop.OFFICER_PICKS_30)
+        self.assertGreater(officer, 0)
+        self.assertLess(officer, privshop.WILLING["shop"])
         self.assertGreater(min(privshop.STAKE_SCALE.values()), 0)
 
     def test_owners_open_less_in_sim(self):

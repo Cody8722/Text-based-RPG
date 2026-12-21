@@ -828,7 +828,7 @@ def apply(w, it, kind, ref):
         return strike(w, host, cap)
     if cap.get("cost"):
         w.hurt("player", cap["cost"])
-    if not w.roll(cap.get("reliability", 90)):
+    if not w.roll(cap.get("reliability", 90), "skill", hi=95):
         sim.beat(w, "action", "你凝神想照著自己記得的方式做，卻怎麼也使不出來。")
         record(w, it["verb"], host, ref if kind == "thing" else None, None, effects=["nothing"], contact=contact,
                magnitude=0)     # 什麼也沒使出來：旁人感覺不到任何作用
@@ -956,7 +956,7 @@ def strike(w, nid: str, cap: dict):
     if not cap.get("improvised") and cap.get("magnitude", 0) > 5:
         if cap.get("cost"):
             w.hurt("player", cap["cost"])
-        if w.roll(cap.get("reliability", 90)):
+        if w.roll(cap.get("reliability", 90), "skill", hi=95):
             extra = round((cap["magnitude"] - 5) * 6)
             w.hurt(nid, extra)
     who = w.name(nid) if nid in w.player["met"] else "對方"

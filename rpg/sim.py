@@ -13,12 +13,12 @@ from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
 from .content.npcs import (DRIFTER_GENDER, DRIFTER_GIVEN_F, DRIFTER_GIVEN_M, DRIFTER_MARKS, DRIFTER_ROLES,
                            DRIFTER_SURNAMES)
-from .world import TICKS_PER_DAY, TICKS_PER_PERIOD, World, make_npc
+from .world import PERIOD_DAYS, TICKS_PER_DAY, TICKS_PER_PERIOD, World, make_npc, rare_pct
 
 MEDICINE_PRICE = 30
 DOCTOR_FEE = 15
 MAX_MED_STOCK = 6
-MISCHIEF_CHANCE = 3   # %，每天
+MISCHIEF_P30 = 50     # 一局 30 天裡大約一半的局，「上天」會出手一次（每天擲一次，倒算出每天約 2.3%）
 DEEP_NIGHT_PERIOD = 5
 
 
@@ -121,10 +121,10 @@ def witnesses_at(w: World, place: str, exclude=(), notice_pct: float = 100) -> l
     for nid in w.present_npcs(place):
         if nid in exclude or w.npcs[nid].get("bedridden"):
             continue
-        if notice_pct >= 100 or w.roll(notice_pct + w.npcs[nid]["traits"]["gossip"] * 2):
+        if notice_pct >= 100 or w.roll(notice_pct + w.npcs[nid]["traits"]["gossip"] * 2, "skill"):
             out.append(nid)
     if player_here(w, place) and "player" not in exclude and not w.player.get("sleeping"):   # 睡著的人什麼也沒看見
-        if notice_pct >= 100 or w.roll(notice_pct + 10):
+        if notice_pct >= 100 or w.roll(notice_pct + 10, "skill"):
             out.append("player")
     return out
 
@@ -169,7 +169,7 @@ def _npc_location(w: World, n: dict, period: int) -> str | None:
         day_spot = "dock" if n["money"] < 10 else "street"
         return [n["home"], day_spot, day_spot, "tavern", "den" if n["traits"]["vice"] >= 5 else "tavern", n["home"]][period]
     loc = n["schedule"][period]
-    if w.weather == "雨" and loc in ("market", "dock") and period not in NIGHT_PERIODS and w.rng.random() < 0.5:
+    if w.weather == "雨" and loc in ("market", "dock") and period not in NIGHT_PERIODS and w.roll(50, "choice"):
         loc = "tavern" if n["traits"]["vice"] >= 3 else n["home"]
     return loc
 
@@ -350,7 +350,7 @@ def day_start(w: World):
                 del n["blame"][k]
         # 時間會沖淡怨氣：很深的成見會非常緩慢地回到中間（不碰正面感情，也不碰仇人的血債）
         for o, v in n["opinions"].items():
-            if v < -30 and o not in n["blame"] and w.rng.random() < 0.4:
+            if v < -30 and o not in n["blame"] and w.roll(40, "choice"):
                 n["opinions"][o] = v + 1
     player_mod.player_daily(w)
     from . import bonds
@@ -504,7 +504,7 @@ def loans_daily(w: World):
         # 有錢就還（老實的人更會還）
         if b != "player" and w.money(b) >= ln["due_amount"] and w.day >= ln["due_day"] - 1:
             # 救命優先：還了這筆就買不起家人的藥，越危急越可能先拖著（care.py）
-            if w.roll((40 + bent["traits"]["honesty"] * 7) * care.repay_scale(w, bent, ln["due_amount"])):
+            if w.roll((40 + bent["traits"]["honesty"] * 7) * care.repay_scale(w, bent, ln["due_amount"]), "choice"):
                 fid = repay(w, ln)
                 if lender == "player":
                     loan_thanks(w, ln)          # 順利還了：這時才記著你肯借的這份情
@@ -585,7 +585,7 @@ def dun_player(w: World, ln: dict, overdue: int):
     if old and old["day"] < w.day:      # 昨天想催卻一整天沒碰上面：托人捎話
         ln.pop("dun_due", None)
         _dun_deliver(w, ln, old["sev"], face=False)
-    if not w.roll_logged("dun", DUN_PCT + DUN_PCT_STEP * (overdue - 1), lender=lender, overdue=overdue):
+    if not w.roll_logged("dun", DUN_PCT + DUN_PCT_STEP * (overdue - 1), "choice", lender=lender, overdue=overdue):
         return
     ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
     if dun_can_face(w, ln):
@@ -596,9 +596,9 @@ def _dun_severity(w: World, ln: dict, overdue: int) -> str:
     lender = ln["lender"]
     tr = w.npcs[lender]["traits"]
     harsh = DUN_HARSH_PCT + (tr.get("pride", 5) - 5) * 4 - (tr.get("kind", 5) - 5) * 4 + overdue * 4
-    if w.roll_logged("dun_harsh", harsh, lender=lender):
+    if w.roll_logged("dun_harsh", harsh, "choice", lender=lender):
         return "harsh"
-    if w.roll_logged("dun_firm", DUN_FIRM_PCT, lender=lender):
+    if w.roll_logged("dun_firm", DUN_FIRM_PCT, "choice", lender=lender):
         return "firm"
     return "mild"
 
@@ -638,7 +638,7 @@ def dun_on_talk(w: World, nid: str) -> bool:
             dun_face(w, ln)
             return True
         overdue = w.day - ln["due_day"]
-        if w.roll_logged("dun_talk", DUN_TALK_PCT, lender=nid, overdue=overdue):
+        if w.roll_logged("dun_talk", DUN_TALK_PCT, "choice", lender=nid, overdue=overdue):
             ln["dun_due"] = {"day": w.day, "sev": _dun_severity(w, ln, overdue)}
             dun_face(w, ln)
             return True
@@ -653,7 +653,7 @@ def _dun_deliver(w: World, ln: dict, sev: str, face: bool):
     w.adjust_opinion(lender, "player", -DUN_HIT[sev])
     pool = DUN_FACE if face else DUN_WORD
     beat(w, "action", T.fill(speech.pick(w, "_dun", pool[sev]), n=w.name(lender), amt=ln["due_amount"]))
-    if face and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], lender=lender):
+    if face and w.money("player") > 0 and w.roll_logged("dun_take", DUN_TAKE_PCT[sev], "choice", lender=lender):
         got, all_ = collector_take(w, ln, lender)
         if got:
             key = "cleared" if ln["status"] != "open" else ("all" if all_ else "some")
@@ -748,9 +748,9 @@ def collector_take(w: World, ln: dict, taker: str) -> tuple[int, bool]:
         return 0, False
     pct = take_all_pct(w, taker, have)
     if debtor == "player":
-        all_ = w.roll_logged("take_all", pct, taker=taker, have=have)
+        all_ = w.roll_logged("take_all", pct, "choice", taker=taker, have=have)
     else:
-        all_ = w.roll(pct)
+        all_ = w.roll(pct, "choice")
     if all_:
         want = have
     else:
@@ -778,7 +778,7 @@ def pick_collector(w: World) -> str | None:
         if cid and w.free(cid) and w.npcs[cid]["health"] >= 50:
             return cid
     # 收帳的人倒了：錢三爺過幾天會找個新的打手
-    if not w.flags.get("collector2") and w.rng.random() < 0.3:
+    if not w.flags.get("collector2") and w.roll(30, "choice"):
         nid = spawn_drifter(w, role_index=4)
         if nid:
             w.flags["collector2"] = nid
@@ -966,7 +966,7 @@ def seize_or_garnish(w: World, ln: dict, collector: str, loc: str):
         # 新東家對店裡的夥計：貪心的人會把人辭掉
         for eid, e in w.npcs.items():
             if e.get("wage_from") == debtor and e["work"] == p["place"] and e["status"] == "normal":
-                if w.npcs[ln["lender"]]["traits"]["greed"] >= 7 and w.rng.random() < 0.6:
+                if w.npcs[ln["lender"]]["traits"]["greed"] >= 7 and w.roll(60, "choice"):
                     e["employed"] = False
                     e["wage_from"] = None
                     f2 = w.add_fact("fired", {"owner": ln["lender"], "who": eid}, place=p["place"], importance=3,
@@ -1048,7 +1048,7 @@ def things_daily(w: World):
         c = CAUSES.get(t.get("cause") or "")
         if n["status"] != "normal" or not c or not c["flare_pct"]:
             continue
-        if w.roll(c["flare_pct"], hi=50):
+        if w.roll(c["flare_pct"], "wear", hi=50):
             w.hurt(n["id"], c["hurt"])
             n["symptom_until"] = w.day + 1
             w.stress(n["id"], 8)
@@ -1096,7 +1096,7 @@ def health_daily(w: World):
             n["doctored"] = False
             if n["health"] >= 75:
                 n["condition"] = "healthy"
-        if n["status"] == "normal" and n["condition"] == "healthy" and w.rng.random() < 0.004:
+        if n["status"] == "normal" and n["condition"] == "healthy" and w.roll(0.4, "wear"):
             n["condition"] = "ill"
             n["ill_days"] = w.rng.randint(3, 6)
             w.hurt(nid, 25)
@@ -1210,7 +1210,7 @@ def investigate(w: World):
         suspect, score = max(scores.items(), key=lambda kv: kv[1])
         if suspect != "player" and (suspect not in w.npcs or w.npcs[suspect]["status"] != "normal"):
             continue
-        if score >= 60 + lazy and w.roll(30 + score / 2 - lazy):
+        if score >= 60 + lazy and w.roll(30 + score / 2 - lazy, "choice"):
             schedule(w, w.rng.choice([1, 2]), "arrest", case=case["id"], suspect=suspect)
             case["status"] = "pending_arrest"
 
@@ -1244,6 +1244,7 @@ def do_arrest(w: World, case_id: str, suspect: str):
         days = w.rng.randint(2, 3)
         w.player["jailed_until"] = w.day + days
         w.player["location"] = "yamen"
+        w.player.setdefault("visits", {})["yamen"] = [w.clock, w.period in NIGHT_PERIODS]   # 被押進來的地方，從此認得
         fine = w.transfer("player", "zhao", 20)
         fid = w.add_fact("arrest", {"guard": "zhao", "suspect": "player"}, place=loc, data={"charge": charge},
                          importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao"])
@@ -1300,14 +1301,14 @@ def trader(w: World):
     if not hu or hu["status"] == "dead":
         return
     if hu["status"] == "normal" and hu.get("leave_day", 0) <= w.day:
-        if not w.roll(TRADER_LEAVE_PCT):
+        if not w.roll(TRADER_LEAVE_PCT, "choice"):
             return
         hu["status"] = "away"
         hu["location"] = None
         w.trader_next_day = w.day + w.rng.randint(*TRADER_GAP)
         return
     if hu["status"] == "away" and w.day >= w.trader_next_day:
-        if not w.roll(TRADER_RETURN_PCT):
+        if not w.roll(TRADER_RETURN_PCT, "choice"):
             return
         hu["status"] = "normal"
         hu["leave_day"] = w.day + TRADER_STAY
@@ -1327,7 +1328,7 @@ def trader(w: World):
 
 # ---------------- 調皮的故事編織者（白盒版：觸發與內容都由骰子決定，只對玩家隱藏） ----------------
 def mischief(w: World):
-    if not w.roll(MISCHIEF_CHANCE, lo=0.5, hi=50):
+    if not w.roll(rare_pct(MISCHIEF_P30, PERIOD_DAYS), "rare"):
         return
     kinds = ["rain", "found_purse", "dog_bite", "recovery", "fire", "stranger_rumor", "letter", "windfall_loss"]
     kind = w.rng.choice(kinds)

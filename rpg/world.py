@@ -35,6 +35,39 @@ def clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 
 
+# 機率的性質與大概的範圍（%）。數字是紀律，不是每件事都要頂到邊：每件事在範圍裡各自定。
+# 一件事真的要範圍外的數字（例如欠帳不還的人借得到錢的機會可以低於 5），在擲骰那一行給 lo／hi，並寫為什麼。
+ROLL_KINDS = {
+    "choice": (5, 95),     # 人的日常選擇：出門、買賣、閒聊、肯不肯借、還不還
+    "risk": (1, 60),       # 違規或冒險的選擇：偷、說謊、栽贓、開私店、收賄；看身分和處境，有正當身分、會失去很多的人偏低
+    "react": (5, 99),      # 人的反應（說話以外）：仍不到 100，上限照反應的性質在那一行給 hi（有的 99、有的 90）
+    "skill": (10, 90),     # 技藝和運氣的結果：得不得手、找不找得到、注不注意到
+    "wear": (0.1, 99),     # 磨損、衰敗與身體：東西會壞、藥草會枯、舊疾發作、熬夜吃不消；可以低於 10
+    "rare": (0, 10),       # 罕見的大事：每次的機率由 rare_pct 從一局 30 天的頻率倒算，所以每次都很小
+    "odds": (0, 100),      # 定好的比例：賭局的賠率、Cody 定的數字（熬夜失手 33%、再砍 10%…），原樣不夾
+}
+HUMAN_KINDS = ("choice", "risk", "react")   # 人的心思：永遠不到 100（也不到 0）
+
+PERIOD_DAYS = 30           # 罕見的事用「一局 30 天」當一段時間（2026-12-20 Cody 決定）
+
+
+def roll_pct(pct: float, kind: str, lo: float | None = None, hi: float | None = None) -> float:
+    k_lo, k_hi = ROLL_KINDS[kind]
+    lo = k_lo if lo is None else lo
+    hi = k_hi if hi is None else hi
+    if kind in HUMAN_KINDS and not (0 < lo <= hi < 100):
+        raise ValueError("人的選擇與反應不會是 0 或 100")
+    return clamp(pct, lo, hi)
+
+
+def rare_pct(p30: float, n30: float) -> float:
+    """罕見的事：想要「一局 30 天裡大約 p30% 的局會發生（至少一次）」，這段時間裡大約擲 n30 次——
+    每次的機率 ＝ 1 −（1 − p30）^(1 / n30)。擲得越頻繁，每次就自動越小。"""
+    if p30 <= 0 or n30 <= 0:
+        return 0.0
+    return 100 * (1 - (1 - min(p30, 99.9) / 100) ** (1 / n30))
+
+
 class World:
     """世界狀態容器。屬性皆可 JSON 序列化（rng 例外，存檔時轉成 state list）。"""
 
@@ -100,19 +133,30 @@ class World:
         return (self.clock % TICKS_PER_DAY) // TICKS_PER_PERIOD
 
     # ---------------- 骰子（白盒） ----------------
-    def roll(self, pct: float, lo: float = 3, hi: float = 97) -> bool:
-        """判定：成功率 pct（%），永遠夾在 lo～hi 之間——世界上沒有絕對的 0% 或 100%。"""
-        return self.rng.random() * 100 < clamp(pct, lo, hi)
+    # 2026-12-20 Cody 決定：拿掉「一律夾在 3～97%」，每件事各自定機率，只保留「人不會百分之百」；
+    # 照事情的性質分類，每類有自己大概的範圍（ROLL_KINDS）。每一次擲骰都要說它是哪一類。
+    # 世界規矩（入夜關坊門、錢貨要有來源、沒有痕跡就追不到）不擲骰。罕見的大事用 rare_pct 從「一局 30 天裡幾成的局會發生」倒算。
+    def roll(self, pct: float, kind: str, lo: float | None = None, hi: float | None = None) -> bool:
+        """判定：成功率 pct（%），夾在這一類的範圍裡（lo、hi 可以照這件事的性質另給，見 ROLL_KINDS）。"""
+        return self.rng.random() * 100 < roll_pct(pct, kind, lo, hi)
 
-    def roll_logged(self, tag: str, pct: float, lo: float = 3, hi: float = 97, **ctx) -> bool:
+    def roll_logged(self, tag: str, pct: float, kind: str, lo: float | None = None, hi: float | None = None, **ctx) -> bool:
         """跟 roll 一樣擲一次骰（消耗同樣的亂數），另外把這一次記進隱藏的 `flags["_roll_log"]`：
         用在「專門落到玩家頭上」的事，事後查得到當時的機率與結果。"""
-        p = clamp(pct, lo, hi)
+        p = roll_pct(pct, kind, lo, hi)
         hit = self.rng.random() * 100 < p
         lg = self.flags.setdefault("_roll_log", [])
         lg.append({"day": self.day, "period": self.period, "tag": tag, "pct": round(p, 1), "hit": hit, **ctx})
         del lg[:-ROLL_LOG_KEEP]
         return hit
+
+    def no_roll_logged(self, tag: str, **ctx) -> bool:
+        """世界規矩判定「不可能」：不擲骰、不耗亂數，但照樣在隱藏的擲骰日誌記一筆（機率 0、沒中），
+        跟擲過骰的那幾次放在一起查得到。"""
+        lg = self.flags.setdefault("_roll_log", [])
+        lg.append({"day": self.day, "period": self.period, "tag": tag, "pct": 0, "hit": False, "rule": True, **ctx})
+        del lg[:-ROLL_LOG_KEEP]
+        return False
 
     def pick_weighted(self, items: list[tuple[object, float]]):
         items = [(x, w) for x, w in items if w > 0]
