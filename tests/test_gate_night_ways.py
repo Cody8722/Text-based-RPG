@@ -286,6 +286,7 @@ class SleeplessTests(unittest.TestCase):
         r = w.flags["_roll_log"][-2]
         self.assertEqual((r["tag"], r["what"], r["pct"]), ("tired_slip", "dock", market.SLIP_PCT))
         self.assertEqual(w.flags["_roll_log"][-1]["tag"], "tired_slip_again")
+        market.tell_slip(w, 5)      # 失手那一句等這一趟的結果出來才說
         self.assertIn("一夜沒睡", w.feed[-1]["text"])
         with Forced(w, "tired_slip", False):
             self.assertEqual(market.effort(w, "dock"), market.SLEEPLESS_VIGOR[0])
@@ -321,6 +322,7 @@ class SleeplessTests(unittest.TestCase):
         self.assertAlmostEqual(v, market.SLEEPLESS_VIGOR[0] * 0.5 ** 3)
         again = [r for r in w.flags["_roll_log"] if r["tag"] == "tired_slip_again"]
         self.assertEqual([r["pct"] for r in again], [10, 10, 10])
+        market.tell_slip(w, 5)
         self.assertIn("出了兩回岔子", w.feed[-1]["text"])
 
 

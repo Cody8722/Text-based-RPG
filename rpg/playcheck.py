@@ -112,12 +112,13 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3", "J1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
-                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字"}
+                "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字",
+                "J1": "做活的失手句跟這一趟的結果對得上"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -477,6 +478,8 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             # ---- R1
             _check_wording(run, w, v, raw, aid)
             _check_double_stop(run, w, v, beats, aid)
+            # ---- J1
+            _check_slip_result(run, w, beats, aid)
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
@@ -1011,6 +1014,24 @@ def _check_double_stop(run: Run, w, v, beats, aid: str):
     for where, t in texts:
         if DOUBLE_STOP.search(t.replace("……", "")):
             run.flag("R1", "句尾標點重複（「。。」）", where=where, text=t[:160], action=aid, day=w.day)
+
+
+# J1：同一趟活裡，一句預設了「有」（有客人、有草、有木頭），另一句卻說「沒有」。
+# 第七輪試玩：熬夜失手句先說「好幾個走過的客人沒招呼到」，同一趟結果又說「沒有人上門」；
+# 沒力氣那一句「招呼客人也慢了半拍」也一樣。
+SLIP_CLASHES = ((("客人沒招呼到", "招呼客人也慢了半拍"), ("沒有人上門",)),
+                (("認錯了草", "挖斷了根"), ("藥簍裡空空的", "兩手空空")),
+                (("好幾刀都砍歪了",), ("只好空手回來",)))
+
+
+def _check_slip_result(run: Run, w, beats, aid: str):
+    """J1：這一步的敘事裡，同時有預設了有東西的說法和說沒有的結果（不論哪一句先出現）。"""
+    text = "".join(b["text"] for b in beats)
+    for has, none in SLIP_CLASHES:
+        a = next((x for x in has if x in text), None)
+        b = next((x for x in none if x in text), None)
+        if a and b:
+            run.flag("J1", f"同一趟裡說「{a}」又說「{b}」", action=aid, day=w.day, text=text[:200])
 
 
 def _check_tell(run: Run, w, v, beats, aid: str):
