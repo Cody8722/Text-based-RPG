@@ -41,16 +41,21 @@ class OpenTests(unittest.TestCase):
         seen = 0
         for s in range(1, 9):
             w = new_world(s, "scholar")
-            run_days(w, 20)
+            # 住處會變（例如丟了差事搬出巡檢所）：比的是開店那天他住哪，不是二十天後住哪
+            homes = {w.day: {nid: n["home"] for nid, n in w.npcs.items()}}
+            for _ in range(20):
+                run_days(w, 1)
+                homes[w.day] = {nid: n["home"] for nid, n in w.npcs.items()}
             for f in w.facts.values():
                 if f["type"] != "private_shop":
                     continue
                 seen += 1
                 who = f["roles"]["who"]
+                then = homes.get(f["day"]) or homes[min(homes)]      # 開局前幾天開的：照開局時的住處
                 self.assertFalse(privshop.limits.is_child(w, who))
-                self.assertEqual(f["place"], w.npcs[who]["home"])
+                self.assertIn(f["place"], {then.get(who), w.npcs[who]["home"]}, (who, f["day"]))
                 self.assertIn(f["data"]["kind"], privshop.KINDS)
-        self.assertGreater(seen, 0)
+        self.assertGreater(seen, 0, "8 局 20 天都沒人偷開店")
 
     def test_poor_ward_more_likely(self):
         w = new_world(3, "scholar")
