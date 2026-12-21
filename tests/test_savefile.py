@@ -8,6 +8,7 @@ fixtures/save_v3.json（版本 3 的 main 真的玩出來的 slot1.json；措辭
 fixtures/save_v4.json（版本 4 的 main 44c22ca 真的玩出來的 slot1.json；郎中，還沒有藥草、藥鋤、雜貨攤存貨）。
 fixtures/save_v5.json（版本 5 的 main 5df2a36 真的玩出來的 slot1.json；郎中，身上有一批採回來的藥草，一批只記兩個數）。
 fixtures/save_v6.json（版本 6 的 main b311ea3 真的玩出來的 slot1.json；書生，還沒有地圖）。
+fixtures/save_v7.json（版本 7 的 main dd26189 真的玩出來的 slot1.json；貨郎，有地圖，地主的田產還沒登記成名下產業）。
 之後改存檔結構時不要改這份檔案：再加一份新版本的樣本，確保每一代舊檔都還讀得進來。
 """
 
@@ -32,6 +33,7 @@ V3 = os.path.join(ROOT, "tests", "fixtures", "save_v3.json")
 V4 = os.path.join(ROOT, "tests", "fixtures", "save_v4.json")
 V5 = os.path.join(ROOT, "tests", "fixtures", "save_v5.json")
 V6 = os.path.join(ROOT, "tests", "fixtures", "save_v6.json")
+V7 = os.path.join(ROOT, "tests", "fixtures", "save_v7.json")
 TEXT_KEYS = ("said", "said_n", "said_day", "small_news", "remarked")
 
 
@@ -39,6 +41,14 @@ def after_v4(world: dict) -> dict:
     """版本 4 之後的遷移只補新欄位（藥草行囊、雜貨攤存貨）：拿來比對「其他一字不動」時，預期的那一邊也補上。"""
     w = json.loads(json.dumps(world))
     for v in range(4, SAVE_VERSION):
+        w = MIGRATIONS[v]({"version": v, "world": w})["world"]
+    return w
+
+
+def after_v7(world: dict) -> dict:
+    """版本 7 之後的遷移只補一筆產業：拿來比對「其他一字不動」時，預期的那一邊也補上。"""
+    w = json.loads(json.dumps(world))
+    for v in range(7, SAVE_VERSION):
         w = MIGRATIONS[v]({"version": v, "world": w})["world"]
     return w
 
@@ -174,7 +184,7 @@ class MigrationTests(unittest.TestCase):
         del rest["npcs"]["chenbo"]["goods"]
         for k in ("herbs", herbs.TOOL):
             del rest["player"]["inventory"][k]
-        self.assertEqual(rest, raw["world"])
+        self.assertEqual(rest, after_v7(raw["world"]))
         w = World.from_dict(d["world"], text=d["text"])
         for _ in range(40):
             acts = player_mod.available_actions(w)
@@ -194,7 +204,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual((d["text"], d["meta"]), (raw["text"], raw["meta"]))
         rest = json.loads(json.dumps(d["world"]))
         rest["player"]["inventory"]["herbs"] = old
-        self.assertEqual(rest, raw["world"])
+        self.assertEqual(rest, after_v7(raw["world"]))
         w = World.from_dict(d["world"], text=d["text"])
         self.assertEqual(herbs.count(w), sum(n for _, n in old))
         for _ in range(40):
@@ -212,7 +222,7 @@ class MigrationTests(unittest.TestCase):
         self.assertNotIn("map", raw["world"])
         d, original = migrate(raw)
         self.assertEqual((original, d["version"]), (6, SAVE_VERSION))
-        self.assertEqual(d["world"], raw["world"])
+        self.assertEqual(d["world"], after_v7(raw["world"]))
         w = World.from_dict(d["world"], text=d["text"])
         self.assertEqual(townmap.version(w), 0)
         loc = w.player["location"]
@@ -223,6 +233,26 @@ class MigrationTests(unittest.TestCase):
             player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
         self.assertEqual(townmap.version(w), 0)
         self.assertTrue(all(n.get("road") is None for n in w.npcs.values()))
+
+    def test_v7_registers_the_estate(self):
+        """版本 7 → 8：地主的田產補登記成名下產業（多一筆 ESTATE），其他一字不動；讀進來照常玩得下去。"""
+        from rpg import privshop
+        from rpg.world import ESTATE
+
+        raw = read_json(V7)
+        self.assertEqual(raw["version"], 7, "the fixture really is the old format")
+        self.assertNotIn(ESTATE, raw["world"]["properties"])
+        d, original = migrate(raw)
+        self.assertEqual((original, d["version"]), (7, SAVE_VERSION))
+        self.assertEqual(d["world"]["properties"][ESTATE]["owner"], "feng")
+        rest = json.loads(json.dumps(d["world"]))
+        del rest["properties"][ESTATE]
+        self.assertEqual(rest, raw["world"])
+        w = World.from_dict(d["world"], text=d["text"])
+        self.assertEqual(privshop.stake(w, "feng"), "shop")
+        for _ in range(40):
+            acts = player_mod.available_actions(w)
+            player_mod.perform(w, acts[(w.clock * 7) % len(acts)]["id"])
 
     def test_wording_memory_survives_save_and_load(self):
         d = tempfile.mkdtemp()
