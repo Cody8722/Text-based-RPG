@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from . import office
+
 # ---------------------------------------------------------------- 立場：傳話的人跟當事人的利害
 SLANTABLE = {"theft": "thief", "caught_stealing": "thief", "fight": "attacker", "debt_beating": "attacker",
              "gamble_loss": "who"}
@@ -53,7 +55,7 @@ def favored_by(w, who: str, subject: str) -> bool:
 
 def powerful(w, who: str, subject: str) -> bool:
     """在 who 眼裡，subject 是不是惹不起的人：吃公家飯的、放債的、名下產業多的。"""
-    if subject in GUARDS:
+    if subject in office.patrol(w):
         return True
     if sum(1 for p in w.properties.values() if p["owner"] == subject) >= 2:
         return True

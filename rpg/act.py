@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import intent as intent_mod
 from . import mind, sim, tags, townmap, views
 from .content.locations import LOCATIONS
@@ -552,7 +553,7 @@ def social_talk(w, nid: str, it: dict):
         sim.beat(w, "system", why)
         return
     # 告訴對方一件事：列出能跟這個人說的事讓玩家挑（說的是玩家自己記得的版本）
-    groups = ("tell", "accuse") if nid == "zhao" and any(x in it["text"] for x in ACCUSE_WORDS) else ("tell",)
+    groups = ("tell", "accuse") if nid == office.captain(w) and any(x in it["text"] for x in ACCUSE_WORDS) else ("tell",)
     opts = [a for a in acts if a["group"] in groups and a.get("hint") != "info"]
     ref = it.get("about")
     if ref:

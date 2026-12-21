@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import limits, night, sanction
 
 KINDS = ("wine", "gamble", "pawn")
@@ -122,7 +123,7 @@ def open_pct(w, block: str) -> float:
 
 def stake(w, nid: str) -> str:
     """被抓到要賠上什麼：shop 名下有產業（正當店面、攤子、船）／post 官差／trade 有正經活計／none 什麼營生都沒有。"""
-    if nid in night.PATROL:
+    if nid in office.patrol(w):
         return "post"
     if any(p["owner"] == nid for p in w.properties.values()):
         return "shop"
@@ -290,14 +291,14 @@ def _report(w, s: dict):
     mulled = s.setdefault("mulled", [])
     for nid in sorted(w.npcs):
         n = w.npcs[nid]
-        if nid == s["who"] or nid in mulled or nid in night.PATROL or fid not in n["knows"]:
+        if nid == s["who"] or nid in mulled or nid in office.patrol(w) or fid not in n["knows"]:
             continue
         if n["status"] != "normal" or n.get("bedridden") or limits.is_child(w, nid):
             continue
         mulled.append(nid)
         if not w.roll(report_pct(w, nid, s), "risk"):
             continue
-        guards = [g for g in night.PATROL if g != s["who"] and w.free(g) and sanction.on_duty(w, g)]
+        guards = [g for g in office.patrol(w) if g != s["who"] and w.free(g) and sanction.on_duty(w, g)]
         if not guards:
             return
         guard = w.pick_weighted([(g, 1) for g in guards])

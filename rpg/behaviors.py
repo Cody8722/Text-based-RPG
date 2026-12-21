@@ -8,6 +8,7 @@ LLM 完全不參與這一層。
 
 from __future__ import annotations
 
+from . import office
 from . import care, limits, mind, sanction, sim, speech, stance, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
@@ -750,7 +751,7 @@ def resolve_fight(w, a, b, loc, reason="", extra_witness=()):
 # ---------------- 報官 ----------------
 def w_report(w, n):
     pend = n.get("to_report") or []
-    if not pend or not w.free("zhao") or n["id"] == "zhao":
+    if not pend or not w.free(office.captain(w)) or n["id"] == office.captain(w):
         return 0
     fid = pend[0]
     f = w.facts.get(fid)
@@ -759,20 +760,20 @@ def w_report(w, n):
         return 0
     culprit = mind.believed_actor(w, n["id"], fid)
     fear = 4 if culprit in ("qian", "liu6", w.flags.get("collector2")) and tr(n, "courage") < 6 else 0
-    near = 2 if n["location"] in ("yamen", "street", w.npcs["zhao"]["location"]) else 0.6
+    near = 2 if n["location"] in ("yamen", "street", w.npcs[office.captain(w)]["location"]) else 0.6
     trust_law = stance.lean(n, "law") * 0.8          # 被冤枉過的人不想再跟官府打交道
     return max(0, (tr(n, "honesty") - 3 + n["blame"].get(culprit, 0) / 20 - fear + trust_law) * near)
 
 
 def r_report(w, n):
     fid = n["to_report"].pop(0)
-    if w.npcs["zhao"]["location"] != n["location"]:
-        z = w.npcs["zhao"]
+    if w.npcs[office.captain(w)]["location"] != n["location"]:
+        z = w.npcs[office.captain(w)]
         n["location"] = "yamen" if z["location"] in (None, "yamen") and z["status"] == "normal" else z["location"]
         # 捕頭還走在路上（地圖上一個時辰走不到）：去衙門等
-    view = views.retell(w, n["id"], "zhao", fid)
-    if not w.learn("zhao", fid, n["id"], view=view) and view and view.get("actor"):
-        zv = w.npcs["zhao"]["knows"][fid].get("view")
+    view = views.retell(w, n["id"], office.captain(w), fid)
+    if not w.learn(office.captain(w), fid, n["id"], view=view) and view and view.get("actor"):
+        zv = w.npcs[office.captain(w)]["knows"][fid].get("view")
         if zv is not None and not zv.get("actor"):      # 之前報的是「不知道是誰」，現在報上了名字
             zv["actor"] = view["actor"]
     w.bump("reports")
@@ -890,7 +891,7 @@ def r_work(w, n):
 
 # ---------------- 用錢把人從拘房弄出來 ----------------
 def w_bribe(w, n):
-    if not w.free("xiaoli"):
+    if not w.free(office.deputy(w)):
         return 0
     for o in w.npcs.values():
         if o["status"] == "jailed" and (o["id"] in w.family_of(n["id"]) or w.opinion(n["id"], o["id"]) >= 60):
@@ -914,11 +915,11 @@ def r_bribe(w, n):
     for o in w.npcs.values():
         if o["status"] == "jailed" and (o["id"] in w.family_of(n["id"]) or w.opinion(n["id"], o["id"]) >= 60):
             if officer_takes_bribe(w):
-                w.transfer(n["id"], "xiaoli", 30)
+                w.transfer(n["id"], office.deputy(w), 30)
                 o["status"] = "normal"
                 o["jail_until"] = 0
-                w.add_fact("bribe", {"briber": n["id"], "guard": "xiaoli", "prisoner": o["id"]}, place="yamen",
-                           secrecy="secret", importance=3, known_by=[n["id"], "xiaoli", o["id"]])
+                w.add_fact("bribe", {"briber": n["id"], "guard": office.deputy(w), "prisoner": o["id"]}, place="yamen",
+                           secrecy="secret", importance=3, known_by=[n["id"], office.deputy(w), o["id"]])
                 w.adjust_opinion(o["id"], n["id"], 30)
             return
 

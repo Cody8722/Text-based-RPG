@@ -22,6 +22,7 @@ left[人][地點] = [時刻, 去向]（去向是他那時要去的地方；出�
 
 from __future__ import annotations
 
+from . import office
 from . import townmap
 from .world import TICKS_PER_DAY
 
@@ -253,7 +254,7 @@ def path_along(w, a: str, b: str) -> int:
 
 def avoid(w, n: dict, target: str | None) -> str | None:
     """NPC 要去閒逛的地方最近出過事：擲骰繞開（回家待著）。"""
-    if not active(w) or target not in LEISURE or target == n.get("home") or n["id"] in ("zhao", "xiaoli"):
+    if not active(w) or target not in LEISURE or target == n.get("home") or n["id"] in office.patrol(w):
         return target
     if target in (n.get("schedule") or [])[1:3]:   # 白天本來就在那裡做事的，不繞
         return target

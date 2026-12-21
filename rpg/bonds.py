@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import limits, rapport, sim, speech
 from .content.locations import LOCATIONS
 from .content import text as T
@@ -411,7 +412,7 @@ def seek_player(w):
     cands = []
     for nid in w.player["met"]:
         n = w.npcs.get(nid)
-        if not n or n["status"] != "normal" or n.get("bedridden") or nid in ("zhao", "xiaoli"):
+        if not n or n["status"] != "normal" or n.get("bedridden") or nid in office.patrol(w):
             continue
         if not can(w, nid, "seek_help"):
             continue
@@ -585,9 +586,9 @@ def find_voucher(w) -> str | None:
     cands = []
     for nid in w.player["met"]:
         n = w.npcs.get(nid)
-        if not n or n["status"] != "normal" or nid in ("zhao", "xiaoli") or not can(w, nid, "vouch"):
+        if not n or n["status"] != "normal" or nid in office.patrol(w) or not can(w, nid, "vouch"):
             continue
-        pct = VOUCH_BASE + n["traits"]["honesty"] * 3 + n["traits"]["courage"] * 2 + w.opinion("zhao", nid) / 2
+        pct = VOUCH_BASE + n["traits"]["honesty"] * 3 + n["traits"]["courage"] * 2 + w.opinion(office.captain(w), nid) / 2
         cands.append((effective(w, nid), nid, max(0, min(85, pct))))
     for _, nid, pct in sorted(cands, reverse=True):
         hit = w.roll(pct, "choice", hi=85)

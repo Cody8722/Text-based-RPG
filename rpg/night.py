@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import townmap
 
 MARKET_OPEN = (1, 2, 3)       # 上午、午後、傍晚
@@ -86,7 +87,7 @@ def curfew(w) -> bool:
 def on_patrol(w) -> list[str]:
     """這會兒在巡夜的人：巡檢所的人還在鎮上、沒臥床、沒病倒。"""
     out = []
-    for nid in PATROL:
+    for nid in office.patrol(w):
         n = w.npcs.get(nid)
         if n and n["status"] == "normal" and not n.get("bedridden") and n.get("condition") != "ill" \
                 and not n.get("dismissed") and n.get("suspended_until", -1) < w.day:    # 停了差、丟了差事的不巡（sanction）
@@ -121,7 +122,7 @@ def gate_keeper(w, here: str | None, dest: str | None) -> str | None:
     if blk is None:
         return None
     side = here if block_of(w, here) == blk else dest
-    cands = [nid for nid in w.npcs if nid not in PATROL and _home_now(w, nid)
+    cands = [nid for nid in w.npcs if nid not in office.patrol(w) and _home_now(w, nid)
              and block_of(w, w.npcs[nid]["location"]) == blk]
     if not cands:
         return None
@@ -134,7 +135,7 @@ def lodge_host(w, here: str | None, refused=()) -> str | None:
     先找看得起你的；今晚已經拒過你的不再敲。"""
     if not here or here in ("inn", "temple"):
         return None
-    cands = [nid for nid in w.npcs if nid not in refused and nid not in PATROL and _home_now(w, nid)
+    cands = [nid for nid in w.npcs if nid not in refused and nid not in office.patrol(w) and _home_now(w, nid)
              and w.npcs[nid]["location"] == here]
     if not cands:
         return None
@@ -213,14 +214,14 @@ def npc_night_target(w, n: dict, target: str | None) -> str | None:
     here = n.get("location")
     if target is None or here is None or not gate_shut(w) or not crosses_gate(w, here, target):
         return target
-    if n["id"] in PATROL:          # 巡夜的人自己有鑰匙
+    if n["id"] in office.patrol(w):          # 巡夜的人自己有鑰匙
         return target
     return target if w.roll(NPC_GATE_PCT, "choice") else here
 
 
 def npc_patrol(w, n: dict, here: str | None, target: str | None):
     """NPC 深夜在街上走：撞上巡夜就可能被罰。"""
-    if not curfew(w) or target is None or here == target or n["id"] in PATROL:
+    if not curfew(w) or target is None or here == target or n["id"] in office.patrol(w):
         return
     guards = [g for g in on_patrol(w) if g != n["id"]]
     if not guards or not w.roll(PATROL_PCT, "skill"):

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from . import office
 from . import stance
 
 HARM_TYPES = {"theft", "caught_stealing", "debt_beating", "fight", "accusation", "death"}
@@ -59,7 +60,7 @@ def on_learn_act(w, who: str, fid: str, src: str):
                 n["mysteries"].append(fid)
         if victim == who:
             w.stress(who, 15)
-        if who != "zhao" and (src == "witness" or victim == who or care >= 80):
+        if who != office.captain(w) and (src == "witness" or victim == who or care >= 80):
             n.setdefault("to_report", [])
             if fid not in n["to_report"]:
                 n["to_report"].append(fid)
@@ -69,7 +70,7 @@ def on_learn_act(w, who: str, fid: str, src: str):
                 n["curious"].append(fid)
     if "relief" in effects and culprit and culprit != who:
         w.adjust_opinion(who, culprit, 25 if victim == who or victim in w.family_of(who) else 5)
-    if who == "zhao" and harmful:
+    if who == office.captain(w) and harmful:
         _open_case(w, "act", fid, victim=victim, place=f["place"])
 
 
@@ -92,7 +93,7 @@ def on_learn(w, who: str, fid: str, src: str):
             if t != "accusation":
                 return
             # 玩家的指認：當事人與在乎他的人已經反應完；捕頭照樣把它掛到案子上
-            if who == "zhao":
+            if who == office.captain(w):
                 _attach_case(w, who, f, fid)
             return
 
@@ -162,7 +163,7 @@ def on_learn(w, who: str, fid: str, src: str):
             n["grief_until"] = w.day + 7
         elif w.opinion(who, dead) >= 40:
             w.stress(who, 20)
-    elif t == "smuggling" and who == "zhao":
+    elif t == "smuggling" and who == office.captain(w):
         _open_case(w, "smuggling", fid, victim=None, place=f["place"], suspect_hint=r.get("boatman"))
     elif t == "guard_gambles":
         w.adjust_opinion(who, r.get("who"), -8)
@@ -174,7 +175,7 @@ def on_learn(w, who: str, fid: str, src: str):
                 w.adjust_opinion(who, r.get("who"), -40)
 
     # 聽信了指控、又本來就看被指控的人不順眼：會想去跟捕頭說
-    if t == "accusation" and r.get("accused") not in (None, who) and who != "zhao":
+    if t == "accusation" and r.get("accused") not in (None, who) and who != office.captain(w):
         if w.opinion(who, r["accused"]) <= -30 or r.get("victim") == who:
             n.setdefault("to_report", [])
             if fid not in n["to_report"]:
@@ -188,7 +189,7 @@ def on_learn(w, who: str, fid: str, src: str):
             n["to_report"].append(fid)
 
     # 捕頭聽到跟犯罪有關的事，掛到案件上（案件只看他「知道」什麼）
-    if who == "zhao":
+    if who == office.captain(w):
         _attach_case(w, who, f, fid)
 
 
@@ -234,7 +235,7 @@ def _open_case(w, ctype, crime_id, victim=None, place=None, suspect_hint=None):
 def suspicion(w, case: dict) -> dict[str, int]:
     """捕頭對一個案件的懷疑分數：只根據他知道的事實（包括走樣的傳聞與不實指控）。"""
     scores: dict[str, int] = {}
-    zhao = w.npcs.get("zhao")
+    zhao = w.npcs.get(office.captain(w))
     if not zhao:
         return scores
     crime_id = case["crime"]
@@ -249,7 +250,7 @@ def suspicion(w, case: dict) -> dict[str, int]:
             continue
         from . import mind
 
-        culprit = mind.believed_actor(w, "zhao", fid)     # 捕頭以為是誰，不是真相是誰
+        culprit = mind.believed_actor(w, office.captain(w), fid)     # 捕頭以為是誰，不是真相是誰
         if f["type"] == "smuggling":
             culprit = f["roles"].get("boatman")
         if not culprit or culprit == case.get("victim"):
@@ -259,7 +260,7 @@ def suspicion(w, case: dict) -> dict[str, int]:
             pts = 70
         elif f["type"] == "accusation":
             accuser = f["roles"].get("accuser")
-            trust = w.opinion("zhao", accuser) if accuser != "player" else w.opinion("zhao", "player")
+            trust = w.opinion(office.captain(w), accuser) if accuser != "player" else w.opinion(office.captain(w), "player")
             if f["data"].get("speculation"):
                 pts = 19 + max(-10, min(15, trust // 3))   # 街坊閒話，捕頭只信三分
             else:
@@ -275,8 +276,8 @@ def suspicion(w, case: dict) -> dict[str, int]:
             teller = w.npcs.get(src)
             saw = teller and fid in teller["knows"] and teller["knows"][fid]["src"] in ("witness", "self")
             pts = 55 if saw else 30
-            pts += w.opinion("zhao", src) // 5 if src in w.npcs else 0
+            pts += w.opinion(office.captain(w), src) // 5 if src in w.npcs else 0
         scores[culprit] = scores.get(culprit, 0) + pts
     for s in list(scores):
-        scores[s] += max(0, -w.opinion("zhao", s)) // 4
+        scores[s] += max(0, -w.opinion(office.captain(w), s)) // 4
     return scores

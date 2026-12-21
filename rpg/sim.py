@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from string import Formatter
 
+from . import office
 from . import behaviors, townmap, care, mind, night, reactions, street
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, OPEN_AIR, SLEEP_QUARTERS
@@ -333,6 +334,7 @@ def day_start(w: World):
     from . import sanction
 
     sanction.audit(w)                # 官差違法的事傳到上頭耳裡沒有
+    office.daily(w)                  # 丟了差事的空缺：求情、走門路，或縣衙派新人
     investigate(w)
     trader(w)
     from . import herbs, market
@@ -367,7 +369,7 @@ def releases(w: World):
     for nid, n in w.npcs.items():
         if n["status"] == "jailed" and n["jail_until"] <= w.day:
             n["status"] = "normal"
-            fid = w.add_fact("release", {"who": nid}, place="yamen", importance=1, known_by=[nid, "zhao", "xiaoli"])
+            fid = w.add_fact("release", {"who": nid}, place="yamen", importance=1, known_by=[nid, office.captain(w), office.deputy(w)])
             emit(w, fid, "yamen")
 
 
@@ -1190,8 +1192,8 @@ def discover_thefts(w: World):
         if victim == "player":
             w.learn("player", rid, "self")
             beat(w, "notice", f"你摸了摸錢袋，心裡一沉——少了{f['data']['amount']}文。", rid)
-        elif victim in w.npcs and w.npcs[victim]["status"] == "normal" and w.opinion(victim, "zhao") >= -30:
-            w.learn("zhao", rid, victim)
+        elif victim in w.npcs and w.npcs[victim]["status"] == "normal" and w.opinion(victim, office.captain(w)) >= -30:
+            w.learn(office.captain(w), rid, victim)
         w.flags.setdefault("_town_news", []).append(rid)
     w.flags["_undiscovered"] = []
 
@@ -1199,9 +1201,9 @@ def discover_thefts(w: World):
 def investigate(w: World):
     from . import sanction
 
-    if not w.free("zhao") or not sanction.on_duty(w, "zhao"):     # 停了差、丟了差事的捕頭不辦案
+    if not w.free(office.captain(w)) or not sanction.on_duty(w, office.captain(w)):     # 停了差、丟了差事的捕頭不辦案
         return
-    lazy = 20 if w.npcs["zhao"].get("lazy") else 0
+    lazy = 20 if w.npcs[office.captain(w)].get("lazy") else 0
     for case in w.cases.values():
         if case["status"] != "open":
             continue
@@ -1224,7 +1226,7 @@ def investigate(w: World):
 
 def do_arrest(w: World, case_id: str, suspect: str):
     case = w.cases.get(case_id)
-    if not case or case["status"] != "pending_arrest" or not w.free("zhao"):
+    if not case or case["status"] != "pending_arrest" or not w.free(office.captain(w)):
         if case:
             case["status"] = "open"
         return
@@ -1238,11 +1240,11 @@ def do_arrest(w: World, case_id: str, suspect: str):
 
         voucher = bonds.find_voucher(w)
         if voucher:
-            fid = w.add_fact("vouch", {"guard": "zhao", "for": "player", "voucher": voucher}, place=loc, importance=3,
-                             causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao", voucher, "player"])
+            fid = w.add_fact("vouch", {"guard": office.captain(w), "for": "player", "voucher": voucher}, place=loc, importance=3,
+                             causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=[office.captain(w), voucher, "player"])
             case.setdefault("cleared", []).append("player")
             case["status"] = "open"
-            w.adjust_opinion("zhao", voucher, -3)
+            w.adjust_opinion(office.captain(w), voucher, -3)
             w.bump("vouched")
             beat(w, "witness", f"{T.seen_name(w, 'zhao')}攔住你，鐵尺往你肩上一搭：「有人看見了。跟我走一趟吧。」"
                                f"話還沒說完，{T.seen_name(w, voucher)}擠了過來：「趙捕頭，這人我擔保，真有什麼事，你來找我。」"
@@ -1252,9 +1254,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
         w.player["jailed_until"] = w.day + days
         w.player["location"] = "yamen"
         w.player.setdefault("visits", {})["yamen"] = [w.clock, w.period in NIGHT_PERIODS]   # 被押進來的地方，從此認得
-        fine = w.transfer("player", "zhao", 20)
-        fid = w.add_fact("arrest", {"guard": "zhao", "suspect": "player"}, place=loc, data={"charge": charge},
-                         importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao"])
+        fine = w.transfer("player", office.captain(w), 20)
+        fid = w.add_fact("arrest", {"guard": office.captain(w), "suspect": "player"}, place=loc, data={"charge": charge},
+                         importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=[office.captain(w)])
         w.learn("player", fid, "self")
         from . import sanction
 
@@ -1271,9 +1273,9 @@ def do_arrest(w: World, case_id: str, suspect: str):
         bonds.note_burst(w, (suspect,), "arrest", loc)
         n["status"] = "jailed"
         n["jail_until"] = w.day + (w.rng.randint(5, 8) if case["type"] == "smuggling" else w.rng.randint(3, 5))
-        w.transfer(suspect, "zhao", 20)
-        fid = w.add_fact("arrest", {"guard": "zhao", "suspect": suspect}, place=loc, data={"charge": charge},
-                         importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=["zhao", suspect])
+        w.transfer(suspect, office.captain(w), 20)
+        fid = w.add_fact("arrest", {"guard": office.captain(w), "suspect": suspect}, place=loc, data={"charge": charge},
+                         importance=4, causes=[case["crime"]], witnesses=witnesses_at(w, loc), known_by=[office.captain(w), suspect])
         w.flags.setdefault("_town_news", []).append(fid)
         n["location"] = "yamen"
         w.stress(suspect, 30)
@@ -1288,12 +1290,12 @@ def do_arrest(w: World, case_id: str, suspect: str):
                 w.transfer(suspect, case["victim"], amt)
         else:
             # 冤枉：被抓的人會恨那些他知道在背後說他的人
-            for nid2, info in w.npcs["zhao"]["knows"].items():
+            for nid2, info in w.npcs[office.captain(w)]["knows"].items():
                 f2 = w.facts.get(nid2)
                 if f2 and w.culprit_of(f2) == suspect and info["src"] in w.npcs:
                     w.adjust_opinion(suspect, info["src"], -40)
             if suspect != "player":
-                w.adjust_opinion(suspect, "zhao", -40)
+                w.adjust_opinion(suspect, office.captain(w), -40)
     case["status"] = "closed"
     case["arrested"] = suspect
     from . import accuse
