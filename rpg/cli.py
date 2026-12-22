@@ -9,10 +9,11 @@
   python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
   python -m rpg.cli footfall --seed 42 --days 10 [--day 9] [--policy work]   人流熱力圖：某天各坊各時辰的進出與停留（上帝視角）
   python -m rpg.cli sightings --seed 42 --days 10 [--who zhang]   目擊簿：誰這幾天看見誰、在哪、跟誰在一起（上帝視角，線人第一支）
+  python -m rpg.cli inform --seeds 20 --days 20 [--show 12]   跟人打聽下落：肯說、記準、說謊、出賣各擲了幾次中了幾次，附幾段對話（線人第二支）
   python -m rpg.cli mapgen --seed 7 [--svg 地圖.svg] [--log] [--json 地圖.json]   長一個鎮的地圖看看（不碰世界）
   python -m rpg.cli mapgen --check 1000 [--first-seed 1]   硬條件、重抽次數、生成時間的統計
   python -m rpg.cli festival --seeds 40 [--first-seed 1] [--policy work] [-v]   上元節：燈節三晚跟前三晚比人流與事情（上帝視角）
-  econ、playcheck、scenes、flows、herbs、mapgen、footfall、festival、sightings 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  econ、playcheck、scenes、flows、herbs、mapgen、footfall、festival、sightings、inform 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -313,6 +314,86 @@ def cmd_sightings(a):
         print("\n".join(sightings.book_lines(w, a.who)))
 
 
+def cmd_inform(a):
+    """腳本玩家照 econ 的方式過日子；眼前有人、今天在這裡還沒問過，就停下來問「這一帶誰最清楚」、
+    問兩個人這幾天的下落（被拒就塞錢再問一次）。印擲骰統計、說出口的真假、出賣傳到了沒，與幾段對話。"""
+    from . import econ, holdout, informant, player as P
+
+    seeds = list(range(a.first_seed, a.first_seed + a.seeds))
+    try:
+        holdout.refuse("inform", seeds, a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    total = {t: [0, 0] for t in informant.TAGS}
+    told = {"真": 0, "記岔或說謊": 0}
+    paid = betray = delivered = 0
+    shown = []
+    for seed in seeds:
+        w = new_world(seed, a.bg)
+        start, state, steps, asked = w.day, {}, 0, set()
+        while w.day - start < a.days and steps < a.days * 200:
+            steps += 1
+            p = w.player
+            loc = p["location"]
+            here = [i for i in w.present_npcs(loc) if not P.asleep(w, i)] if loc else []
+            if not w.pending and not p.get("talking_to") and here and (w.day, loc) not in asked:
+                asked.add((w.day, loc))
+                nid = here[0]
+                ids = [x["id"] for x in P.available_actions(w)]
+                if f"talk:{nid}" not in ids:
+                    continue
+                said = []
+
+                def run(aid):
+                    P.perform(w, aid)
+                    said.extend(x["text"] for x in w.feed if x.get("text"))
+                run(f"talk:{nid}")
+                for _ in range(4):
+                    if not p.get("talking_to") or w.pending:
+                        break
+                    opts = [x["id"] for x in P.available_actions(w)]
+                    pick = next((o for o in opts if o.startswith("seen_paid:")), None) or \
+                        next((o for o in opts if o == "who_knows"), None) or next((o for o in opts if o.startswith("seen:")), None)
+                    if not pick:
+                        break
+                    run(pick)
+                if p.get("talking_to") and "end_talk" in [x["id"] for x in P.available_actions(w)]:
+                    run("end_talk")
+                if len(shown) < a.show:
+                    shown.append(f"[種子{seed} 第{w.display_day(w.day)}日] " + " ／ ".join(said))
+                continue
+            try:
+                P.perform(w, econ.choose(w, a.policy, state))
+            except P.ActionError:
+                P.perform(w, "wait")
+        for t, (n, h) in informant.roll_stats(w.flags.get("_roll_log", [])).items():
+            total[t][0] += n
+            total[t][1] += h
+        for f in w.facts.values():
+            if f["type"] == "sighting":
+                told["真" if f["truth"] else "記岔或說謊"] += 1
+            if f["type"] == "help_money" and f["data"].get("for") == "inform":
+                paid += f["data"].get("amount", 0)
+            if f["type"] == "prying" and f["data"].get("via"):
+                betray += 1
+                if f["id"] in w.npcs[f["roles"]["about"]]["knows"]:
+                    delivered += 1
+    names = {"inform_who_willing": "肯說這一帶誰最清楚", "inform_willing": "肯說某人的下落", "inform_recall": "記得準",
+             "inform_lie": "說謊", "inform_betray": "出賣（記下要跟被問的人說）"}
+    print(f"跟人打聽下落：{len(seeds)} 局 × {a.days} 天（出身 {a.bg}、平常照 econ {a.policy}）")
+    for t, (n, h) in total.items():
+        print(f"  {names[t]}：擲 {n} 次，中 {h} 次（{h / n:.0%}）" if n else f"  {names[t]}：沒擲過")
+    print(f"  說出口的下落：真的 {told['真']} 條、記岔或說謊 {told['記岔或說謊']} 條")
+    print(f"  塞給線人的錢：共 {paid} 文（都到了對方手上）")
+    print(f"  出賣：{betray} 次記下要說，其中 {delivered} 次已經碰上被問的人、說給他聽了")
+    if shown:
+        print()
+        print("幾段對話：")
+        for s_ in shown:
+            print("  " + s_)
+
+
 def cmd_mapgen(a):
     import json
     import time
@@ -385,7 +466,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings}[a.cmd](a)
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings, "inform": cmd_inform}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -460,6 +541,14 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--bg", default="peddler", help="玩家出身")
     sg.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     sg.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    inf = sub.add_parser("inform")
+    inf.add_argument("--seeds", type=int, default=20)
+    inf.add_argument("--first-seed", type=int, default=1)
+    inf.add_argument("--days", type=int, default=20)
+    inf.add_argument("--show", type=int, default=12, help="印幾段對話")
+    inf.add_argument("--bg", default="peddler", help="玩家出身")
+    inf.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    inf.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")

@@ -244,6 +244,7 @@ SPOKEN = {
     "officer_appointed": ["{when}縣裡派{who}接了{former}的差事", "巡檢所{when}換了人，現在是{who}在當差"],
     "bribe": ["{briber}塞了錢給{guard}，{prisoner}才從拘房出來的"],
     "trail_seen": ["有人{when}看見{who}從那一帶匆匆走過"],
+    "sighting": ["{witness}說{when}在{place}看見過{who}"],
     "private_shop": ["{who}{when}在家裡偷偷做起買賣，沒報官", "聽說{who}在家裡私下開了個小攤子"],
     "private_shop_reported": ["{reporter}{when}跑去跟{guard}說，{who}在家裡私下做買賣", "聽說{when}有人把{who}私下做買賣的事告到{guard}那裡"],
     "private_shop_fined": ["{who}{when}在家裡私下做買賣，被{guard}查到罰了錢", "{when}{guard}巡到{who}家，把私下的買賣給收了，還罰了錢"],

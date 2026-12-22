@@ -262,6 +262,9 @@ def period_tick(w: World):
     from . import sightings
 
     sightings.record(w)              # 目擊簿：每個地點此刻有誰、誰睡著了（線人第一支，只記錄、不碰亂數）
+    from . import informant
+
+    informant.period_hook(w)         # 出賣你的人跟被打聽的人碰上了，就說給他聽（不挪人、不擲骰）
     ambient(w)
 
 
