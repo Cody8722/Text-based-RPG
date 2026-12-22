@@ -21,19 +21,19 @@ EVENT_TYPES = ("theft", "caught_stealing", "quarrel", "fight", "collapse", "curf
 GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen", "ward_bribe", "ward_lodge", "curfew_patrol", "curfew_let_go")
 
 
-def _market_zone(w) -> str | None:
-    return next((b["id"] for b in w.map.get("blocks", []) if b["kind"] == "market"), None)
+def _market_zones(w) -> set:
+    return {b["id"] for b in w.map.get("blocks", []) if b["kind"] == "market"}
 
 
 def night_record(w, day: int) -> dict:
     """某一天入夜、深夜的人流與事情（day 是世界的第幾天）。"""
-    mz = _market_zone(w)
+    mz = _market_zones(w)
     out = {"day": day, "date": almanac.date_word(w, day), "lantern": almanac.lantern_night(w, day)}
     for per in NIGHTS:
         pres = footfall.present(w, day, per)
         out[f"street{per}"] = pres.get(footfall.STREET, 0)
-        out[f"market{per}"] = pres.get(mz, 0) if mz else 0
-        out[f"wards{per}"] = sum(v for k, v in pres.items() if k not in (footfall.STREET, footfall.ROAD, mz))
+        out[f"market{per}"] = sum(v for k, v in pres.items() if k in mz)
+        out[f"wards{per}"] = sum(v for k, v in pres.items() if k not in mz and k not in (footfall.STREET, footfall.ROAD))
         out[f"road{per}"] = pres.get(footfall.ROAD, 0)
     ev = {t: 0 for t in EVENT_TYPES}
     for f in w.facts.values():
@@ -91,7 +91,7 @@ def report(results: list[dict]) -> list[str]:
     lines.append("")
     lines.append("每晚平均（前三晚 → 燈節三晚）：")
     for per, name in ((4, "入夜"), (5, "深夜")):
-        for key, label in (("street", "大街與城門口"), ("market", "市"), ("wards", "其他各坊"), ("road", "走在路上")):
+        for key, label in (("street", "大街與城門口"), ("market", "市（兩個市坊）"), ("wards", "其他各坊"), ("road", "走在路上")):
             k = f"{key}{per}"
             lines.append(f"  {name}・{label}：{_avg(ordn, k):.1f} → {_avg(lant, k):.1f} 人")
     lines.append("")
@@ -118,8 +118,16 @@ def report(results: list[dict]) -> list[str]:
             for g in rs:
                 for k, v in g["spots"].items():
                     spots[k] = spots.get(k, 0) + v / len(rs)
+            crowd: dict[str, list] = {}
+            for g in rs:
+                for k, v in (g.get("crowd") or {}).items():
+                    crowd.setdefault(k, []).append(v)
             lines.append(f"  {name}：擲了 {mean(g['asked'] for g in rs):.1f} 人、出門 {mean(g['out'] for g in rs):.1f} 人；"
                          + "、".join(f"{k} {v:.1f}" for k, v in sorted(spots.items(), key=lambda kv: -kv[1])))
+            if crowd:
+                lines.append("      放完人後各去處實際人數（平均／人擠人 ≥5 的晚數比例）："
+                             + "、".join(f"{k} {mean(v):.1f}／{sum(x >= 5 for x in v) / len(v):.0%}"
+                                        for k, v in sorted(crowd.items())))
     return lines
 
 

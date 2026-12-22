@@ -139,7 +139,8 @@ def _period_at(w, ticks_later: int) -> int:
 def gate_shut_at(w, a: str, b: str, leave: int) -> bool:
     """照路線走到 a、幾格以後（leave）要往 b 去：這一段要不要出入坊門、那時坊門關不關。
     只用玩家看得到的東西：兩個地方在不在同一個坊（地圖上看得到）、深夜關門的規矩。"""
-    return night.crosses_gate(w, a, b) and night.gate_shut(w, ((w.clock + leave) % TICKS_PER_DAY) // TICKS_PER_PERIOD)
+    t = w.clock + leave
+    return night.crosses_gate(w, a, b) and night.gate_shut(w, (t % TICKS_PER_DAY) // TICKS_PER_PERIOD, t // TICKS_PER_DAY + 1)
 
 
 def _cost(w, kind: str, a: str, b: str, trouble: set[str], visits: dict, arrive: int = 0) -> float:

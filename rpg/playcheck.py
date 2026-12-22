@@ -1864,9 +1864,9 @@ def _check_night_order(run: Run, w, beats, aid: str, last_before, walk_dest=None
     # _roll_log 只留最後 ROLL_LOG_KEEP 筆（數量會卡在上限）：從上一步最後那一筆之後算起
     start = next((i + 1 for i in range(len(log) - 1, -1, -1) if log[i] is last_before), 0) if last_before else 0
     for r in log[start:]:
-        if r["tag"] in GATE_TAGS and r["period"] not in night.GATE_SHUT:
+        if r["tag"] in GATE_TAGS and not night.gate_shut(w, r["period"], r["day"]):   # 燈節三晚坊門也開著
             run.flag("N1", "坊門開著的時辰還在擲坊門的骰", tag=r["tag"], period=r["period"], action=aid, day=r["day"])
-        if r["tag"] in CURFEW_TAGS and r["period"] not in night.CURFEW:
+        if r["tag"] in CURFEW_TAGS and (r["period"] not in night.CURFEW or night.lantern_open(w, r["day"])):
             run.flag("N1", "不是夜禁的時辰還在擲巡夜的骰", tag=r["tag"], period=r["period"], action=aid, day=r["day"])
     kind, _, arg = aid.partition(":")
     goal = arg.partition(":")[0] if kind == "goto" else walk_dest if kind == "walk_on" else None

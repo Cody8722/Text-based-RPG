@@ -16,6 +16,9 @@
 - 關在坊門外：除了說情、翻牆、回頭，守門的（這一坊在家的大人，gate_keeper）在家就能塞錢（BRIBE，擲骰，成了錢進他口袋），
   門這一側有人家（lodge_host）就能求借宿（LODGE_PRICE，擲骰，成了錢給主人家、睡到天亮）。
 
+- 上元節（正月十四、十五、十六三晚，rpg/festival.py）：金吾不禁，坊門不關、沒有夜禁、暮鼓不擂，市裡掛燈開著。
+  哪幾天是燈節是曆法（世界規矩，不擲骰）；下面每個「關不關」都先看 `lantern_open`。
+
 每一個「過不過得去」「會不會被抓」都是擲骰（world.roll，照性質分類夾範圍）；落到玩家頭上的用 roll_logged 記下。
 """
 
@@ -66,8 +69,16 @@ def block_of(w, loc: str | None):
     return w.map["places"][loc].get("block")
 
 
-def gate_shut(w, period: int | None = None) -> bool:
-    return active(w) and (w.period if period is None else period) in GATE_SHUT
+def lantern_open(w, day: int | None = None) -> bool:
+    """上元燈節的晚上：金吾不禁，坊門不關、不禁夜行（曆法，不擲骰）。"""
+    from . import festival
+
+    return festival.active(w, day)
+
+
+def gate_shut(w, period: int | None = None, day: int | None = None) -> bool:
+    """坊門這會兒（或 day 那天的 period 時辰）關著沒有。"""
+    return active(w) and (w.period if period is None else period) in GATE_SHUT and not lantern_open(w, day)
 
 
 def crosses_gate(w, a: str | None, b: str | None) -> bool:
@@ -79,11 +90,14 @@ def crosses_gate(w, a: str | None, b: str | None) -> bool:
 
 
 def market_open(w, period: int) -> bool:
-    return not active(w) or period in MARKET_OPEN
+    """市開著沒有。燈節的入夜、深夜市裡掛燈，照樣開著。"""
+    from . import festival
+
+    return not active(w) or period in MARKET_OPEN or (period in festival.NIGHTS and lantern_open(w))
 
 
 def curfew(w) -> bool:
-    return active(w) and w.period in CURFEW
+    return active(w) and w.period in CURFEW and not lantern_open(w)
 
 
 def on_patrol(w) -> list[str]:
@@ -177,6 +191,8 @@ def ticks_to_shut(w) -> int | None:
     """離今晚坊門上閂還有幾格；已經關了（深夜）就回 None。"""
     from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
+    if lantern_open(w):
+        return None             # 燈節：今晚坊門不上閂，暮鼓也不擂
     pos = w.clock % TICKS_PER_DAY
     shut = GATE_SHUT[0] * TICKS_PER_PERIOD
     return shut - pos if pos < shut else None
@@ -255,7 +271,7 @@ def dusk_after(w, aid: str, start: int, warned: bool):
     if not active(w):
         return
     shut = start - start % TICKS_PER_DAY + GATE_SHUT[0] * TICKS_PER_PERIOD
-    if not start < shut <= w.clock:
+    if not start < shut <= w.clock or lantern_open(w, start // TICKS_PER_DAY + 1):
         return
     p = w.player
     loc = p.get("location")
