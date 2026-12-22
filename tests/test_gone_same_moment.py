@@ -108,6 +108,22 @@ class PartnerLeavesLast(unittest.TestCase):
         self.assertIsNone(w.player["talking_to"])
         self.assertEqual(len(w.feed), 1, "親眼看到他被帶走，不再補一句「先走了」")
 
+    def test_no_attitude_line_once_they_are_taken_away(self):
+        """playcheck R4 抓到：打聽到一半人被捕頭帶走，之後還寫「他跟你隔得比先前遠了一點」。臉色要當面才看得到。"""
+        from rpg import rapport
+        from rpg.content import text as T
+
+        w, nid = self._talking()
+        rapport.observe(w, nid)
+        w.npcs[nid]["status"] = "jailed"
+        w.npcs[nid]["location"] = "yamen"
+        w.adjust_opinion(nid, "player", -60)
+        w.feed = []
+        rapport.after_action(w, {nid}, why=None)
+        lines = [t.replace("{n}", w.name(nid)) for k in ("warmer", "cooler") for t in T.RAPPORT_SHIFT[k]]
+        self.assertFalse([b for b in w.feed if b.get("text") in lines], "人不在眼前，不寫他的臉色")
+        self.assertEqual(rapport.impressions(w.player)[nid]["change"]["dir"], "cooler", "態度照樣記下")
+
 
 if __name__ == "__main__":
     unittest.main()
