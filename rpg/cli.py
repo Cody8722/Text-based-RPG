@@ -10,7 +10,8 @@
   python -m rpg.cli footfall --seed 42 --days 10 [--day 9] [--policy work]   人流熱力圖：某天各坊各時辰的進出與停留（上帝視角）
   python -m rpg.cli mapgen --seed 7 [--svg 地圖.svg] [--log] [--json 地圖.json]   長一個鎮的地圖看看（不碰世界）
   python -m rpg.cli mapgen --check 1000 [--first-seed 1]   硬條件、重抽次數、生成時間的統計
-  econ、playcheck、scenes、flows、herbs、mapgen、footfall 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  python -m rpg.cli festival --seeds 40 [--first-seed 1] [--policy work] [-v]   上元節：燈節三晚跟前三晚比人流與事情（上帝視角）
+  econ、playcheck、scenes、flows、herbs、mapgen、footfall、festival 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -257,6 +258,31 @@ def cmd_footfall(a):
     print("\n".join(footfall.table_lines(w, day)))
 
 
+def cmd_festival(a):
+    """跑好幾局到燈節過完，比燈節三晚跟前三晚的人流與事情。"""
+    from . import festivalstats, holdout
+
+    seeds = list(range(a.first_seed, a.first_seed + a.seeds))
+    try:
+        holdout.refuse("festival", seeds, a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    results = []
+    for sd in seeds:
+        r = festivalstats.run(sd, a.policy, a.bg, allow_holdout=a.holdout)
+        if r is None:
+            continue
+        results.append(r)
+        if a.verbose:
+            print(festivalstats.row_line(r), flush=True)
+    text = "\n".join(festivalstats.report(results))
+    print(text)
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
 def cmd_mapgen(a):
     import json
     import time
@@ -329,7 +355,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall}[a.cmd](a)
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -389,6 +415,14 @@ def build_parser() -> argparse.ArgumentParser:
     ff.add_argument("--bg", default="peddler", help="玩家出身")
     ff.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     ff.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    fe = sub.add_parser("festival")
+    fe.add_argument("--seeds", type=int, default=40)
+    fe.add_argument("--first-seed", type=int, default=1)
+    fe.add_argument("--bg", default="peddler", help="玩家出身")
+    fe.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    fe.add_argument("--out", default="", help="另外把報告寫成檔")
+    fe.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
+    fe.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")
