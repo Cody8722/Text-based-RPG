@@ -28,7 +28,6 @@ from .content import text as T
 from .content.locations import PERIODS
 
 PAY = 5                 # 塞給對方的錢（文）
-SEEN_LIMIT = 4          # 談話選單裡最多列幾個「見過某某沒有」
 TIP_DAYS = 7            # 出賣你的人記著要跟那人說幾天；過了就忘了
 
 # 擲骰的起點（照 #126 的分類；實際範圍由 world.roll_pct 照種類夾）
@@ -42,7 +41,10 @@ BETRAY_HI = 40
 # ---------------------------------------------------------------- 談話選項
 
 def talk_actions(w, nid, people: list[str]) -> list[dict]:
-    """跟 nid 談話時多出來的打聽選項（群組 ask）。people：玩家此刻會想打聽的人（dialogue.people_of_interest）。"""
+    """跟 nid 談話時多出來的打聽選項，跟「打聽某人」同一個子選單（群組 ask）。
+    「這一帶誰最清楚」一場談話問一次；某某的下落要先打聽過某某（ask_about）才接著問，
+    所以每個人在選單裡始終只佔一行（dialogue.talk_actions 照人排、整個子選單不超過 ASK_LIMIT）。
+    people：玩家此刻會想打聽的人（dialogue.people_of_interest）。"""
     from .dialogue import act
 
     if not sightings.active(w) or w.npcs[nid]["status"] != "normal":
@@ -55,11 +57,9 @@ def talk_actions(w, nid, people: list[str]) -> list[dict]:
         out.append(act("who_knows", "問問這一帶誰最清楚", "ask"))
     heard = T.heard_names(w)
     here = set(w.present_npcs(p["location"]))
-    n = 0
     for ref in people:
-        if ref == nid or ref not in w.npcs or ref in here or n >= SEEN_LIMIT:   # 人就站在眼前，不用問下落
-            continue
-        n += 1
+        if ref == nid or ref not in w.npcs or ref in here or not asked.get(f"ask_about:{ref}"):
+            continue      # 人就站在眼前不用問下落；還沒打聽過這個人，先列「打聽某某」
         who = T.known_label(w, ref, heard)
         state = asked.get(f"seen:{ref}")
         if not state:

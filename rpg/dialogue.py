@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from . import office
-from . import accuse, behaviors, bonds, confess, market, mind, promises, prying, rapport, sim, speech
+from . import accuse, behaviors, bonds, confess, informant, market, mind, promises, prying, rapport, sim, speech
 from .world import COST
 from .content import text as T
 from .content.npcs import CHATTER, NPCS, TALK
@@ -198,13 +198,19 @@ def talk_actions(w, nid) -> list[dict]:
            act("ask_self", f"問問{w.name(nid)}最近過得怎麼樣", "talk")]
     asked = (p.get("convo") or {}).get("asked", {}) if (p.get("convo") or {}).get("nid") == nid else {}
     heard = T.heard_names(w)
-    for ref in people_of_interest(w, nid):
+    people = people_of_interest(w, nid)
+    # 問這一帶誰最清楚、這幾天見過某某沒有（線人第二支：對方照自己的目擊簿說）；打聽過某某之後，
+    # 那一行換成問他的下落，所以子選單每個人只佔一行，整個子選單不超過 ASK_LIMIT
+    extra = informant.talk_actions(w, nid, people)
+    follow = {a["id"].split(":", 1)[1]: a for a in extra if ":" in a["id"]}
+    asks = [a for a in extra if ":" not in a["id"]]
+    for ref in people:
         if not asked.get(f"ask_about:{ref}"):   # 這場談話裡問過的人就不再列出
             # 叫法照玩家知道的：沒聽過名字的人，只能說「見過的那個某某」（content/text.known_label）
-            out.append(act(f"ask_about:{ref}", f"打聽{T.known_label(w, ref, heard)}", "ask"))
-    from . import informant      # 問這幾天見過誰、這一帶誰最清楚（線人第二支：對方照自己的目擊簿說）
-
-    out += informant.talk_actions(w, nid, people_of_interest(w, nid))
+            asks.append(act(f"ask_about:{ref}", f"打聽{T.known_label(w, ref, heard)}", "ask"))
+        elif ref in follow:
+            asks.append(follow[ref])
+    out += asks[:ASK_LIMIT]
     # 能說出去的是「一件事」（一個故事），不是見聞錄的每一行
     stories = sorted(speech.stories_of(w, "player").values(), key=lambda fs: (fs[-1]["day"], fs[-1]["id"]), reverse=True)
     tried = p.get("told_to", {}).get(nid, {})

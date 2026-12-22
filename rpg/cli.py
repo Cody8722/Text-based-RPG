@@ -349,12 +349,13 @@ def cmd_inform(a):
                     P.perform(w, aid)
                     said.extend(x["text"] for x in w.feed if x.get("text"))
                 run(f"talk:{nid}")
-                for _ in range(4):
+                for _ in range(8):
                     if not p.get("talking_to") or w.pending:
                         break
                     opts = [x["id"] for x in P.available_actions(w)]
                     pick = next((o for o in opts if o.startswith("seen_paid:")), None) or \
-                        next((o for o in opts if o == "who_knows"), None) or next((o for o in opts if o.startswith("seen:")), None)
+                        next((o for o in opts if o == "who_knows"), None) or next((o for o in opts if o.startswith("seen:")), None) or \
+                        next((o for o in opts if o.startswith("ask_about:")), None)   # 下落要先打聽過那個人才問
                     if not pick:
                         break
                     run(pick)

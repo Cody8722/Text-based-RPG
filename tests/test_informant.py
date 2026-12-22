@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from rpg import informant, player as P, sightings, sim  # noqa: E402
+from rpg import dialogue, informant, player as P, sightings, sim  # noqa: E402
 from test_reproducibility import scripted  # noqa: E402
 
 
@@ -33,11 +33,28 @@ def opts(w, prefix):
     return [a for a in P.available_actions(w) if a["id"].split(":")[0] == prefix]
 
 
+def still_there(w, a):
+    """選單會跟著談話變（剛聽到的事把別人排到前面）：先前抓的選項還在不在。"""
+    return a["id"] in {x["id"] for x in P.available_actions(w)}
+
+
+def ask_round(w, nid, k=2):
+    """先打聽選單上的頭幾個人：下落要打聽過那個人才接著問（informant.talk_actions）。問太多人會惹人嫌，就只問 k 個。"""
+    for _ in range(k):
+        left = opts(w, "ask_about")
+        if not left or w.player.get("talking_to") != nid or w.pending:
+            return
+        P.perform(w, left[0]["id"])
+
+
 class InformantTests(unittest.TestCase):
     def test_options_when_talking(self):
         w = scripted(steps=120)
         nid = talk_to_someone(w)
         self.assertTrue(opts(w, "who_knows"))
+        self.assertLessEqual(sum(a["group"] == "ask" for a in P.available_actions(w)), dialogue.ASK_LIMIT)
+        self.assertFalse(opts(w, "seen"), "還沒打聽過那個人，先不問下落")
+        ask_round(w, nid)
         here = set(w.present_npcs(w.player["location"]))
         for a in opts(w, "seen"):
             ref = a["id"].split(":")[1]
@@ -52,8 +69,11 @@ class InformantTests(unittest.TestCase):
         for steps in (100, 140, 180):
             w = scripted(steps=steps)
             nid = talk_to_someone(w)
+            ask_round(w, nid)
             book = sightings.book(w, nid)
             for a in opts(w, "seen"):
+                if not still_there(w, a):
+                    continue
                 ref = a["id"].split(":")[1]
                 n_log = len(w.flags.get("_roll_log", []))
                 P.perform(w, a["id"])
@@ -86,10 +106,13 @@ class InformantTests(unittest.TestCase):
             w = scripted(steps=steps)
             w.player["money"] = max(w.player["money"], 50)
             nid = talk_to_someone(w)
+            ask_round(w, nid)
             orig = informant.willing_pct
             informant.willing_pct = lambda w_, n_, r_, paid: 95 if paid else 5
             try:
                 for a in opts(w, "seen"):
+                    if not still_there(w, a):
+                        continue
                     P.perform(w, a["id"])
                     if w.player.get("talking_to") != nid:
                         break
