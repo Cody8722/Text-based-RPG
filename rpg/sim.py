@@ -250,6 +250,9 @@ def period_tick(w: World):
     from . import footfall
 
     footfall.record(w)               # 人流熱力圖：各坊這個時辰的進、出、停留（只記錄、不碰亂數）
+    from . import sightings
+
+    sightings.record(w)              # 目擊簿：每個地點此刻有誰、誰睡著了（線人第一支，只記錄、不碰亂數）
     ambient(w)
 
 
