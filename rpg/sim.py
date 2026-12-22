@@ -140,6 +140,11 @@ def bed(n: dict) -> str:
 
 
 def npc_location(w: World, n: dict, period: int) -> str | None:
+    from . import festival
+
+    lantern = festival.spot_of(w, n["id"], period) if n["status"] == "normal" else None
+    if lantern is not None and not (n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
+        return lantern            # 燈節出門看燈（入夜時擲過骰，這裡只讀）
     loc = _npc_location(w, n, period)
     if loc == "market" and n["status"] == "normal":
         from . import night
@@ -221,7 +226,11 @@ def period_tick(w: World):
     from . import trails
 
     trails.decay(w)                  # 痕跡每個時辰變淡（整數、不碰亂數）
+    from . import festival
+
+    festival.plan(w)                 # 上元燈節的入夜、深夜：各人擲骰出不出門看燈、往哪裡去（不是燈節不擲）
     place_npcs(w)
+    festival.note_crowd(w)           # 燈節：各去處實際有多少人，記進隱藏日誌（只讀）
     run_scheduled(w)
     order = [i for i, n in w.npcs.items() if n["status"] == "normal"]
     w.rng.shuffle(order)
@@ -317,6 +326,11 @@ def day_start(w: World):
 
     # 「街上已經有人在走動」「第一聲叫賣」照那個地方此刻的樣子挑（第六輪試玩第 6 項）
     beat(w, "day", speech.pick(w, "_day", scenery.choose_at(w, pool, w.player.get("location"))))
+    from . import festival
+
+    note = festival.dawn_note(w)     # 曆上的日子（上元燈節前後）：人人都知道
+    if note:
+        beat(w, "system", note, tag={"what": "lantern_day"})
     for n in w.npcs.values():
         n["talks_today"] = 0
     from . import player as player_mod
