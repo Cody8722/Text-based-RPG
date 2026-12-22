@@ -64,6 +64,13 @@ def walked(w, who: str, nodes: list[str]):
         return
     t = _t(w)
     edges = [key(a, b) for a, b in zip(nodes, nodes[1:])]
+    if who == "player":
+        from . import sightings
+
+        at = _place_at_node(w)
+        for node in nodes[:-1]:          # 玩家離開的地方、路上經過門口的地方：那裡醒著的人看見你走過（目擊簿）
+            if node in at:
+                sightings.passing(w, "player", at[node])
     for e in edges:
         _bump(t["path"], e, ADD["path"])
     if who != "player":
@@ -95,6 +102,9 @@ def left(w, who: str, place: str, heading: str | None):
         return
     t = _t(w)
     t.setdefault("left", {}).setdefault(who, {})[place] = [w.clock, heading]
+    from . import sightings
+
+    sightings.passing(w, who, place)     # 那裡醒著的人看見他走過（目擊簿；只記、不擲骰）
     if heading is not None and heading in w.map["places"] and w.npcs.get(who, {}).get("location") != heading:
         going = t.setdefault("going", {}).setdefault(who, [])
         if place not in going:
