@@ -104,6 +104,11 @@ rpg/
   footfall.py     人流熱力圖（世界層，只記錄）：每個時辰過場時，各坊／市、大街、路上有多少人停留、進、出，從哪區流到哪區；
                   記在 `flags["_footfall"]`（進存檔、進雜湊，只留最近 30 天），不擲骰、不讀措辭與顯示；舊鎮（地圖版本 0）不記；
                   不給玩家看。之後節日、線人拿來用；長期移出移入是下一段（還沒做）。`python -m rpg.cli footfall --seed 42 --days 10 --day 9`
+  sightings.py    目擊簿（世界層，只記錄；線人第一支）：每個時辰過場時記下每個地點有誰（同處一地彼此看見），有人離開或從門前走過時
+                  記下當時醒著待在那裡的人（看見他走過）；深夜在家睡著的人看不見、也不算被看見。記在 `flags["_sightings"]`
+                  （進存檔、進雜湊，只留最近 7 天），不擲骰；舊鎮不記；不給玩家看。`book(w, 某人)` 是那個人的目擊簿
+                  （誰、最後在哪哪個時辰、幾次、常在哪、常跟誰同在）。下一支（談話選項與擲骰）才會讓人把它說出口。
+                  `python -m rpg.cli sightings --seed 42 --days 10 --who zhang`
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）；
                   誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；
@@ -304,6 +309,7 @@ python -m rpg.cli herbs --seeds 100 --days 60   # 每個出身都上山採藥：
 python -m rpg.cli herbs --seeds 100 --days 60 --no-chen   # 對照：雜貨攤攤主一開始就不在，看工具從哪來、多久有人接手
 python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli footfall --seed 42 --days 10 --day 9   # 某天各坊各時辰的人流表（在場、進、出）與這天的流向（上帝視角）
+python -m rpg.cli sightings --seed 42 --days 10 --who zhang   # 誰看見得多，以及某人的目擊簿（上帝視角）
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 

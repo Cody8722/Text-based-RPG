@@ -8,10 +8,11 @@
   python -m rpg.cli herbs --seeds 100 --days 60 [--bg escort,scholar]   上山採藥：採到幾把、採錯率、熟練（只印數字）
   python -m rpg.cli flows --seeds 120 --days 60 [--out 報告.md]   錢的流水帳與影子物價（只記錄，只印數字）
   python -m rpg.cli footfall --seed 42 --days 10 [--day 9] [--policy work]   人流熱力圖：某天各坊各時辰的進出與停留（上帝視角）
+  python -m rpg.cli sightings --seed 42 --days 10 [--who zhang]   目擊簿：誰這幾天看見誰、在哪、跟誰在一起（上帝視角，線人第一支）
   python -m rpg.cli mapgen --seed 7 [--svg 地圖.svg] [--log] [--json 地圖.json]   長一個鎮的地圖看看（不碰世界）
   python -m rpg.cli mapgen --check 1000 [--first-seed 1]   硬條件、重抽次數、生成時間的統計
   python -m rpg.cli festival --seeds 40 [--first-seed 1] [--policy work] [-v]   上元節：燈節三晚跟前三晚比人流與事情（上帝視角）
-  econ、playcheck、scenes、flows、herbs、mapgen、footfall、festival 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
+  econ、playcheck、scenes、flows、herbs、mapgen、footfall、festival、sightings 不收保留給人工試玩的種子（≥ 900000，見 rpg/holdout.py），除非加 --holdout。
 """
 
 from __future__ import annotations
@@ -283,6 +284,35 @@ def cmd_festival(a):
             f.write(text + "\n")
 
 
+def cmd_sightings(a):
+    """跑一局（腳本玩家照 econ 的方式過日子），印誰看見得多；給 --who 再印那個人的目擊簿。"""
+    from . import econ, holdout, player as P, sightings
+
+    try:
+        holdout.refuse("sightings", [a.seed], a.holdout)
+    except holdout.HoldoutSeedError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    w = new_world(a.seed, a.bg)
+    if not sightings.active(w):
+        print("這一局沒有地圖（舊鎮），不記目擊簿。")
+        return
+    if a.who and a.who != "player" and a.who not in w.npcs:
+        print(f"沒有這個人：{a.who}（可用的代號：{'、'.join(sorted(w.npcs))}、player）", file=sys.stderr)
+        sys.exit(2)
+    start, state, steps = w.day, {}, 0
+    while w.day - start < a.days and steps < a.days * 120:
+        steps += 1
+        try:
+            P.perform(w, econ.choose(w, a.policy, state))
+        except P.ActionError:
+            P.perform(w, "wait")
+    print("\n".join(sightings.coverage_lines(w)))
+    if a.who:
+        print()
+        print("\n".join(sightings.book_lines(w, a.who)))
+
+
 def cmd_mapgen(a):
     import json
     import time
@@ -355,7 +385,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival}[a.cmd](a)
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -423,6 +453,13 @@ def build_parser() -> argparse.ArgumentParser:
     fe.add_argument("--out", default="", help="另外把報告寫成檔")
     fe.add_argument("-v", "--verbose", action="store_true", help="每跑完一局印一行")
     fe.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    sg = sub.add_parser("sightings")
+    sg.add_argument("--seed", type=int, default=42)
+    sg.add_argument("--days", type=int, default=10, help="玩家抵達後跑幾天")
+    sg.add_argument("--who", default="", help="印這個人的目擊簿（NPC 代號或 player）")
+    sg.add_argument("--bg", default="peddler", help="玩家出身")
+    sg.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
+    sg.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")
