@@ -115,6 +115,11 @@ rpg/
                   （記岔只錯在他真的見過那人的地方與時辰之間）、說謊 risk（說個他沒在那裡見過那人的地方，事實標假）、
                   出賣 risk（記在 npc["tip_off"]，兩人照作息碰在同一處才說給被問的人聽，七天忘掉）。聽到的是一條 sighting 事實。
                   playcheck K1 守住「標真的那條，那一刻他真的在場」。`python -m rpg.cli inform --seeds 20 --days 20`
+                  託人留意（線人第三支）：問過下落之後同一行換成「塞 10 文，託某某之後幫忙留意某某」，答應了錢才交到他手上；
+                  記在 npc["watch"]（玩家自己記得託過誰在 player["entrusted"]）。informant.watch_hook 在時辰過場：每天擲會不會忘（wear），
+                  託付之後在目擊簿裡看見那人（sightings.book(since=)）、又照作息跟玩家在同一處都醒著，擲開不開口（choice）；
+                  玩家也能問「有消息沒」（忘了就照實說）。回報擲記準 skill、說謊 risk，記成 via="watch" 的 sighting 事實。
+                  沒人受託時一擲也不擲。playcheck K2 守住「託了以後才看見、說的人就在你身邊」。`python -m rpg.cli watch --seeds 20 --days 20`
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）；
                   誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；

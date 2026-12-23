@@ -265,6 +265,7 @@ def period_tick(w: World):
     from . import informant
 
     informant.period_hook(w)         # 出賣你的人跟被打聽的人碰上了，就說給他聽（不挪人、不擲骰）
+    informant.watch_hook(w)          # 受託留意的人：會不會忘、看見了又碰上你，開不開口（線人第三支）
     ambient(w)
 
 
