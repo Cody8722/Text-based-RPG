@@ -575,6 +575,19 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('giver')}在土地廟前熬粥，分給逃難來的人。"
     if t == "player_work":
         return f"{g('who')}在{_loc(f['place'])}幹了一陣活。"
+    if t == "lost_in_crowd":
+        return f"{g('who')}跟{g('with')}在{_loc(f['place'])}看燈，人一擠就走散了。"
+    if t == "reunited":
+        how = d.get("how")
+        if how == "found" and r.get("helper"):
+            return f"{g('who')}看燈跟{g('with')}走散了，{g('helper')}幫著喊人，{g('with')}才在{_loc(f['place'])}找著了。"
+        if how == "found":
+            return f"{g('who')}看燈跟{g('with')}走散了，{g('with')}在{_loc(f['place'])}的人堆裡找著了。"
+        if how == "helped":
+            return f"{g('who')}看燈跟{g('with')}走散了，是{g('helper')}帶回住處的。"
+        if how == "self":
+            return f"{g('who')}看燈跟{g('with')}走散了，後來自己摸回了住處。"
+        return f"{g('who')}看燈跟{g('with')}走散了，一直到天亮才碰上面。"
     return f"（{t}）"
 
 
@@ -625,6 +638,7 @@ WITNESS = {
     "theft_run": ["{thief}撥開人群一溜煙跑了，{victim}追了兩步，只能站在原地跺腳。"],
     "quarrel": ["{a}跟{b}當街吵了起來，你一句我一句，越吵越大聲。"],
     "collapse": ["{who}腳下一軟，倒在了地上。"],
+    "lost_in_crowd": ["人潮猛地一湧，{who}跟{with}一下子被擠散了。{with}踮著腳喊了兩聲，人已經不見了。"],
     "thief_stopped": ["{helper}伸手一攔，把{attacker}扭住了。"],
     "persuade": ["{helper}擋在中間說了好一陣，{attacker}終於啐了一口，悻悻地走了。"],
     "quit_job": ["{who}把圍裙往桌上一丟，頭也不回地走了出去。"],

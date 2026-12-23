@@ -109,7 +109,7 @@ def act_(aid, label, group, hint=None):
 
 # ---------------- 每個動作要花多久（顯示在按鈕上） ----------------
 FIXED_TICKS = {"move": COST["move"], "look": COST["look"], "wait": COST["wait"], "notices": COST["notices"],
-               "drink": COST["drink"], "gamble": COST["gamble"], "privwine": COST["drink"], "privbet": COST["gamble"], "trailask": COST["look"], "trace": COST["look"], "steal": COST["steal"], "work_dock": COST["work"],
+               "drink": COST["drink"], "gamble": COST["gamble"], "privwine": COST["drink"], "privbet": COST["gamble"], "trailask": COST["look"], "trace": COST["look"], "lostfind": COST["look"], "steal": COST["steal"], "work_dock": COST["work"],
                "talk": COST["talk"], "do_opt": COST["act"], "diagnose": COST["act"], "cure": COST["act"],
                "shoptalk": COST["talk"], "stall": COST["work"], "tired": 0, "eat": COST["eat"],
                "eat_credit": COST["eat"], "pay_tab": 0, "gruel": COST["work"], "convoy": COST["work"],
@@ -283,6 +283,9 @@ def _available_actions(w: World) -> list[dict]:
                 out.append(act_(f"gamble:{bet}", f"下注{bet}文", "here"))
     out += privshop_actions(w)
     out += trace_actions(w)
+    from . import lost
+
+    out += lost.help_actions(w, act_)
     meal = market.meal_price(w)
     if p.get("hungry_days") and p["money"] >= meal and loc in EAT_PLACES and (
             loc != "market" or w.period not in NIGHT_PERIODS):
@@ -519,6 +522,11 @@ def perform(w: World, action_id: str, text: str | None = None, llm=None) -> list
         do_trailask(w, arg)
     elif kind == "trace":
         do_trace(w, arg)
+    elif kind == "lostfind":
+        from . import lost
+
+        lost.player_help(w, arg)
+        sim.advance(w, COST["look"])
     elif kind == "privwine":
         do_privwine(w)
     elif kind == "privbet":

@@ -140,9 +140,12 @@ def bed(n: dict) -> str:
 
 
 def npc_location(w: World, n: dict, period: int) -> str | None:
-    from . import festival
+    from . import festival, lost
 
-    lantern = festival.spot_of(w, n["id"], period) if n["status"] == "normal" else None
+    lantern = None
+    if n["status"] == "normal":
+        # 燈節走散的人、找人的人、帶他回去的人（lost.tick 擲過骰，這裡只讀），其次是出門看燈去哪裡
+        lantern = lost.where(w, n["id"], period) or festival.spot_of(w, n["id"], period)
     if lantern is not None and not (n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
         return lantern            # 燈節出門看燈（入夜時擲過骰，這裡只讀）
     loc = _npc_location(w, n, period)
@@ -229,8 +232,15 @@ def period_tick(w: World):
     from . import festival
 
     festival.plan(w)                 # 上元燈節的入夜、深夜：各人擲骰出不出門看燈、往哪裡去（不是燈節不擲）
+    from . import lost
+
+    lost.tick(w)                     # 燈節走散還沒找回的：自己回去、同伴找人、旁人帶回去（各自擲骰）；天亮各自回去
     place_npcs(w)
     festival.note_crowd(w)           # 燈節：各去處實際有多少人，記進隱藏日誌（只讀）
+    from . import lost
+
+    lost.note(w)                     # 燈節：結伴的人擠在同一個去處，記進隱藏日誌（只讀）
+    lost.drift(w)                    # 燈節：擠在一起的結伴兩人，各對擲骰會不會被人潮沖散
     run_scheduled(w)
     order = [i for i, n in w.npcs.items() if n["status"] == "normal"]
     w.rng.shuffle(order)

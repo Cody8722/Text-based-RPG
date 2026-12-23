@@ -181,6 +181,8 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('attacker')}"
     if t == "collapse":
         return f"health:{r.get('who')}"
+    if t in ("lost_in_crowd", "reunited"):   # 走散跟後來怎麼找回是同一個故事
+        return f"lost:{r.get('who')}"
     if t == "revenge_vow":
         return "fight:" + ":".join(sorted([str(r.get("who")), str(r.get("target"))]))
     if t in ("ill", "worse", "recovered", "death", "grieving"):
@@ -711,7 +713,7 @@ STANCE = {
 
 
 # 親眼看到才值得說「我就在旁邊」的事
-EYE_TYPES = {"theft", "caught_stealing", "fight", "quarrel", "collapse", "thief_stopped", "debt_warning", "debt_threat", "debt_beating", "property_seized",
+EYE_TYPES = {"theft", "caught_stealing", "fight", "quarrel", "collapse", "lost_in_crowd", "thief_stopped", "debt_warning", "debt_threat", "debt_beating", "property_seized",
              "arrest", "bribe", "rescue", "persuade", "gamble_loss", "gamble_win", "fire", "dog_bite", "death",
              "help_money", "act", "release", "evicted"}
 

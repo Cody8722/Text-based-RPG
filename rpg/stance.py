@@ -28,7 +28,7 @@ SLANTABLE = {"theft": "thief", "caught_stealing": "thief", "fight": "attacker", 
 FAVOR_TYPES = {"help_money": ("giver", "receiver"), "medicine": ("giver", "receiver"),
                "debt_paid_by": ("payer", "debtor"), "rescue": ("helper", "target"),
                "persuade": ("helper", "target"),
-               "thief_stopped": ("helper", "target"), "collapse": ("helper", "who"), "debt_forgiven": ("lender", "borrower")}
+               "thief_stopped": ("helper", "target"), "collapse": ("helper", "who"), "reunited": ("helper", "who"), "debt_forgiven": ("lender", "borrower")}
 
 GUARDS = ("zhao", "xiaoli")
 
