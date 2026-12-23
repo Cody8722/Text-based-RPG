@@ -6,7 +6,8 @@
 - 人流：`footfall`（每個時辰各區有多少人）：大街、市、其他各坊在入夜、深夜各有多少人；
 - 事：這幾晚（入夜、深夜）發生的偷竊、扒手被喊破、吵架、打架、當街倒下、夜禁罰錢（`w.facts` 的 day／period）；
 - 坊門：落到玩家頭上的坊門、夜禁擲骰（`_roll_log`）；
-- 出門看燈的人：`flags["_lantern_log"]`（rpg/festival.py 寫的隱藏日誌；沒有這個功能時是空的）。
+- 出門看燈的人：`flags["_lantern_log"]`（rpg/festival.py 寫的隱藏日誌；沒有這個功能時是空的）；
+- 結伴擠在一起的人：`flags["_lost_log"]`（rpg/lost.py，走散只可能在這種時候發生）。
 只讀，不改世界。
 """
 
@@ -43,6 +44,7 @@ def night_record(w, day: int) -> dict:
     out["gate_rolls"] = sum(1 for r in w.flags.get("_roll_log", [])
                             if r["day"] == day and r["tag"] in GATE_TAGS)
     out["lantern_log"] = [r for r in w.flags.get("_lantern_log", []) if r.get("day") == day]
+    out["lost_log"] = [r for r in w.flags.get("_lost_log", []) if r.get("day") == day]
     return out
 
 
@@ -128,6 +130,20 @@ def report(results: list[dict]) -> list[str]:
                 lines.append("      放完人後各去處實際人數（平均／人擠人 ≥5 的晚數比例）："
                              + "、".join(f"{k} {mean(v):.1f}／{sum(x >= 5 for x in v) / len(v):.0%}"
                                         for k, v in sorted(crowd.items())))
+    pairs = [len(g["pairs"]) for n in lant for g in n.get("lost_log", [])]
+    lines.append("")
+    games = [sum(len(g["pairs"]) for n in r["lantern"] for g in n.get("lost_log", [])) for r in ok]
+    lines.append(f"結伴的人擠在同一個看燈去處（rpg/lost.py，走散只可能在這時擲骰）：每局燈節三晚共 "
+                 f"{mean(games) if games else 0:.1f} 對次（有這種時候的局 {sum(1 for g in games if g) }/{len(games)}）")
+    who: dict[str, int] = {}
+    for r in ok:
+        for n in r["lantern"]:
+            for g in n.get("lost_log", []):
+                for a, b, _s, _c in g["pairs"]:
+                    k = f"{a}+{b}"
+                    who[k] = who.get(k, 0) + 1
+    if who:
+        lines.append("  最常結伴的：" + "、".join(f"{k} {v}" for k, v in sorted(who.items(), key=lambda kv: -kv[1])[:8]))
     return lines
 
 

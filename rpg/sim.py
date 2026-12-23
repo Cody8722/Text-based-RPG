@@ -231,6 +231,9 @@ def period_tick(w: World):
     festival.plan(w)                 # 上元燈節的入夜、深夜：各人擲骰出不出門看燈、往哪裡去（不是燈節不擲）
     place_npcs(w)
     festival.note_crowd(w)           # 燈節：各去處實際有多少人，記進隱藏日誌（只讀）
+    from . import lost
+
+    lost.note(w)                     # 燈節：結伴的人擠在同一個去處，記進隱藏日誌（只讀）
     run_scheduled(w)
     order = [i for i, n in w.npcs.items() if n["status"] == "normal"]
     w.rng.shuffle(order)
