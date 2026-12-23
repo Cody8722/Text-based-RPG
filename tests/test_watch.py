@@ -182,6 +182,25 @@ class WatchTests(unittest.TestCase):
         PC._check_sightings_told(run, w, "x", raw)
         self.assertEqual(set(run.viol["K2"]), {"回報的是託付之前就看見的", "回報的人不在你身邊"})
 
+    def test_debt_need_names_the_real_lender(self):
+        """有難處（快到期的債）記下真正的債主：債主是當事人，不用別人告訴他；說法也照真的債主，不寫死某一個人。"""
+        from rpg import dialogue, sim
+
+        w = scripted(steps=40)
+        nid = next(n for n in sorted(w.npcs) if w.npcs[n]["status"] == "normal" and n != "qian"
+                   and not w.open_loans(borrower=n) and not w.npcs[n].get("bedridden"))
+        lender = next(n for n in sorted(w.npcs) if n not in (nid, "qian") and w.npcs[n]["status"] == "normal")
+        w.npcs[nid]["money"] = 0
+        w.add_loan(lender, nid, 30, 1, 20)
+        w.npcs[nid].pop("need_fact", None)
+        sim.update_needs(w)
+        fid = (w.npcs[nid].get("need_fact") or {}).get("need:debt")
+        self.assertIsNotNone(fid)
+        f = w.facts[fid]
+        self.assertEqual(f["roles"].get("lender"), lender)
+        self.assertIn(w.name(lender), f["data"]["text"])
+        self.assertTrue(dialogue.party_to(w, lender, [f]), "債主不用別人告訴")
+
     def test_log_prints(self):
         import contextlib
         import io

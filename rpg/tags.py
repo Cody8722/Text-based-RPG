@@ -55,6 +55,8 @@ def quoted_at(text: str, pos: int) -> bool:
     d, said = 0, False
     for ch in text[line_start:pos]:
         if ch == "「":
+            if not d:
+                said = False    # 冒號後面接的是引號（「某某一搭：「……」」）：說的話到引號收起來就完了，後面又是旁白
             d += 1
         elif ch == "」":
             d = max(0, d - 1)
