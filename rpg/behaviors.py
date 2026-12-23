@@ -840,7 +840,7 @@ def r_approach(w, n):
     w.learn("player", fid, n["id"])
     from .content import text as T
 
-    sim.beat(w, "approach", f"{w.name(n['id'])}猶豫了好一會兒，才走到你身邊，壓低聲音說：「我……{T.NEED_TEXT[nd['type']]}……」話沒說完，就別過臉去。", fid)
+    sim.beat(w, "approach", f"{w.name(n['id'])}猶豫了好一會兒，才走到你身邊，壓低聲音說：「我……{w.facts[fid]['data']['text']}……」話沒說完，就別過臉去。", fid)
 
 
 # ---------------- 失去至親之後 ----------------

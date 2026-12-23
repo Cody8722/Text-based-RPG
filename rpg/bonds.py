@@ -436,7 +436,7 @@ def seek_player(w):
         from .content import text as T
 
         if what.startswith("need:"):
-            opening = T.NEED_TEXT[what[5:]]
+            opening = w.facts[fid]["data"]["text"] if fid in w.facts else T.NEED_TEXT[what[5:]]
         else:
             opening = TROUBLE_OPEN[what]
         ask = f"能不能先借我{amount}文？" if amount else "也不知道該跟誰說。"

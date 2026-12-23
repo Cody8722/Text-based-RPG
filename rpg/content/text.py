@@ -771,7 +771,7 @@ OUTSIDE_NEWS = [
 NEED_TEXT = {
     "medicine": "急需一筆錢給家裡的病人買藥",
     "rent": "這七天的租錢還沒著落",
-    "debt": "欠錢三爺的債快到期了，還不出來",
+    "debt": "欠{lender}的債快到期了，還不出來",     # {lender}：借錢給他的人（sim 記成 need 事實的 lender 角色）
     "food": "已經好幾天沒吃上一頓飽飯",
     "tuition": "武館的學費交不出來",
     "stake": "在賭坊輸光了，正想找門路翻本",

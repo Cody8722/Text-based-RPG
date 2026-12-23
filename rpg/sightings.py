@@ -118,9 +118,10 @@ def _slots(w):
             yield d, int(per), slot
 
 
-def book(w, observer: str) -> dict[str, dict]:
+def book(w, observer: str, since: tuple[int, int] | None = None) -> dict[str, dict]:
     """observer 的目擊簿：{被看見的人: {"last": [日, 時辰, 地點, "here"|"pass"], "n": 次數,
-    "places": {地點: 次數}, "with": {同在的人: 次數}}}。只算 observer 醒著、在場的時候。"""
+    "places": {地點: 次數}, "with": {同在的人: 次數}}}。只算 observer 醒著、在場的時候。
+    since＝(日, 時辰)：只算那個時辰之後的（託人留意：託付之後才看見的才算）。"""
     out: dict[str, dict] = {}
 
     def note(seen, d, per, place, how, others=()):
@@ -132,6 +133,8 @@ def book(w, observer: str) -> dict[str, dict]:
             e["with"][o] = e["with"].get(o, 0) + 1
 
     for d, per, slot in _slots(w):
+        if since is not None and (d, per) <= tuple(since):
+            continue
         zz = set(slot.get("zz", ()))
         for place, ids in slot.get("at", {}).items():
             if observer not in ids or observer in zz:

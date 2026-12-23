@@ -53,6 +53,18 @@ class TagBasicsTests(unittest.TestCase):
         self.assertIn("tag", w.feed[-1])
 
 
+class QuotedAfterColonTests(unittest.TestCase):
+    def test_colon_then_quote_ends_with_the_quote(self):
+        """「某某一搭：「……」話還沒說完，老何擠了過來：「……」」：第一段引號收起來之後又是旁白，
+        老何那個名字不在別人的話裡（playcheck R2 曾把第二段話算成第一個人說的）。"""
+        from rpg import tags
+
+        text = "趙捕頭攔住你，鐵尺往你肩上一搭：「跟我走一趟吧。」話還沒說完，老何擠了過來：「這人我擔保。」"
+        self.assertFalse(tags.quoted_at(text, text.index("老何")))
+        self.assertTrue(tags.quoted_at(text, text.index("這人")))
+        self.assertTrue(tags.quoted_at("街坊們說的都是同一件事：老何欠了錢", 13), "沒有引號的轉述照舊算別人說的")
+
+
 class GateTagTests(WardGateTests.__base__):
     def setUp(self):
         self.w, self.here, self.q = WardGateTests.setup_gate(self)
