@@ -18,7 +18,7 @@ from statistics import mean
 from . import almanac, footfall
 
 NIGHTS = (4, 5)          # 入夜、深夜
-EVENT_TYPES = ("theft", "caught_stealing", "quarrel", "fight", "collapse", "curfew_fine")
+EVENT_TYPES = ("theft", "caught_stealing", "quarrel", "fight", "collapse", "curfew_fine", "lost_in_crowd")
 GATE_TAGS = ("ward_plead", "ward_climb", "ward_climb_seen", "ward_bribe", "ward_lodge", "curfew_patrol", "curfew_let_go")
 
 
@@ -69,7 +69,8 @@ def run(seed: int, policy: str = "work", background: str = "peddler", allow_hold
             P.perform(w, "wait")
     ordinary = [night_record(w, d) for d in range(first - 3, first)]
     lantern = [night_record(w, d) for d in range(first, first + 3)]
-    return {"seed": seed, "arrive": almanac.date_word(w, w.day_offset + 1),
+    lost_cases = [g for g in w.flags.get("_lost_log", []) if "case" in g and first <= g["day"] < first + 3]
+    return {"seed": seed, "arrive": almanac.date_word(w, w.day_offset + 1), "lost_cases": lost_cases,
             "first_shown": w.display_day(first), "ordinary": ordinary, "lantern": lantern}
 
 
@@ -130,20 +131,36 @@ def report(results: list[dict]) -> list[str]:
                 lines.append("      放完人後各去處實際人數（平均／人擠人 ≥5 的晚數比例）："
                              + "、".join(f"{k} {mean(v):.1f}／{sum(x >= 5 for x in v) / len(v):.0%}"
                                         for k, v in sorted(crowd.items())))
-    pairs = [len(g["pairs"]) for n in lant for g in n.get("lost_log", [])]
     lines.append("")
-    games = [sum(len(g["pairs"]) for n in r["lantern"] for g in n.get("lost_log", [])) for r in ok]
+    games = [sum(len(g.get("pairs", [])) for n in r["lantern"] for g in n.get("lost_log", [])) for r in ok]
     lines.append(f"結伴的人擠在同一個看燈去處（rpg/lost.py，走散只可能在這時擲骰）：每局燈節三晚共 "
                  f"{mean(games) if games else 0:.1f} 對次（有這種時候的局 {sum(1 for g in games if g) }/{len(games)}）")
     who: dict[str, int] = {}
     for r in ok:
         for n in r["lantern"]:
             for g in n.get("lost_log", []):
-                for a, b, _s, _c in g["pairs"]:
+                for a, b, _s, _c in g.get("pairs", []):
                     k = f"{a}+{b}"
                     who[k] = who.get(k, 0) + 1
     if who:
         lines.append("  最常結伴的：" + "、".join(f"{k} {v}" for k, v in sorted(who.items(), key=lambda kv: -kv[1])[:8]))
+    closed = [g for r in ok for g in r.get("lost_cases", [])]
+    per_game = [len(r.get("lost_cases", [])) for r in ok]
+    lines.append(f"走散：共 {len(closed)} 件，有走散的局 {sum(1 for x in per_game if x)}/{len(per_game)}，"
+                 f"一局最多 {max(per_game, default=0)} 件")
+    if closed:
+        hows: dict[str, int] = {}
+        for g in closed:
+            hows[g["how"]] = hows.get(g["how"], 0) + 1
+        names = {"found": "同伴找著", "helped": "旁人帶回去", "self": "自己摸回去", "dawn": "到天亮才碰上",
+                 "gone": "被別的事打斷"}
+        lines.append("  怎麼收場：" + "、".join(f"{names.get(k, k)} {v}" for k, v in sorted(hows.items(), key=lambda kv: -kv[1])))
+        lines.append(f"  走散多久（時辰）：平均 {mean(g['periods'] for g in closed):.1f}，最長 {max(g['periods'] for g in closed)}")
+        lines.append(f"  玩家幫著找著的：{sum(1 for g in closed if g.get('helper') == 'player')} 件")
+        kinds: dict[str, int] = {}
+        for g in closed:
+            kinds[g["who"]] = kinds.get(g["who"], 0) + 1
+        lines.append("  走散的人：" + "、".join(f"{k} {v}" for k, v in sorted(kinds.items(), key=lambda kv: -kv[1])[:8]))
     return lines
 
 

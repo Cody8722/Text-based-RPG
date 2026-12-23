@@ -175,7 +175,7 @@ def will_extend_credit(w, nid: str, amount: int) -> bool:
 # ---------------------------------------------------------------- 融入
 STAGES = [("outsider", "外地人"), ("lodger", "落腳的外地人"), ("familiar", "熟面孔"), ("local", "鎮上人")]
 STAGE_BONUS = [0, 0, 1, 2]
-HELP_TYPES = {"rescue", "persuade", "thief_stopped", "collapse", "debt_paid_by", "help_money", "medicine", "loan"}
+HELP_TYPES = {"rescue", "persuade", "thief_stopped", "collapse", "reunited", "debt_paid_by", "help_money", "medicine", "loan"}
 # 各階的門檻：(至少住了幾天, 至少幾個熟人, 至少幾個朋友, 分數至少多少)
 STAGE_GATES = [(0, 0, 0, 0), (2, 0, 0, 3), (5, 3, 0, 18), (10, 5, 3, 38)]
 LOCAL_HELPS = 1   # 成為「鎮上人」之前，至少要真的幫過一個人
