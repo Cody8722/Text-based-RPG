@@ -112,13 +112,14 @@ from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_DAY, TICKS_PER_PERIOD
 
 POLICIES = ("random", "honest")
-CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3", "D1", "C1", "J1")
+CHECKS = ("A1", "A2", "A3", "A4", "A5", "A6", "A9", "R1", "R2", "R3", "R4", "R5", "R6", "L1", "I1", "I2", "S1", "N1", "W1", "T1", "P1", "S2", "R7", "I3", "D1", "C1", "J1", "K1")
 CHECK_TITLES = {"A1": "不崩不卡", "A2": "只收當下有效的動作", "A3": "時間依動作類型", "A4": "資訊不越權", "A5": "核心循環",
                 "A6": "進帳來源", "A9": "後果看得見", "R1": "閒話與轉告讀得通", "R2": "自稱與身分對得上",
                 "R3": "閒話的口氣對得上", "R4": "人走了就不再出場", "R5": "閒話的時間詞對得上", "R6": "告訴選單只列消息",
                 "L1": "借還與足跡記得對", "I1": "動手、拿走、給東西只在說明白時發生", "I2": "追問選項只列做得到、說到了的動作",
                 "S1": "當街的場面接得順", "N1": "夜裡坊門與巡夜對得上", "W1": "認得的地方走得到", "T1": "追查報的是下一站", "P1": "地圖圖釘只釘新鮮事", "S2": "場面描寫跟眼前對得上", "R7": "次數與天數寫法一致", "I3": "讀法照句子成分，不照先命中的字", "D1": "暮鼓提醒趕在坊門關前",
-                "C1": "傳聞串事分得清誰做了什麼", "J1": "做活的失手句跟這一趟的結果對得上"}
+                "C1": "傳聞串事分得清誰做了什麼", "J1": "做活的失手句跟這一趟的結果對得上",
+                "K1": "打聽到的下落對得上說的人真的看見的"}
 
 NOTE_SHORTER = "實際時間比按鈕標示短"   # 不算擋版（時間沒被吞掉），只列在報告裡
 NOTE_WOKEN = "夜裡睡到一半被身邊的事吵醒"   # 不算擋版：沒睡到天亮是因為世界在原地出了事，敘事會交代
@@ -480,6 +481,8 @@ def _play_one(seed: int, bg: str, policy: str, days: int, allow_holdout: bool, s
             _check_double_stop(run, w, v, beats, aid)
             # ---- J1
             _check_slip_result(run, w, beats, aid)
+            # ---- K1
+            _check_sightings_told(run, w, aid)
             _count_lines(run, beats)
             # ---- R3
             _check_gossip_voice(run, w, beats, aid)
@@ -1018,6 +1021,31 @@ def _check_double_stop(run: Run, w, v, beats, aid: str):
     for where, t in texts:
         if DOUBLE_STOP.search(t.replace("……", "")):
             run.flag("R1", "句尾標點重複（「。。」）", where=where, text=t[:160], action=aid, day=w.day)
+
+
+# K1：線人說「哪天哪個時辰在哪看見某某」——標成真的那條，目擊簿裡那一刻他一定在場（同處一地，或那人從他面前走過）；
+# 不在場的人不能被記成看見。標成假的那條，一定是那一次擲骰說謊或記岔了（隱藏的擲骰日誌查得到）。
+def _check_sightings_told(run: Run, w, aid: str):
+    done = run.__dict__.setdefault("_k1_done", set())
+    for fid, f in w.facts.items():
+        if f["type"] != "sighting" or fid in done:
+            continue
+        done.add(fid)
+        who, wit = f["roles"].get("who"), f["roles"].get("witness")
+        if f["truth"]:
+            slot = (w.flags.get("_sightings") or {}).get("days", {}).get(str(f["day"]), {}).get(str(f.get("period", 0)))
+            if slot is None:
+                continue            # 那天已經不在目擊簿裡（只留七天），查不了
+            here = who in slot.get("at", {}).get(f["place"], []) and wit in slot.get("at", {}).get(f["place"], []) \
+                and wit not in slot.get("zz", ())
+            passed = any(r[0] == f["place"] and r[1] == who and wit in r[2] for r in slot.get("pass", ()))
+            if not (here or passed):
+                run.flag("K1", "說的人那一刻不在場，卻記成真的看見", action=aid, day=w.day, fact=fid, who=who, witness=wit)
+        else:
+            rolls = [r for r in w.flags.get("_roll_log", []) if r.get("who") == wit and r.get("about") == who
+                     and ((r["tag"] == "inform_lie" and r["hit"]) or (r["tag"] == "inform_recall" and not r["hit"]))]
+            if not rolls:
+                run.flag("K1", "標成假的下落，卻查不到說謊或記岔的那一擲", action=aid, day=w.day, fact=fid)
 
 
 # J1：同一趟活裡，一句預設了「有」（有客人、有草、有木頭），另一句卻說「沒有」。

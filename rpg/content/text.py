@@ -11,7 +11,7 @@ from contextvars import ContextVar
 
 from .. import tags
 from ..scenery import FEW, when
-from .locations import LOCATIONS
+from .locations import LOCATIONS, PERIODS
 
 # 玩家視角：見聞錄這類「玩家自己記得的事」用玩家知道的叫法——聽過名字才叫名字，不然只說身分。
 _PLAYER_VIEW: ContextVar = ContextVar("player_view", default=None)
@@ -451,6 +451,11 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('who')}從巡檢所的拘房放出來了。"
     if t == "bribe":
         return f"{g('briber')}塞錢給{g('guard')}，把{g('prisoner')}從拘房弄了出來。"
+    if t == "sighting":
+        shown = w.display_day(f["day"]) if hasattr(w, "display_day") else 0
+        when = (f"第{cn_int(shown)}日" if shown >= 1 else "你來鎮上之前，有一天") + PERIODS[f.get("period", 0)]
+        verb = "從" + _loc(f["place"]) + "門前走過" if d.get("how") == "pass" else "在" + _loc(f["place"])
+        return f"{g('witness')}說，{when}看見{g('who')}{verb}。"
     if t == "trail_seen":
         return f"有人說，那陣子看見{g('who')}從那一帶匆匆走過。"
     if t == "private_shop":

@@ -109,6 +109,12 @@ rpg/
                   （進存檔、進雜湊，只留最近 7 天），不擲骰；舊鎮不記；不給玩家看。`book(w, 某人)` 是那個人的目擊簿
                   （誰、最後在哪哪個時辰、幾次、常在哪、常跟誰同在）。下一支（談話選項與擲骰）才會讓人把它說出口。
                   `python -m rpg.cli sightings --seed 42 --days 10 --who zhang`
+  informant.py    跟人打聽下落（線人第二支）：談話裡問「這一帶誰最清楚」「這幾天見過某某沒有」，對方照自己的目擊簿說；
+                  跟「打聽某某」同一個子選單：先打聽過某某，那一行才換成問他的下落（每人一行，整個子選單不超過 ASK_LIMIT）；
+                  被拒了可以塞 5 文再問（錢到對方手上）。擲骰（隱藏日誌 tag inform_*）：肯不肯說 choice、記得準不準 skill
+                  （記岔只錯在他真的見過那人的地方與時辰之間）、說謊 risk（說個他沒在那裡見過那人的地方，事實標假）、
+                  出賣 risk（記在 npc["tip_off"]，兩人照作息碰在同一處才說給被問的人聽，七天忘掉）。聽到的是一條 sighting 事實。
+                  playcheck K1 守住「標真的那條，那一刻他真的在場」。`python -m rpg.cli inform --seeds 20 --days 20`
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）；
                   誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；
@@ -310,6 +316,7 @@ python -m rpg.cli herbs --seeds 100 --days 60 --no-chen   # 對照：雜貨攤�
 python -m rpg.cli econ --seeds 40 --days 60         # 老實過日子的玩家錢夠不夠活（只印數字，不劇透）；--policy frugal|idle 對照；--skills herbal 每局帶草藥學
 python -m rpg.cli footfall --seed 42 --days 10 --day 9   # 某天各坊各時辰的人流表（在場、進、出）與這天的流向（上帝視角）
 python -m rpg.cli sightings --seed 42 --days 10 --who zhang   # 誰看見得多，以及某人的目擊簿（上帝視角）
+python -m rpg.cli inform --seeds 20 --days 20   # 跟人打聽下落：各擲骰擲了幾次中了幾次、說出口的真假、塞了多少錢、出賣傳到了沒
 python -m rpg.cli playcheck                         # 6 出身 × 10 種子 × 30 天 × 隨便按／老實過日子，檢查 A1～A6、A9（約兩分鐘；樣本會帶到遊戲文字）
 ```
 

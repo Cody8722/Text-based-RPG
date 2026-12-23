@@ -104,16 +104,21 @@ class SightingsTests(unittest.TestCase):
                 self.assertNotIn(who, e["with"])
 
     def test_recording_does_not_change_the_world(self):
-        """拿掉記錄（record、passing 換成什麼都不做），世界走向一模一樣：GOLDEN 只是因為多存了這張表才變。"""
-        orig_record, orig_pass = sightings.record, sightings.passing
-        sightings.record = lambda w: None
-        sightings.passing = lambda w, who, place: None
+        """拿掉記錄（record、passing 換成什麼都不做），世界走向一模一樣：GOLDEN 只是因為多存了這張表才變。
+        跟人打聽下落（informant）會讀這本簿子、會擲骰，那是另一回事：兩邊都先把打聽選項拿掉再比。"""
+        from rpg import informant
+
+        orig_record, orig_pass, orig_talk = sightings.record, sightings.passing, informant.talk_actions
+        informant.talk_actions = lambda w, nid, people: []
         try:
+            full = scripted()
+            sightings.record = lambda w: None
+            sightings.passing = lambda w, who, place: None
             bare = scripted()
         finally:
-            sightings.record, sightings.passing = orig_record, orig_pass
+            sightings.record, sightings.passing, informant.talk_actions = orig_record, orig_pass, orig_talk
         self.assertNotIn("_sightings", bare.flags)
-        self.assertEqual(bare.state_hash()[:16], hash_without_sightings(self.w))
+        self.assertEqual(bare.state_hash()[:16], hash_without_sightings(full))
 
     def test_same_seed_same_book(self):
         again = scripted()

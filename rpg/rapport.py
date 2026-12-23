@@ -136,10 +136,12 @@ def observe(w, nid: str, announce: bool = False, why: str | None = None):
 def after_action(w, partners: set[str], why: str | None = None):
     """一回合結束：跟你說過話的人，你感覺得到態度有沒有變（會寫出來）；在眼前的熟人，印象默默更新。"""
     p = w.player
+    here = w.present_npcs(p["location"])
     for nid in sorted(partners):
         if nid in w.npcs and nid in p["met"]:
-            observe(w, nid, announce=True, why=why)
-    for nid in w.present_npcs(p["location"]):
+            # 臉色要當面才看得到：這一回合裡人被帶走、走開了，態度照樣默默記下，不寫「他跟你隔遠了」
+            observe(w, nid, announce=nid in here, why=why)
+    for nid in here:
         if nid in p["met"] and nid not in partners:
             observe(w, nid)
 
