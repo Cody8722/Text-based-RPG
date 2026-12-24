@@ -36,7 +36,10 @@ def risk_pct(w, n, b: str) -> float:
     weight *= sanction.deterred(n, DETER_KINDS[b])     # 吃過虧的人：再犯的份量往下降（不會是零）
     if weight <= 0:
         return 0
-    return 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30))
+    from . import tide
+
+    # 潮汐（rpg/tide.py）：今天「衝突」這一類起頭的倍率；關著時恆為 1，擲骰時照樣夾在 risk 的範圍
+    return tide.scale(w, "risk", 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30)))
 
 
 def maybe_act(w, nid):

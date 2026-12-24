@@ -556,6 +556,21 @@ def cmd_mapgen(a):
         print(f"寫好 {a.json}")
 
 
+def cmd_tide(a):
+    import json as _json
+
+    from . import tidestats
+
+    if a.grid:
+        lines = tidestats.grid_report(a.seeds, a.first_seed, a.days, a.jobs)
+    else:
+        lines = tidestats.day_report(a.seed, a.days, a.schedule or None, _json.loads(a.params) if a.params else None)
+    print("\n".join(lines))
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def main(argv=None):
     from .config import load_dotenv
 
@@ -564,7 +579,7 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
      "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings, "inform": cmd_inform,
-     "watch": cmd_watch}[a.cmd](a)
+     "watch": cmd_watch, "tide": cmd_tide}[a.cmd](a)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -655,6 +670,16 @@ def build_parser() -> argparse.ArgumentParser:
     wt.add_argument("--bg", default="peddler", help="玩家出身")
     wt.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     wt.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    td = sub.add_parser("tide", help="潮汐（調事件節奏的管理者）的日誌與量測；遊戲裡關著，只有這裡掛得上手寫排程")
+    td.add_argument("--seed", type=int, default=42)
+    td.add_argument("--days", type=int, default=30, help="玩家抵達後跑幾天")
+    td.add_argument("--schedule", default="", help="掛上的手寫排程（fixed、wave、build、space、cluster、switch）；不給就是關著")
+    td.add_argument("--params", default="", help='排程參數，JSON，例如 \'{"k": 12}\'')
+    td.add_argument("--grid", action="store_true", help="改成跑每種口味的候選排程、對目標、做單局盲分類")
+    td.add_argument("--seeds", type=int, default=100)
+    td.add_argument("--first-seed", type=int, default=1)
+    td.add_argument("--jobs", type=int, default=1, help="同時跑幾局（多核）")
+    td.add_argument("--out", default="", help="另外把報告寫成檔")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")
