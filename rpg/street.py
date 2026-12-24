@@ -94,7 +94,11 @@ def w_quarrel(w, n: dict) -> float:
     if not target or score < QUARREL_MIN:
         return 0
     drunk = 1.6 if n.get("drunk_until", -1) >= w.clock else 1
-    return max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk * sanction.deterred(n, ("quarrel", "fight"))
+    from . import tide
+
+    # 潮汐：今天「衝突」這一類的倍率乘在挑不挑這件事做的權重上（關著時恆為 1）
+    return tide.scale(w, "quarrel",
+                      max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk * sanction.deterred(n, ("quarrel", "fight")))
 
 
 def r_quarrel(w, n: dict):
@@ -317,7 +321,10 @@ def maybe_collapse(w, nid: str) -> bool:
     if loc not in PUBLIC or loc in (n.get("home"), sim.bed(n)) or w.day - n.get("last_collapse_day", -99) < COLLAPSE_GAP:
         return False
     pct, why = collapse_pct(w, n)
-    if not why or not w.roll(rare_pct(COLLAPSE_P30, COLLAPSE_N30) * pct / DRUNK_PCT, "rare"):
+    from . import tide
+
+    # 潮汐：今天「意外」這一類的倍率（關著時恆為 1），擲骰時照樣夾在 rare 的範圍
+    if not why or not w.roll(tide.scale(w, "collapse", rare_pct(COLLAPSE_P30, COLLAPSE_N30) * pct / DRUNK_PCT), "rare"):
         return False
     n["last_collapse_day"] = w.day
     w.hurt(nid, w.rng.randint(2, 6))

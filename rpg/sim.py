@@ -333,6 +333,9 @@ def day_start(w: World):
         w.flows.day_start(w)
     w.weather = "雨" if w.rng.random() < 0.15 else ("陰" if w.rng.random() < 0.25 else "晴")
     w.prosperity += (50 - w.prosperity) // 6
+    from . import tide
+
+    tide.day_hook(w)                 # 潮汐：讀鎮況、定下今天各類的倍率（遊戲裡關著：什麼都不做）
     from . import speech
 
     if w.player.get("jailed_until", 0) >= w.day:
