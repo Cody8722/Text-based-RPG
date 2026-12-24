@@ -27,14 +27,25 @@ from __future__ import annotations
 
 import hashlib
 
-FAMILIES = ("conflict", "mishap")
+FAMILIES = ("conflict", "mishap", "chain", "daily", "bustle", "shock")
+DEFAULT_FAM = ("conflict", "mishap")      # 排程沒說推哪幾類時，推第一支的兩類
 CONFLICT_TYPES = ("theft", "caught_stealing", "quarrel", "fight")
 MISHAP_TYPES = ("collapse",)
+# 第二支（Cody 2026-12-25 選 D、A、B，只在量測裡試）多了四類，一樣只有 tidestats 會掛上：
+# chain＝事引出事（D）：有世界裡真原因的「下一件」——對記恨的人動手、為舊帳或逾期的債吵起來、吵到動手、去報官；
+#   原因（記恨 blame、逾期的債、待報的案）都是之前的事留下來的，潮汐只動「接不接著發生」的門檻，照樣擲骰。
+# daily＝日常的事（A）：會留下一件事的日常行為（賭、喝、借錢、幫人、送藥、報官、行賄、瞎猜）挑中的份量。
+# bustle＝出門做事的頻率（B）：每個時辰「做點什麼」那一擲（behaviors.ACT_CHANCE）。
+# shock＝鎮外衝擊（B）：衝擊到期之後每天來不來那一擲（market.SHOCK_DUE_PCT）。
+DAILY_PUSH = ("gamble", "drink", "borrow", "help", "medicine", "report", "bribe", "speculate")
 STEP = 8                     # 倍率以 1/8 為一格
 LO, HI = 4, 16               # ×0.5～×2
 LOG_KEEP = 30                # 日誌只留最近這麼多天
 REACH = {0: 100}             # 離起始鎮幾站 → 影響力（%）；只有一個鎮，先只有 0 站
-HOOKS = {"risk": ("conflict", 60.0), "quarrel": ("conflict", None), "collapse": ("mishap", 10.0)}
+HOOKS = {"risk": ("conflict", 60.0), "quarrel": ("conflict", None), "collapse": ("mishap", 10.0),
+         "chain_fight": ("chain", 60.0), "chain_quarrel": ("chain", None), "chain_escalate": ("chain", 60.0),
+         "chain_report": ("chain", None), "daily": ("daily", None), "bustle": ("bustle", 95.0),
+         "shock": ("shock", 100.0)}
 # 接上倍率的地方 → (類別, 分類上限)：只用來記「推完超過上限、擲骰時被夾掉」幾次；吵架是權重，沒有上限
 
 
@@ -47,7 +58,7 @@ def attach(w, schedule: str, **params):
     if schedule not in SCHEDULES:
         raise ValueError(f"沒有這個排程：{schedule}")
     w.flags["_tide"] = {"driver": schedule, "params": dict(params), "mem": [0, 0, 0, 0],
-                        "m": {f: STEP for f in FAMILIES}, "start": w.day, "log": []}
+                        "m": {f: STEP for f in FAMILIES}, "start": w.day, "log": [], "nf": len(w.facts)}
 
 
 def mult(w, family: str) -> float:
@@ -60,21 +71,42 @@ def mult(w, family: str) -> float:
     return 1 + (m - 1) * reach / 100
 
 
-def scale(w, hook: str, pct: float) -> float:
-    """把一處的機率（%，吵架是權重）乘上今天那一類的倍率，並記進今天的日誌。關著時原樣回傳、什麼都不記。"""
+def scale(w, hook: str, pct: float, key: str | None = None) -> float:
+    """把一處的機率（%，挑行為的是權重）乘上今天那一類的倍率，並記進今天的日誌（key 預設＝hook）。
+    關著時原樣回傳、什麼都不記。"""
     st = w.flags.get("_tide")
     if not st or pct <= 0:
         return pct
     family, cap = HOOKS[hook]
     out = pct * mult(w, family)
-    if st["log"] and st["log"][-1]["day"] == w.day:
-        c = st["log"][-1]["n"].setdefault(hook, [0, 0.0, 0.0, 0])   # 幾次、推前和、推後和、超過上限幾次
-        c[0] += 1
-        c[1] = round(c[1] + pct, 4)
-        c[2] = round(c[2] + out, 4)
+    c = _counter(st, w.day, key or hook)
+    if c is not None:
+        c[1] += 1
+        c[2] = round(c[2] + pct, 4)
+        c[3] = round(c[3] + out, 4)
         if cap is not None and out > cap:
-            c[3] += 1
+            c[4] += 1
     return out
+
+
+def _counter(st, day, key):
+    if st["log"] and st["log"][-1]["day"] == day:
+        # [這一處屬於哪一類, 擲了／算了幾次, 推前和, 推後和, 推完超過上限幾次, 中了幾次]
+        return st["log"][-1]["n"].setdefault(key, [HOOKS.get(key.split(":")[0], ("",))[0], 0, 0.0, 0.0, 0, 0])
+    return None
+
+
+def hit(w, key: str):
+    """這一處今天又中了一次（擲骰成功、或行為被挑中）。只記日誌；關著時什麼都不做。"""
+    st = w.flags.get("_tide")
+    if st:
+        c = _counter(st, w.day, key)
+        if c is not None:
+            c[5] += 1
+
+
+def on(w) -> bool:
+    return "_tide" in w.flags
 
 
 def noise(w, day: int) -> int:
@@ -124,25 +156,40 @@ def day_hook(w):
     st = w.flags.get("_tide")
     if not st:
         return
+    _tally(w, st)
     obs = observe(w)
-    out = SCHEDULES[st["driver"]](w, st, obs)
+    out = dict(SCHEDULES[st["driver"]](w, st, obs))
+    out.update(st["params"].get("fix", {}))          # 其他類固定在某個倍率（例如推「接著發生」時，起頭照舊 ×1）
     for f in FAMILIES:
         st["m"][f] = max(LO, min(HI, int(out.get(f, STEP))))
     st["log"].append({"day": w.day, "obs": obs, "mem": list(st["mem"]), "m": dict(st["m"]),
-                      "n": {}})
+                      "n": {}, "ev": {}})
     del st["log"][:-LOG_KEEP]
+
+
+def _tally(w, st):
+    """把上次清晨以來新記下的事實（鎮民自己的事）照類型、照日子記進那天的日誌 ev。"""
+    ids = list(w.facts)
+    days = {e["day"]: e for e in st["log"]}
+    for fid in ids[st.get("nf", 0):]:
+        f = w.facts[fid]
+        e = days.get(f["day"])
+        if e is not None and f.get("truth", True) and not _has_player(f):
+            e["ev"][f["type"]] = e["ev"].get(f["type"], 0) + 1
+    st["nf"] = len(ids)
 
 
 # ---------------- 手寫排程（只給量測用：看 ×0.5～×2 這個推力範圍能做出什麼形狀） ----------------
 # 每個排程：(w, 狀態, 鎮況) → {類別: 格數}；可以讀寫自己的四格記憶 st["mem"]，不擲骰。
 
-def _both(k: int) -> dict:
-    return {f: k for f in FAMILIES}
+def _both(k: int, st=None) -> dict:
+    fam = (st or {}).get("params", {}).get("fam", DEFAULT_FAM)
+    return {f: k for f in fam}
 
 
 def s_fixed(w, st, obs):
     """整局固定倍率（同量對照組）。k＝格數（8＝×1）。"""
-    return _both(st["params"].get("k", STEP))
+    return _both(st["params"].get("k", STEP), st)
 
 
 def s_wave(w, st, obs):
@@ -152,8 +199,8 @@ def s_wave(w, st, obs):
     k = w.day - st["start"]
     n, ph = divmod(k, period)
     if ph < period // 2:
-        return _both(min(HI, hot - p.get("amp_up", 0) * max(0, p.get("waves", 4) - 1 - n)))
-    return _both(cold)
+        return _both(min(HI, hot - p.get("amp_up", 0) * max(0, p.get("waves", 4) - 1 - n)), st)
+    return _both(cold, st)
 
 
 def s_build(w, st, obs):
@@ -164,17 +211,17 @@ def s_build(w, st, obs):
         mem[0], mem[1] = p.get("rest", 3), 0
     if mem[0] > 0:
         mem[0] -= 1
-        return _both(LO)
+        return _both(LO, st)
     mem[1] = min(15, mem[1] + 1)
-    return _both(min(HI, p.get("base", 6) + mem[1] * p.get("rise", 2)))
+    return _both(min(HI, p.get("base", 6) + mem[1] * p.get("rise", 2)), st)
 
 
 def s_space(w, st, obs):
     """拉長間隔：最近一件事之後壓低幾天，隔夠久才放回來（平靜用）。"""
     p = st["params"]
     if obs["quiet"] <= p.get("gap", 4):
-        return _both(p.get("low", LO))
-    return _both(p.get("high", STEP))
+        return _both(p.get("low", LO), st)
+    return _both(p.get("high", STEP), st)
 
 
 def s_cluster(w, st, obs):
@@ -187,8 +234,8 @@ def s_cluster(w, st, obs):
         mem[0] = p.get("hold", 2)
     if mem[0] > 0:
         mem[0] -= 1
-        return _both(HI)
-    return _both(p.get("cold", LO))
+        return _both(HI, st)
+    return _both(p.get("cold", LO), st)
 
 
 def s_switch(w, st, obs):
@@ -197,11 +244,11 @@ def s_switch(w, st, obs):
     mem = st["mem"]
     if mem[0] > 0:
         mem[0] -= 1
-        return _both(HI)
+        return _both(HI, st)
     if obs["noise"] < p.get("p_hot", 3):
         mem[0] = p.get("hold", 3) - 1
-        return _both(HI)
-    return _both(p.get("cold", LO))
+        return _both(HI, st)
+    return _both(p.get("cold", LO), st)
 
 
 SCHEDULES = {"fixed": s_fixed, "wave": s_wave, "build": s_build, "space": s_space, "cluster": s_cluster,

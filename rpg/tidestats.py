@@ -23,38 +23,89 @@ from . import tide
 TYPES = tide.CONFLICT_TYPES + tide.MISHAP_TYPES
 
 
+# 日常事（第二支 A：Cody 2026-12-25 選「把日常的事也算進節奏」）：鎮民自己做、跟別人有關、別人看得到或事後聽得到的一件事。
+# 不算的：鎮外來的消息與來去（news、trader、arrival、letter）；身子與處境（ill、recovered、need）；
+# 前一件事的自動收尾或記帳（release、reunited、case_solved、theft_report、trail_seen、sighting）。
+DAILY_TYPES = ("gamble_win", "gamble_loss", "loan", "loan_repaid", "loan_refused", "debt_forgiven", "help_money", "medicine",
+               "accusation", "arrest", "curfew_fine", "private_shop", "private_shop_fined", "private_shop_reported",
+               "debt_threat", "debt_warning", "debt_beating", "property_seized", "rent_unpaid", "fired", "promise_broken",
+               "tension", "found_purse", "lost_in_crowd", "officer_disciplined", "bribe", "theft_stopped")
+WIDE = TYPES + DAILY_TYPES
+OFFICIAL = ("guard", "collector", "lender", "landlord", "owner")     # 這些角色天天碰上一堆事，不拿來把事串成一串
+
+
 def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | None = None,
         bg: str = "peddler", policy: str = "work", keep_world: bool = False, allow_holdout: bool = False) -> dict:
-    from . import econ, holdout, player as P
-    from .world import new_world
+    from . import econ, market
 
-    holdout.refuse("tide", [seed], allow_holdout)
-    w = new_world(seed, bg)
-    start = w.day
-    if schedule:
-        tide.attach(w, schedule, **(params or {}))
-    state, steps = {}, 0
-    while w.day < start + days and steps < days * 150:
-        steps += 1
-        try:
-            P.perform(w, econ.choose(w, policy, state))
-        except P.ActionError:
-            P.perform(w, "wait")
-    daily = [0] * days
-    deaths = 0
-    for f in w.facts.values():
+    prices = []
+
+    def setup(w):
+        if schedule:
+            tide.attach(w, schedule, **(params or {}))
+
+    def on_day(w):
+        prices.append((market.meal_price(w), market.medicine_price(w)[0], 1 if market.active_shock(w) else 0))
+
+    r = econ.run(seed, bg, days, policy, setup=setup, on_day=on_day, keep_world=True, allow_holdout=allow_holdout)
+    w = r.pop("world")
+    start = w.day - days
+    daily, wide, deaths, evs = [0] * days, [0] * days, 0, []
+    for fid, f in w.facts.items():
         if not f.get("truth", True) or tide._has_player(f):
             continue
         k = f["day"] - start
         if 0 <= k < days:
             if f["type"] in TYPES:
                 daily[k] += 1
+                evs.append((fid, f))
+            if f["type"] in WIDE:
+                wide[k] += 1
             elif f["type"] == "death":
                 deaths += 1
-    out = {"seed": seed, "daily": daily, "deaths": deaths, "broke": w.player["money"] < 0}
+    people = [n for n in w.npcs.values() if n["status"] != "dead"]
+    out = {"seed": seed, "daily": daily, "wide": wide, "deaths": deaths, "broke": r["broke_days"] >= 3,
+           "chain": longest_chain(evs), "money": r["money"], "hungry": r["hungry"],
+           "npc_money": sum(n["money"] for n in people), "npc_hungry": sum(1 for n in people if n.get("hungry_days", 0) >= 2),
+           "npc_broke": sum(1 for n in people if n["money"] < 5),
+           "meal": st.mean(p[0] for p in prices) if prices else 0, "med": st.mean(p[1] for p in prices) if prices else 0,
+           "shock_days": sum(p[2] for p in prices)}
     if keep_world:
         out["world"] = w
     return out
+
+
+def _who(f) -> set:
+    return {v for k, v in (f.get("roles") or {}).items() if k not in OFFICIAL and isinstance(v, str) and v != "player"}
+
+
+def longest_chain(evs) -> int:
+    """衝突與意外連成的最長一串：兩件事有因果（causes）、或 3 天內有同一個鎮民牽涉其中，就算接上。"""
+    if not evs:
+        return 0
+    idx = {fid: i for i, (fid, _) in enumerate(evs)}
+    parent = list(range(len(evs)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, (fid, f) in enumerate(evs):
+        for c in f.get("causes") or ():
+            if c in idx:
+                parent[find(i)] = find(idx[c])
+        wi = _who(f)
+        for j in range(i):
+            g = evs[j][1]
+            if abs(f["day"] - g["day"]) <= 3 and wi & _who(g):
+                parent[find(i)] = find(j)
+    size = {}
+    for i in range(len(evs)):
+        r = find(i)
+        size[r] = size.get(r, 0) + 1
+    return max(size.values())
 
 
 # ---------------- 形狀指標 ----------------
@@ -106,6 +157,34 @@ def metrics(daily: list[int]) -> dict:
             "rise": rise, "rest": sum(rests) / len(rests) if rests else 0.0}
 
 
+def metrics_wide(daily: list[int]) -> dict:
+    """新指標（連日常事一起算，第二支 A）：一天平均四、五件，「兩件事隔幾天」「3 天內三件」永遠飽和，所以換成不看多寡的量法：
+    hot＝件數到自己平均 1.5 倍的天數；peak3＝最熱的 3 天是平常 3 天的幾倍；cv＝每天件數的標準差÷平均；
+    fano、ac59、ac310、rise、rest 跟舊指標同一個算法。"""
+    m = metrics(daily)
+    mu = st.mean(daily) if daily else 0
+    hot = sum(1 for x in daily if mu and x >= 1.5 * mu)
+    win = [sum(daily[i:i + 3]) for i in range(max(1, len(daily) - 2))]
+    peak3 = max(win) / (3 * mu) if mu else 0.0
+    cv = st.pstdev(daily) / mu if mu else 0.0
+    return {"total": m["total"], "hot": hot, "peak3": peak3, "cv": cv, "fano": m["fano"], "ac59": m["ac59"],
+            "ac310": m["ac310"], "rise": m["rise"], "rest": m["rest"]}
+
+
+def targets_wide(base: dict) -> dict:
+    """新指標的目標：跟舊目標同一個意思，換成不看多寡的量法（平靜：熱的日子少三成、最熱的 3 天沒那麼突出；
+    經典：一樣；隨機：更忽高忽低、最熱的 3 天更突出、不規則）。"""
+    t = base["total"]
+    return {
+        "calm": [("total", ">=", 0.70 * t), ("total", "<=", 1.15 * t), ("hot", "<=", base["hot"] / 1.3),
+                 ("peak3", "<", base["peak3"])],
+        "classic": [("total", ">=", 0.85 * t), ("total", "<=", 1.15 * t), ("ac59", ">=", 0.2), ("rise", ">", 0.5),
+                    ("rest", ">=", 0.5)],
+        "random": [("total", ">=", 0.85 * t), ("total", "<=", 1.15 * t), ("peak3", ">=", 1.3 * base["peak3"]),
+                   ("fano", ">=", 1.4 * base["fano"]), ("ac310", "<", 0.15)],
+    }
+
+
 # ---------------- 目標（設計稿第 5 節，Cody 2026-12-25 選第 3 題 A：經典、隨機總量差 15% 內，平靜可少到三成） ----------------
 def targets(base: dict) -> dict:
     """base：沒有潮汐時各指標的平均。每一項：(指標, 比較, 目標值)。"""
@@ -141,13 +220,12 @@ CANDIDATES = {
 
 
 def _job(args):
-    seed, days, sched, params = args
-    r = run(seed, days, sched, params)
-    return {"seed": seed, "daily": r["daily"], "deaths": r["deaths"], "broke": r["broke"]}
+    seed, days, sched, params, bg = args
+    return run(seed, days, sched, params, bg=bg)
 
 
-def batch(seeds, days, sched=None, params=None, jobs=1):
-    args = [(s, days, sched, params) for s in seeds]
+def batch(seeds, days, sched=None, params=None, jobs=1, bg="peddler"):
+    args = [(s, days, sched, params, bg) for s in seeds]
     if jobs > 1:
         from multiprocessing import Pool
 
@@ -156,22 +234,29 @@ def batch(seeds, days, sched=None, params=None, jobs=1):
     return [_job(a) for a in args]
 
 
-def summarize(rows) -> dict:
-    ms = [metrics(r["daily"]) for r in rows]
+def summarize(rows, key: str = "daily") -> dict:
+    ms = [(metrics_wide if key == "wide" else metrics)(r[key]) for r in rows]
     keys = ms[0].keys()
     out = {k: {"mean": st.mean(m[k] for m in ms), "min": min(m[k] for m in ms), "max": max(m[k] for m in ms),
                "p10": sorted(m[k] for m in ms)[len(ms) // 10], "p50": st.median(m[k] for m in ms),
                "p90": sorted(m[k] for m in ms)[len(ms) * 9 // 10]} for k in keys}
     out["deaths"] = st.mean(r["deaths"] for r in rows)
+    if "chain" in rows[0]:
+        ch = [r["chain"] for r in rows]
+        out["chain"] = {"mean": st.mean(ch), "min": min(ch), "max": max(ch), "p10": sorted(ch)[len(ch) // 10],
+                        "p50": st.median(ch), "p90": sorted(ch)[len(ch) * 9 // 10]}
     out["_per"] = ms
     return out
 
 
 # ---------------- 單局盲分類（最近中心法；指標先標準化，總量先拿掉） ----------------
 SHAPE = ("gap", "burst3", "fano", "B", "ac59", "ac310", "rise", "rest")
+SHAPE_WIDE = ("hot", "peak3", "cv", "fano", "ac59", "ac310", "rise", "rest")
 
 
 def _norm(m, total_mean):
+    if "hot" in m:                       # 新指標本來就不看多寡
+        return [m[k] for k in SHAPE_WIDE]
     k = total_mean / m["total"] if m["total"] else 1.0     # 拿掉多寡：gap、burst3 照總量換算
     return [m["gap"] / k if k else m["gap"], m["burst3"] * k, m["fano"], m["B"], m["ac59"], m["ac310"], m["rise"], m["rest"]]
 
@@ -181,7 +266,7 @@ def classify(train: dict[str, list[dict]], test: dict[str, list[dict]]) -> dict:
     allm = [m for v in train.values() for m in v]
     tmean = st.mean(m["total"] for m in allm) or 1
     vecs = {k: [_norm(m, tmean) for m in v] for k, v in train.items()}
-    dim = len(SHAPE)
+    dim = len(next(iter(vecs.values()))[0])
     mu = [st.mean(x[i] for v in vecs.values() for x in v) for i in range(dim)]
     sd = [st.pstdev([x[i] for v in vecs.values() for x in v]) or 1 for i in range(dim)]
     z = lambda x: [(x[i] - mu[i]) / sd[i] for i in range(dim)]
@@ -260,11 +345,222 @@ def day_report(seed: int, days: int, schedule: str | None, params: dict | None) 
         e = log.get(start + k)
         if e:
             m = e["m"]
-            hooks = "、".join(f"{h} {c[0]}次 {c[1] / max(1, c[0]):.2f}→{c[2] / max(1, c[0]):.2f}" + (f"（超上限{c[3]}）" if c[3] else "")
-                              for h, c in sorted(e["n"].items()))
-            lines.append(f"  第{k + 1:2d}天 衝突×{m['conflict'] / 8:.3g} 意外×{m['mishap'] / 8:.3g} 記憶{e['mem']} 鎮況{e['obs']} "
-                         f"｜{hooks or '沒擲'}｜出事 {n}")
+            hooks = "、".join(f"{h}〔{c[0]}〕{c[1]}次 {c[2] / max(1, c[1]):.2f}→{c[3] / max(1, c[1]):.2f} 中{c[5]}"
+                              + (f"（超上限{c[4]}）" if c[4] else "") for h, c in sorted(e["n"].items()))
+            evs = "、".join(f"{t} {k}" for t, k in sorted(e.get("ev", {}).items()))
+            lines.append(f"  第{k + 1:2d}天 倍率 " + " ".join(f"{f}×{m[f] / 8:.3g}" for f in tide.FAMILIES if f in m) +
+                         f" 記憶{e['mem']} 鎮況{e['obs']}\n      推了哪裡｜{hooks or '沒擲'}\n      當天的事｜{evs or '（隔天清晨才記）'}｜衝突與意外 {n}")
         else:
             lines.append(f"  第{k + 1:2d}天 出事 {n}")
     lines.append("指標：" + "、".join(f"{k} {v:.2f}" for k, v in metrics(r["daily"]).items()))
+    return lines
+
+
+# ================= 第二支：事引出事（D）、日常事（A）、多推幾類（B） =================
+# Cody 2026-12-25（經監督頻道，「dab」）：先量再做。三個改法只接進量測，遊戲裡照樣關著（倍率恆 1、GOLDEN 不變）、不訓練。
+
+def paths_report(seeds: int = 100, days: int = 60, jobs: int = 1, first_seed: int = 1) -> list[str]:
+    """現有「事引出事」的路各自多強（沒有潮汐）：一件事的當事人，接下來 7 天捲進衝突（偷、被逮、吵、打）的機率，
+    跟「隨便一個鎮民、隨便一天」比；另外數世界自己記下的因果（causes）與吵架、打架的起因。"""
+    rows = _worlds(range(first_seed, first_seed + seeds), days, jobs)
+    after, cnt, cause_pairs, qcause, fight_why = {}, {}, {}, {}, {"報仇": 0, "其他": 0}
+    base_hit = base_n = 0
+    esc = [0, 0]
+    for facts, alive, start in rows:
+        inv = {}                         # 人 → 他捲進衝突的日子
+        for f in facts.values():
+            if f["type"] in tide.CONFLICT_TYPES:
+                for p in _who(f):
+                    inv.setdefault(p, []).append(f["day"])
+        end = start + days
+        for p in alive:                  # 基準：隨便一個鎮民、隨便一天，接下來 7 天捲進衝突
+            ds = inv.get(p, [])
+            for d in range(start, end - 7):
+                base_n += 1
+                base_hit += any(d < x <= d + 7 for x in ds)
+        for fid, f in facts.items():
+            if not (start <= f["day"] < end - 7):
+                continue
+            t = f["type"]
+            who = _who(f)
+            if who:
+                cnt[t] = cnt.get(t, 0) + 1
+                after[t] = after.get(t, 0) + any(any(f["day"] < x <= f["day"] + 7 for x in inv.get(p, ())) for p in who)
+            for c in f.get("causes") or ():
+                if c in facts:
+                    k = (facts[c]["type"], t)
+                    cause_pairs[k] = cause_pairs.get(k, 0) + 1
+            if t == "quarrel":
+                qcause[f["data"].get("cause")] = qcause.get(f["data"].get("cause"), 0) + 1
+                esc[0] += 1
+                esc[1] += bool(f["data"].get("escalated"))
+            if t == "fight":
+                fight_why["報仇" if f["data"].get("reason") == "報仇" else "其他"] += 1
+    b = base_hit / max(1, base_n)
+    lines = [f"現有「事引出事」的路（沒有潮汐，{seeds} 局 × {days} 天，只算鎮民自己的事）",
+             f"基準：隨便一個鎮民、隨便一天，接下來 7 天捲進衝突的機率 {b * 100:.1f}%",
+             "一件事的當事人（不算官差、債主、東家這些天天碰上事的角色）接下來 7 天捲進衝突："]
+    for t in sorted(cnt, key=lambda t: -(after[t] / cnt[t]) if cnt[t] >= 3 * seeds // 10 else 0):
+        if cnt[t] < max(5, seeds // 10):
+            continue
+        r = after[t] / cnt[t]
+        lines.append(f"  {t:22s} {cnt[t] / seeds:5.1f} 件／局  {r * 100:5.1f}%（基準的 {r / b if b else 0:.1f} 倍）")
+    lines.append("世界自己記下的因果（前一件 → 後一件，每局幾次，只列跟衝突、意外或日常事有關的）：")
+    for (a, c), n in sorted(cause_pairs.items(), key=lambda kv: -kv[1]):
+        if (a in WIDE or c in WIDE) and n >= seeds // 10:
+            lines.append(f"  {a} → {c}：{n / seeds:.2f}")
+    lines.append("吵架的起因（每局）：" + "、".join(f"{k} {v / seeds:.2f}" for k, v in sorted(qcause.items(), key=lambda kv: -kv[1])) +
+                 f"；吵到動手 {esc[1]}/{esc[0]}")
+    lines.append("打架：" + "、".join(f"{k} {v / seeds:.2f}" for k, v in fight_why.items()) + " 件／局")
+    return lines
+
+
+def _world_job(args):
+    seed, days = args
+    r = run(seed, days, keep_world=True)
+    w = r["world"]
+    facts = {fid: {"type": f["type"], "day": f["day"], "roles": f["roles"], "data": f.get("data") or {},
+                   "causes": list(f.get("causes") or ())}
+             for fid, f in w.facts.items() if f.get("truth", True) and not tide._has_player(f)}
+    return facts, [i for i, n in w.npcs.items() if n["status"] != "dead"], w.day - days
+
+
+def _worlds(seeds, days, jobs):
+    args = [(s, days) for s in seeds]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(jobs) as p:
+            return p.map(_world_job, args)
+    return [_world_job(a) for a in args]
+
+
+# 每個改法推哪幾類（其他類照舊 ×1）
+LEVERS = {
+    "D": ["chain"],
+    "A": ["conflict", "mishap", "daily"],
+    "B": ["conflict", "mishap", "bustle", "shock"],
+    "D+A": ["chain", "daily"],
+    "D+A+B": ["chain", "daily", "bustle", "shock"],
+}
+# 每種口味的候選手寫排程（推力照舊 ×0.5～×2；不是最終做法，只看這個改法能做到哪）
+CANDIDATES2 = {
+    "calm": [("fixed", {"k": 4}), ("space", {"gap": 4, "low": 4, "high": 10})],
+    "classic": [("wave", {"period": 8, "hot": 16, "cold": 4, "amp_up": 2, "waves": 4}),
+                ("build", {"burst": 2, "rest": 3, "base": 6, "rise": 2})],
+    "random": [("cluster", {"hold": 3, "cold": 5, "hot_noise": 2}), ("fixed", {"k": 16})],
+}
+FLAVOR_ZH = {"calm": "平靜", "classic": "經典", "random": "隨機"}
+
+
+def _score(s, tg):
+    return [(k, op, v, s[k]["mean"], _ok(s[k]["mean"], op, v)) for k, op, v in tg]
+
+
+def _econ_line(rows):
+    m = lambda k: st.mean(r[k] for r in rows)
+    money = sorted(r["money"] for r in rows)
+    return (f"玩家錢中位數 {money[len(money) // 2]}（最少 {money[0]}～最多 {money[-1]}）、破產 {sum(r['broke'] for r in rows)}/{len(rows)}、"
+            f"玩家餓肚子 {m('hungry'):.2f} 天；鎮民錢合計 {m('npc_money'):.0f}、挨餓的鎮民 {m('npc_hungry'):.2f} 人、"
+            f"手頭不到 5 文 {m('npc_broke'):.2f} 人；飯錢 {m('meal'):.2f} 文、藥價 {m('med'):.1f} 文、衝擊天數 {m('shock_days'):.1f}")
+
+
+def lever_report(levers=None, day_list=(30, 60, 120), seeds=100, first_seed: int = 1, jobs: int = 1,
+                 out=None) -> list[str]:
+    """D、A、B 單獨與組合，各口味的候選排程對目標（舊指標＝只算衝突與意外；新指標＝連日常事一起算），
+    單局盲分類（舊、新指標各一次），最長一串、死亡，以及玩家與鎮上的錢、糧、物價。
+    第一個天數跑全部候選；之後的天數只跑第一個天數裡每種口味最好的那個（省時間）。seeds 可以給每個天數各自的數目。"""
+    levers = levers or list(LEVERS)
+    seed_list = list(seeds) if isinstance(seeds, (list, tuple)) else [seeds] * len(day_list)
+    chosen = {}
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    for di, days in enumerate(day_list):
+        seeds = seed_list[di]
+        train = list(range(first_seed, first_seed + seeds))
+        test = list(range(first_seed + 1000, first_seed + 1000 + seeds))
+        say(f"\n==================== {days} 天（{seeds} 個種子求平均、另 {seeds} 個種子做盲分類） ====================")
+        base_rows = batch(train, days, jobs=jobs)
+        bases = {key: summarize(base_rows, key) for key in ("daily", "wide")}
+        bm = {key: {k: v["mean"] for k, v in b.items() if not k.startswith("_") and isinstance(v, dict)}
+              for key, b in bases.items()}
+        tg = {"daily": targets(bm["daily"]), "wide": targets_wide(bm["wide"])}
+        say(f"沒有潮汐：死亡 {bases['daily']['deaths']:.2f}／局、最長一串 {_fmt(bases['daily'], 'chain')}")
+        say("  " + _econ_line(base_rows))
+        for key, name, shp in (("daily", "舊指標（衝突＋意外）", SHAPE), ("wide", "新指標（再加日常事）", SHAPE_WIDE)):
+            say(f"  {name}：" + "；".join(f"{k} {bases[key][k]['mean']:.2f}（{bases[key][k]['min']:.2f}～{bases[key][k]['max']:.2f}）"
+                                        for k in ("total",) + shp))
+        off_test = batch(test, days, jobs=jobs)
+        for lv in levers:
+            say(f"\n—— 改法 {lv}（推 {'、'.join(LEVERS[lv])}） ——")
+            best = {}
+            for flavor, cands in CANDIDATES2.items():
+                if di:
+                    cands = [chosen[(lv, flavor)]]
+                scored = []
+                for sched, params in cands:
+                    prm = dict(params, fam=LEVERS[lv])
+                    rows = batch(train, days, sched, prm, jobs)
+                    s = {key: summarize(rows, key) for key in ("daily", "wide")}
+                    hits = {key: _score(s[key], tg[key][flavor]) for key in s}
+                    n_old, n_new = (sum(h[-1] for h in hits[k]) for k in ("daily", "wide"))
+                    scored.append((n_old + n_new, sched, prm, s, hits, rows))
+                    say(f"  【{FLAVOR_ZH[flavor]}】{sched} {params}：舊指標過 {n_old}/{len(hits['daily'])}、新指標過 {n_new}/{len(hits['wide'])}；"
+                        f"死亡 {s['daily']['deaths']:.2f}、最長一串 {_fmt(s['daily'], 'chain')}")
+                    for key, name in (("daily", "舊"), ("wide", "新")):
+                        for k, op, v, got, ok in hits[key]:
+                            say(f"      {name} {'過' if ok else '沒過'} {k}: 實測 {_fmt(s[key], k)}；目標 {op} {v:.2f}；差 {got - v:+.2f}")
+                    tot = s["daily"]["total"]["mean"] / bm["daily"]["total"] - 1
+                    totw = s["wide"]["total"]["mean"] / bm["wide"]["total"] - 1
+                    say(f"      總量比沒有潮汐：舊 {tot * 100:+.0f}%、新 {totw * 100:+.0f}%")
+                    if any(f in LEVERS[lv] for f in ("daily", "bustle", "shock")):
+                        say("      經濟：" + _econ_line(rows))
+                scored.sort(key=lambda t: -t[0])
+                best[flavor] = scored[0]
+                if not di:
+                    p0 = dict(scored[0][2])
+                    p0.pop("fam")
+                    chosen[(lv, flavor)] = (scored[0][1], p0)
+            for key, name in (("daily", "舊指標"), ("wide", "新指標")):
+                trn = {f: best[f][3][key]["_per"] for f in best}
+                tst = {}
+                for f in best:
+                    tr = batch(test, days, best[f][1], best[f][2], jobs) if key == "daily" else best[f][6]
+                    best[f] = best[f][:6] + (tr,)
+                    tst[f] = summarize(tr, key)["_per"]
+                res = classify(trn, tst)
+                ctrl = classify(trn, {"off": summarize(off_test, key)["_per"]})
+                say(f"  單局盲分類（{name}）：" + "、".join(f"{FLAVOR_ZH[f]}（{best[f][1]}）猜對 {res['acc'][f] * 100:.0f}% {res['conf'][f]}"
+                                                    for f in best) + f"；沒有潮汐被判成 {ctrl['conf']['off']}")
+    return lines
+
+
+ECON_BGS = None      # None＝全部出身
+
+
+def econ_lever_report(levers=("A", "B", "D+A", "D+A+B"), seeds: int = 30, days: int = 60, jobs: int = 1,
+                      out=None) -> list[str]:
+    """A、B 對經濟的影響：每個出身各跑 seeds 局 × days 天，推力兩端（整局 ×2、整局 ×0.5）把所有口味的排程夾在中間。"""
+    from .player import BACKGROUNDS
+
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    say(f"\n==================== 經濟（每個出身 {seeds} 局 × {days} 天；推力兩端 ×2／×0.5） ====================")
+    confs = [("沒有潮汐", None, None)] + [(f"{lv} ×{k / 8:g}", "fixed", {"k": k, "fam": LEVERS[lv]})
+                                         for lv in levers for k in (16, 4)]
+    for name, sched, prm in confs:
+        say(f"{name}：")
+        for bg in ECON_BGS or BACKGROUNDS:
+            rows = batch(range(1, 1 + seeds), days, sched, prm, jobs, bg=bg)
+            say(f"  {bg}：" + _econ_line(rows))
     return lines

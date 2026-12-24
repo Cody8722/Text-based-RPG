@@ -9,7 +9,7 @@ LLM 完全不參與這一層。
 from __future__ import annotations
 
 from . import office
-from . import care, limits, mind, sanction, sim, speech, stance, views
+from . import care, limits, mind, sanction, sim, speech, stance, tide, views
 from .content.locations import LOCATIONS, NIGHT_PERIODS
 from .world import TICKS_PER_PERIOD
 
@@ -36,27 +36,45 @@ def risk_pct(w, n, b: str) -> float:
     weight *= sanction.deterred(n, DETER_KINDS[b])     # 吃過虧的人：再犯的份量往下降（不會是零）
     if weight <= 0:
         return 0
-    from . import tide
-
     # 潮汐（rpg/tide.py）：今天「衝突」這一類起頭的倍率；關著時恆為 1，擲骰時照樣夾在 risk 的範圍
-    return tide.scale(w, "risk", 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30)))
+    pct = tide.scale(w, "risk", 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30)), key=f"risk:{b}")
+    if b == "fight" and tide.on(w):
+        target, _ = fight_target(w, n)
+        if target and n["blame"].get(target, 0) > 0:     # 對記恨的人動手：之前的事留下的「下一件」
+            pct = tide.scale(w, "chain_fight", pct)
+    return pct
 
 
 def maybe_act(w, nid):
     n = w.npcs[nid]
     chance = ACT_CHANCE + n["stress"] / 400 + care.act_boost(w, n)    # 家人病危時更常出門張羅（care.py）
-    if not w.roll(chance * 100, "choice"):
+    # 潮汐（只在量測裡掛上）：「出門做事的頻率」那一類的倍率；關著時恆為 1、什麼都不記
+    if not w.roll(tide.scale(w, "bustle", chance * 100), "choice"):
         return
+    tide.hit(w, "bustle")
     for b in RISK_BEHAVIORS:
         pct = risk_pct(w, n, b)
         # 照 30 天倒算出來的每個時辰機率多半很小，所以下限給到 0.001（權重是 0 的人不擲）
         if pct > 0 and w.roll(pct, "risk", lo=0.001):
+            tide.hit(w, f"risk:{b}")
+            if b == "fight" and tide.on(w):
+                t, _ = fight_target(w, n)
+                if t and n["blame"].get(t, 0) > 0:
+                    tide.hit(w, "chain_fight")
             BEHAVIORS[b][1](w, n)
             return
-    choice = w.pick_weighted([(b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, nid, b))
+    choice = w.pick_weighted([(b, _daily(w, b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, nid, b)))
                               for b, (fn_w, _) in BEHAVIORS.items() if b not in RISK_BEHAVIORS])
     if choice:
+        tide.hit(w, choice if choice not in tide.DAILY_PUSH else f"daily:{choice}")
+        if choice == "report":
+            tide.hit(w, "chain_report")
         BEHAVIORS[choice][1](w, n)
+
+
+def _daily(w, b, weight):
+    """潮汐（只在量測裡掛上）：會留下一件事的日常行為，挑中的份量乘上「日常」那一類的倍率。"""
+    return tide.scale(w, "daily", weight, key=f"daily:{b}") if b in tide.DAILY_PUSH else weight
 
 
 def others_here(w, n, include_player=False):
@@ -765,7 +783,8 @@ def w_report(w, n):
     fear = 4 if culprit in ("qian", "liu6", w.flags.get("collector2")) and tr(n, "courage") < 6 else 0
     near = 2 if n["location"] in ("yamen", "street", w.npcs[office.captain(w)]["location"]) else 0.6
     trust_law = stance.lean(n, "law") * 0.8          # 被冤枉過的人不想再跟官府打交道
-    return max(0, (tr(n, "honesty") - 3 + n["blame"].get(culprit, 0) / 20 - fear + trust_law) * near)
+    # 潮汐（只在量測裡掛上）：去報官是之前那件事引出的「下一件」
+    return tide.scale(w, "chain_report", max(0, (tr(n, "honesty") - 3 + n["blame"].get(culprit, 0) / 20 - fear + trust_law) * near))
 
 
 def r_report(w, n):

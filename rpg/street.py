@@ -90,21 +90,28 @@ def quarrel_target(w, n: dict):
 def w_quarrel(w, n: dict) -> float:
     if n["location"] not in PUBLIC or w.day - n.get("last_quarrel_day", -99) < QUARREL_GAP:
         return 0
-    target, score, _ = quarrel_target(w, n)
+    target, score, cause = quarrel_target(w, n)
     if not target or score < QUARREL_MIN:
         return 0
     drunk = 1.6 if n.get("drunk_until", -1) >= w.clock else 1
     from . import tide
 
     # 潮汐：今天「衝突」這一類的倍率乘在挑不挑這件事做的權重上（關著時恆為 1）
-    return tide.scale(w, "quarrel",
-                      max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk * sanction.deterred(n, ("quarrel", "fight")))
+    out = tide.scale(w, "quarrel",
+                     max(0.3, n["traits"]["temper"] - 2) * score / QUARREL_SCALE * drunk * sanction.deterred(n, ("quarrel", "fight")))
+    if cause in ("grudge", "debt"):       # 為舊帳（記恨、逾期的債）吵起來：之前的事引出的「下一件」
+        out = tide.scale(w, "chain_quarrel", out)
+    return out
 
 
 def r_quarrel(w, n: dict):
     target, _, cause = quarrel_target(w, n)
     if not target:
         return
+    if cause in ("grudge", "debt"):
+        from . import tide
+
+        tide.hit(w, "chain_quarrel")
     a, loc = n["id"], n["location"]
     for x, y in ((a, target), (target, a)):
         w.npcs[x]["last_quarrel_day"] = w.day
@@ -158,7 +165,11 @@ def settle_quarrel(w, a: str, b: str, loc: str, cause: str | None, extra_witness
         an = w.npcs[a]
         pct = ESCALATE_BASE + (an["traits"]["temper"] - 4) * 8 + (15 if an.get("drunk_until", -1) >= w.clock else 0) \
             + (10 if an["blame"].get(b, 0) > 0 else 0)
-        escalate = w.roll(pct, "risk")
+        from . import tide
+
+        escalate = w.roll(tide.scale(w, "chain_escalate", pct), "risk")     # 潮汐：吵到動手＝接著發生的下一件
+        if escalate:
+            tide.hit(w, "chain_escalate")
     data["escalated"] = escalate
     fid = w.add_fact("quarrel", roles, place=loc, data=data, importance=3 if escalate else 2,
                      known_by=[a, b] + ([mediator] if mediator and mediator != "player" else []),
@@ -326,6 +337,7 @@ def maybe_collapse(w, nid: str) -> bool:
     # 潮汐：今天「意外」這一類的倍率（關著時恆為 1），擲骰時照樣夾在 rare 的範圍
     if not why or not w.roll(tide.scale(w, "collapse", rare_pct(COLLAPSE_P30, COLLAPSE_N30) * pct / DRUNK_PCT), "rare"):
         return False
+    tide.hit(w, "collapse")
     n["last_collapse_day"] = w.day
     w.hurt(nid, w.rng.randint(2, 6))
     w.stress(nid, 10)

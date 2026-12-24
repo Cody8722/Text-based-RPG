@@ -113,8 +113,13 @@ rpg/
                   risk_pct、吵架的權重）與「意外」（當街倒下）當天的倍率 ×0.5～×2，擲骰時照分類夾回範圍；不擲骰、不碰 world.rng。
                   **遊戲裡關著**（沒有 `flags["_tide"]` 就倍率恆 1、什麼都不寫，GOLDEN 不變）；只有量測工具掛得上手寫排程。
                   網路與三種口味是下一支（等 Cody）。不是 narrator.py 的說書人。
+                  第二支（只在量測裡）多四類：chain 事引出事（對記恨的人動手、為舊帳或逾期的債吵、吵到動手、去報官）、
+                  daily 會留下一件事的日常行為（tide.DAILY_PUSH）、bustle 出門做事的頻率、shock 鎮外衝擊；排程參數 fam 決定推哪幾類。
+                  日誌每天記每一處擲了幾次、推前推後、超上限幾次、中了幾次（log[*]["n"]）與當天的事照類型分（log[*]["ev"]）。
   tidestats.py    潮汐的量測：`python -m rpg.cli tide --seed 42 --days 30 --schedule build`（逐日日誌）、
-                  `python -m rpg.cli tide --grid --seeds 100 --jobs 4`（三種口味的候選排程對目標、單局盲分類）
+                  `python -m rpg.cli tide --grid --seeds 100 --jobs 4`（三種口味的候選排程對目標、單局盲分類）、
+                  `--paths`（現有「事引出事」的路多強）、`--levers all --day-list 30,60,120 --seed-list 100,100,50`
+                  （D、A、B 與組合；舊指標＋連日常事的新指標）、`--econ`（A、B 對各出身經濟的影響）
   informant.py    跟人打聽下落（線人第二支）：談話裡問「這一帶誰最清楚」「這幾天見過某某沒有」，對方照自己的目擊簿說；
                   跟「打聽某某」同一個子選單：先打聽過某某，那一行才換成問他的下落（每人一行，整個子選單不超過 ASK_LIMIT）；
                   被拒了可以塞 5 文再問（錢到對方手上）。擲骰（隱藏日誌 tag inform_*）：肯不肯說 choice、記得準不準 skill

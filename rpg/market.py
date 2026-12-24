@@ -771,8 +771,12 @@ def shocks_daily(w):
     if active_shock(w):
         during(w, w.flags["_shock"])
         return
-    if w.day < w.flags["_shock_next"] or not w.roll(SHOCK_DUE_PCT, "odds"):
+    from . import tide
+
+    # 潮汐（只在量測裡掛上）：「鎮外衝擊」那一類的倍率；關著時恆為 1
+    if w.day < w.flags["_shock_next"] or not w.roll(tide.scale(w, "shock", SHOCK_DUE_PCT), "odds"):
         return
+    tide.hit(w, "shock")
     kind = w.rng.choice(sorted(k for k in SHOCKS if not (sh and sh["kind"] == k)))
     lo, hi = SHOCKS[kind]["days"]
     sh = {"kind": kind, "start": w.day, "until": w.day + w.rng.randint(lo, hi) - 1}

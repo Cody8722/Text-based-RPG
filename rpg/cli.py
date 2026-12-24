@@ -561,7 +561,24 @@ def cmd_tide(a):
 
     from . import tidestats
 
-    if a.grid:
+    if a.econ:
+        lines = tidestats.econ_lever_report(seeds=a.seeds, days=a.days, jobs=a.jobs, out=sys.stdout)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return
+    if a.paths:
+        lines = tidestats.paths_report(a.seeds, a.days, a.jobs, a.first_seed)
+    elif a.levers:
+        lv = None if a.levers == "all" else a.levers.split(",")
+        dl = [int(x) for x in a.day_list.split(",")] if a.day_list else [a.days]
+        sl = [int(x) for x in a.seed_list.split(",")] if a.seed_list else a.seeds
+        lines = tidestats.lever_report(lv, dl, sl, a.first_seed, a.jobs, out=sys.stdout)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return
+    elif a.grid:
         lines = tidestats.grid_report(a.seeds, a.first_seed, a.days, a.jobs)
     else:
         lines = tidestats.day_report(a.seed, a.days, a.schedule or None, _json.loads(a.params) if a.params else None)
@@ -676,6 +693,11 @@ def build_parser() -> argparse.ArgumentParser:
     td.add_argument("--schedule", default="", help="掛上的手寫排程（fixed、wave、build、space、cluster、switch）；不給就是關著")
     td.add_argument("--params", default="", help='排程參數，JSON，例如 \'{"k": 12}\'')
     td.add_argument("--grid", action="store_true", help="改成跑每種口味的候選排程、對目標、做單局盲分類")
+    td.add_argument("--paths", action="store_true", help="改成列出現有「事引出事」的路各自多強（沒有潮汐）")
+    td.add_argument("--levers", default="", help="第二支：量改法 D、A、B 與組合（逗號分隔，或 all），例如 D,A,B,D+A,D+A+B")
+    td.add_argument("--day-list", default="", help="配 --levers：一次量幾種天數，例如 30,60,120")
+    td.add_argument("--seed-list", default="", help="配 --day-list：每個天數各用幾個種子，例如 100,100,50")
+    td.add_argument("--econ", action="store_true", help="改成量 A、B 對各出身經濟的影響（推力兩端）")
     td.add_argument("--seeds", type=int, default=100)
     td.add_argument("--first-seed", type=int, default=1)
     td.add_argument("--jobs", type=int, default=1, help="同時跑幾局（多核）")
