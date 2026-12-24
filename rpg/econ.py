@@ -242,12 +242,16 @@ def choose(w, policy: str, state: dict) -> str:
     return f"move:{nxt}" if nxt and f"move:{nxt}" in ids else "wait"
 
 
-def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=(), allow_holdout: bool = False) -> dict:
+def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=(), allow_holdout: bool = False,
+        setup=None, on_day=None, keep_world: bool = False) -> dict:
+    """setup(w)：開局後、第一步前呼叫一次；on_day(w)：每換一天呼叫一次（給量測工具用，例如潮汐；預設都不用）。"""
     from . import holdout, player as P
     from .world import new_world
 
     holdout.refuse("econ", [seed], allow_holdout)
     w = new_world(seed, background, skills)
+    if setup:
+        setup(w)
     start_day = w.day
     lo = w.player["money"]
     broke_days = 0
@@ -268,13 +272,15 @@ def run(seed: int, background: str, days: int = 60, policy: str = "work", skills
             income += gained
         if w.day != seen_day:
             seen_day = w.day
+            if on_day:
+                on_day(w)
             lo = min(lo, w.player["money"])
             if w.player["money"] < P.DAILY_COST:
                 broke_days += 1
     p = w.player
     return {"seed": seed, "bg": background, "money": p["money"], "low": lo, "broke_days": broke_days,
             "income_per_day": round(income / max(1, days), 1), "health": p["health"],
-            "hungry": p.get("hungry_days", 0)}
+            "hungry": p.get("hungry_days", 0), **({"world": w} if keep_world else {})}
 
 
 def report(seeds: int = 40, days: int = 60, policy: str = "work", backgrounds=None, first_seed: int = 1,

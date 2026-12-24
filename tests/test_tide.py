@@ -5,6 +5,9 @@
 - 掛上排程後不碰 world.rng：世界擲骰的次數一樣，只是門檻變了；同種子同輸入一定一樣。
 - 推過的倍率一定在 ×0.5～×2；擲骰仍照分類夾範圍（risk ≤ 60、rare ≤ 10）。
 - 不讀玩家：改玩家的欄位，鎮況與倍率都一樣。
+第二支（量 D 事引出事、A 日常事、B 出門頻率與鎮外衝擊；一樣只在量測裡掛上）：
+- 排程只推 fam 列的那幾類，其他類照舊 ×1；六類都 ×1 時世界跟關著一模一樣。
+- 日誌記每一處中了幾次、當天的事照類型分。
 """
 
 import copy
@@ -77,18 +80,40 @@ class AttachedTests(unittest.TestCase):
     def test_no_extra_rng_draws(self):
         """掛上排程不多擲骰：同一串輸入，世界亂數被叫用的次數跟關著時一樣（只是門檻變了）。"""
         counts = []
-        for sched in (None, "fixed"):
+        for sched in (None, "fixed", "fixed_all"):
             w = new_world(9, "peddler")
             st = w.rng.getstate()
             w.rng = CountingRandom()
             w.rng.setstate(st)
-            if sched:
+            if sched == "fixed":
                 tide.attach(w, "fixed", k=8)     # ×1：門檻也一樣，所以整個世界都該一樣
+            elif sched:
+                tide.attach(w, "fixed", k=8, fam=list(tide.FAMILIES))   # 第二支的六類全掛上、都 ×1
             CountingRandom.calls = 0
             play(w, 120)
             counts.append((CountingRandom.calls, {k: v for k, v in w.to_dict().items() if k not in ("flags", "rng_state")}))
-        self.assertEqual(counts[0][0], counts[1][0])
-        self.assertEqual(counts[0][1], counts[1][1])
+        for c in counts[1:]:
+            self.assertEqual(counts[0][0], c[0])
+            self.assertEqual(counts[0][1], c[1])
+
+    def test_only_listed_families_are_pushed(self):
+        w = self._run("fixed", {"k": 16, "fam": ["chain", "daily"], "fix": {"shock": 4}}, steps=80)
+        for e in w.flags["_tide"]["log"]:
+            self.assertEqual(e["m"], {"conflict": 8, "mishap": 8, "chain": 16, "daily": 16, "bustle": 8, "shock": 4})
+
+    def test_log_counts_hits_and_day_events(self):
+        w = self._run("fixed", {"k": 12, "fam": list(tide.FAMILIES)}, steps=200)
+        log = w.flags["_tide"]["log"]
+        self.assertTrue(any(e["ev"] for e in log[:-1]))          # 過完的日子都記了當天的事
+        for e in log[:-1]:
+            for t in e["ev"]:
+                self.assertIn(t, {f["type"] for f in w.facts.values() if f["day"] == e["day"]})
+        hits = sum(c[5] for e in log for k, c in e["n"].items() if k == "bustle")
+        calls = sum(c[1] for e in log for k, c in e["n"].items() if k == "bustle")
+        self.assertTrue(0 < hits <= calls)
+        for e in log:
+            for k, c in e["n"].items():
+                self.assertEqual(len(c), 6, k)
 
     def test_does_not_read_player(self):
         w = play(new_world(11, "peddler"), 80)
@@ -118,6 +143,21 @@ class MetricsTests(unittest.TestCase):
         self.assertGreater(tidestats.metrics(clumped)["burst3"], tidestats.metrics(flat)["burst3"])
         wave = ([0, 0, 0, 0, 1, 2, 1, 0] * 4)[:30]
         self.assertGreater(tidestats.metrics(wave)["ac59"], 0.2)
+
+    def test_wide_shapes(self):
+        flat = [4, 5] * 15
+        clumped = [3] * 12 + [12, 14, 12] + [3] * 15
+        a, b = tidestats.metrics_wide(flat), tidestats.metrics_wide(clumped)
+        self.assertLess(a["peak3"], b["peak3"])
+        self.assertLess(a["cv"], b["cv"])
+        self.assertEqual(a["hot"], 0)
+
+    def test_econ_run_unchanged_without_hooks(self):
+        from rpg import econ
+
+        r = econ.run(4, "peddler", 3)
+        self.assertNotIn("world", r)
+        self.assertEqual(r, econ.run(4, "peddler", 3, setup=lambda w: None, on_day=lambda w: None))
 
     def test_classify_separates_obvious_shapes(self):
         a = [tidestats.metrics(([0, 1] * 15)) for _ in range(5)]
