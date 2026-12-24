@@ -11,10 +11,11 @@ import os
 import random
 import subprocess
 import sys
-import time
 import unittest
 
 from support import ROOT
+
+import workmeter
 
 from rpg import cli, holdout, mapgen, mapsvg
 from rpg.content.townplan import TOWN
@@ -206,18 +207,14 @@ class HardConditions(unittest.TestCase):
         self.assertFalse(all(mapgen.roll(r, 100) for _ in range(2000)))
 
     def test_speed(self):
-        # 量的是「長一張地圖要花多少計算」，不是「這台機器此刻有多閒」。
-        # 牆上時鐘（perf_counter）會把被別的程式搶走 CPU、虛擬機被宿主暫停的時間都算進來，
-        # 同一份程式碼在機器忙時量到 0.20～0.23 秒、空著時 0.14 秒，門檻 0.2 剛好卡在中間。
-        # 所以改用這個行程自己用掉的 CPU 時間（process_time），並照 timeit 的慣例
-        # 整批跑三輪取最快那輪：干擾只會讓時間變長，最快那輪最接近程式本身的成本。門檻不變。
-        rounds = []
-        for _ in range(3):
-            t = time.process_time()
-            for s in range(1, 21):
-                gen(s)
-            rounds.append((time.process_time() - t) / 20)
-        self.assertLess(min(rounds), 0.2, f"三輪每張平均 CPU 秒數：{[round(x, 3) for x in rounds]}")
+        # 量的是「長一張地圖要花多少計算」，不是「這台機器此刻有多快」。
+        # 只看 CPU 時間不夠：雲端虛擬機上別的負載會讓同一段程式的 CPU 時間變成 1.8～2.8 倍，
+        # 而且可以整段測試都這樣（合 #143 時量到 0.273 秒，空機約 0.13）。所以每張地圖前後
+        # 各量一段固定的參考工作，取比值抵銷機器快慢，再換回空機秒數比門檻。門檻不變。細節見 workmeter.py。
+        r = workmeter.measure(gen, [(s,) for s in range(1, 21)])
+        self.assertLess(r["equiv_seconds"], 0.2,
+                        f"換算空機每張 {r['equiv_seconds']:.3f} 秒（比值 {r['ratio']:.2f}）；"
+                        f"原始 CPU 秒數每輪 {[round(x, 3) for x in r['raw_seconds']]}，參考工作 {r['ref_seconds']:.4f} 秒")
 
 
 class TerrainHook(unittest.TestCase):
