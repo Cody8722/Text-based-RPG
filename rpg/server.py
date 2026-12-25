@@ -130,6 +130,9 @@ def make_handler(game: Game, debug: bool):
                     if text is not None and (not isinstance(text, str) or len(text) > 200):
                         raise ActionError("說的話太長了")
                     return self._send(200, game.act(aid, text))
+                if debug and u.path == "/api/debug/tide":
+                    # 開發者試玩用：掛上潮汐的一種口味（calm／classic／random／off）；玩家的畫面不會顯示
+                    return self._send(200, game.set_tide(str(body.get("flavor", ""))))
                 if u.path == "/api/journal":
                     # 玩家在見聞錄上做的記號；欄位是封閉的，多的一律不看
                     pin = body.get("pin")
@@ -180,7 +183,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True, 
     print(f"青石鎮已開門：{url}")
     print(f"說書人（LLM）：{'已連上 ' + game.narrator.model if game.narrator.enabled else '未啟用，使用內建敘事'}")
     if debug:
-        print("除錯模式：/api/debug/summary、/api/debug/chronicle、/api/debug/chains（會劇透）")
+        print("除錯模式：/api/debug/summary、/api/debug/chronicle、/api/debug/chains（會劇透）；"
+              "POST /api/debug/tide {\"flavor\": \"calm|classic|random|off\"} 掛上潮汐口味")
     print("按 Ctrl+C 關閉。")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()

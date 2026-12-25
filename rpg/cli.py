@@ -193,6 +193,9 @@ def cmd_play(a):
             return
         overwrite = True
     resp = game.new(keys[c - 1], a.seed, slot=slot, overwrite=overwrite)
+    if a.tide:
+        game.set_tide(a.tide)          # 開發者試玩：掛上潮汐的一種口味（畫面不顯示）
+        print(f"（開發者：潮汐口味 {a.tide}，從明天清晨開始推）")
     while True:
         show(resp)
         acts = resp["view"]["actions"]
@@ -624,6 +627,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("play")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--save-dir", default=None)
+    p.add_argument("--tide", choices=["calm", "classic", "random"], default=None,
+                   help="開發者試玩：掛上潮汐的一種口味（平靜／經典／隨機）；正常玩時關著")
     e = sub.add_parser("econ")
     e.add_argument("--seeds", type=int, default=40)
     e.add_argument("--first-seed", type=int, default=1)
