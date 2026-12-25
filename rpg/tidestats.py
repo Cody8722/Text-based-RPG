@@ -564,3 +564,160 @@ def econ_lever_report(levers=("A", "B", "D+A", "D+A+B"), seeds: int = 30, days: 
             rows = batch(range(1, 1 + seeds), days, sched, prm, jobs, bg=bg)
             say(f"  {bg}：" + _econ_line(rows))
     return lines
+
+
+# ================= 第三輪：用 B 守住總量，手寫推法調準（Cody 2026-12-25 選 A） =================
+# 推衝突、意外、出門做事頻率、鎮外衝擊（×0.5～×2）；總量限制不放寬；不訓練。調參一批種子、驗證另一批沒用過的，
+# 驗收看 120 天（30、60 天取同一局的前段，當參考）。
+B_FAM = ["conflict", "mishap", "bustle", "shock"]
+TUNE_CANDIDATES = {   # 先用 12 局 120 天粗掃過，留下總量大致守得住的（出門頻率一壓，事情少得很快，冷的一端不能太低）
+    "calm": [("space", {"gap": 3, "low": 6, "high": 10}), ("space", {"gap": 2, "low": 5, "high": 10}),
+             ("space", {"gap": 3, "low": 6, "high": 9}), ("space", {"gap": 2, "low": 4, "high": 10}),
+             ("space", {"gap": 4, "low": 6, "high": 10}), ("fixed", {"k": 7})],
+    "classic": [("wave", {"period": 8, "hot": 11, "cold": 6}), ("wave", {"period": 8, "hot": 10, "cold": 6}),
+                ("wave", {"period": 10, "hot": 11, "cold": 6}), ("wave", {"period": 10, "hot": 12, "cold": 5}),
+                ("wave", {"period": 12, "hot": 12, "cold": 5}), ("wave", {"period": 8, "hot": 12, "cold": 6})],
+    "random": [("switch", {"p_hot": 1, "hold": 3, "cold": 6}), ("switch", {"p_hot": 2, "hold": 3, "cold": 5}),
+               ("switch", {"p_hot": 1, "hold": 4, "cold": 6}), ("switch", {"p_hot": 2, "hold": 2, "cold": 6}),
+               ("switch", {"p_hot": 2, "hold": 4, "cold": 5}), ("switch", {"p_hot": 1, "hold": 3, "cold": 7})],
+}
+TOTAL_BAND = {"calm": (0.70, 1.15), "classic": (0.85, 1.15), "random": (0.85, 1.15)}
+
+
+def _cut(rows, days):
+    """同一局的前 days 天（世界前段跟跑多久無關，所以 120 天的局可以直接切出 30、60 天）。"""
+    return [dict(r, daily=r["daily"][:days], wide=r["wide"][:days]) for r in rows]
+
+
+def _per(rows, key="daily"):
+    return [(metrics_wide if key == "wide" else metrics)(r[key]) for r in rows]
+
+
+def _cv_acc(per: dict) -> dict:
+    """調參批內的交叉驗證：單數種子求中心、雙數種子測，再反過來，平均每種口味猜對幾成。"""
+    acc = {f: 0.0 for f in per}
+    for a, b in ((0, 1), (1, 0)):
+        res = classify({f: v[a::2] for f, v in per.items()}, {f: v[b::2] for f, v in per.items()})
+        for f in per:
+            acc[f] += res["acc"][f] / 2
+    return acc
+
+
+def tune_report(tune_seeds=range(201, 241), check_seeds=range(3001, 3101), days: int = 120, jobs: int = 1,
+                fam=None, out=None, bustle_only_seeds: int = 50) -> list[str]:
+    import itertools
+
+    fam = fam or B_FAM
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    tune_seeds, check_seeds = list(tune_seeds), list(check_seeds)
+    say(f"潮汐第三輪：推 {'、'.join(fam)}，×0.5～×2；調參種子 {tune_seeds[0]}～{tune_seeds[-1]}（{len(tune_seeds)} 局）、"
+        f"驗證種子 {check_seeds[0]}～{check_seeds[-1]}（{len(check_seeds)} 局，沒用過）；驗收 {days} 天")
+    base = batch(tune_seeds, days, jobs=jobs)
+    bt = st.mean(sum(r["daily"]) for r in base)
+    say(f"\n—— 調參批 ——\n沒有潮汐：一局 {bt:.1f} 件、死亡 {st.mean(r['deaths'] for r in base):.2f}")
+    cand_rows = {}
+    for flavor, cands in TUNE_CANDIDATES.items():
+        lo, hi = TOTAL_BAND[flavor]
+        for sched, params in cands:
+            rows = batch(tune_seeds, days, sched, dict(params, fam=fam), jobs)
+            ratio = st.mean(sum(r["daily"]) for r in rows) / bt
+            ok = lo <= ratio <= hi
+            cand_rows[(flavor, sched, str(params))] = (sched, params, rows, ratio, ok)
+            m = summarize(rows)
+            say(f"  【{FLAVOR_ZH[flavor]}】{sched} {params}：總量 {ratio * 100 - 100:+.0f}%（限制 {lo:g}～{hi:g} 倍，{'在內' if ok else '超出'}）、"
+                f"死亡 {m['deaths']:.2f}；" + "、".join(f"{k} {m[k]['mean']:.2f}" for k in SHAPE))
+    pool = {}
+    for flavor in TUNE_CANDIDATES:
+        c = [v for k, v in cand_rows.items() if k[0] == flavor]
+        ok = [v for v in c if v[4]]
+        if not ok:                       # 沒有一個守得住總量：留最接近的，照實標出來
+            lo, hi = TOTAL_BAND[flavor]
+            ok = [min(c, key=lambda v: max(lo - v[3], v[3] - hi))]
+            say(f"  {FLAVOR_ZH[flavor]}沒有一個推法守得住總量，只拿最接近的一個去比")
+        pool[flavor] = ok
+    combos = []
+    for combo in itertools.product(*(pool[f] for f in TUNE_CANDIDATES)):
+        per = {f: _per(v[2]) for f, v in zip(TUNE_CANDIDATES, combo)}
+        acc = _cv_acc(per)
+        combos.append((min(acc.values()), st.mean(acc.values()), combo, acc))
+    combos.sort(key=lambda t: (-t[0], -t[1]))
+    say(f"\n守得住總量的組合 {len(combos)} 個；調參批交叉驗證盲分類（{days} 天）最好的五個：")
+    for mn, mean, combo, acc in combos[:5]:
+        say("  " + "；".join(f"{FLAVOR_ZH[f]} {v[0]} {v[1]} 猜對 {acc[f] * 100:.0f}%" for f, v in zip(TUNE_CANDIDATES, combo)))
+    chosen = dict(zip(TUNE_CANDIDATES, combos[0][2]))
+
+    say("\n—— 驗證批（沒用過的種子；中心用調參批求，這批只拿來測） ——")
+    off = batch(check_seeds, days, jobs=jobs)
+    val = {f: batch(check_seeds, days, v[0], dict(v[1], fam=fam), jobs) for f, v in chosen.items()}
+    for d in (days, 60, 30):
+        if d > days:
+            continue
+        say(f"\n【{d} 天】" + ("（驗收）" if d == days else "（參考：同一局的前段）"))
+        offc = _cut(off, d)
+        for key, name in (("daily", "舊指標（衝突＋意外）"), ("wide", "新指標（連日常事）")):
+            b = summarize(offc, key)
+            bm = {k: v["mean"] for k, v in b.items() if not k.startswith("_") and isinstance(v, dict)}
+            tg = (targets if key == "daily" else targets_wide)(bm)
+            say(f"  {name}，沒有潮汐：total {_fmt(b, 'total')}")
+            for f, v in chosen.items():
+                rows = _cut(val[f], d)
+                s = summarize(rows, key)
+                hits = _score(s, tg[f])
+                ratio = s["total"]["mean"] / bm["total"] - 1
+                say(f"    【{FLAVOR_ZH[f]}】{v[0]} {v[1]}：總量 {ratio * 100:+.0f}%，過 {sum(h[-1] for h in hits)}/{len(hits)} 項")
+                for k, op, t, got, ok in hits:
+                    say(f"      {'過' if ok else '沒過'} {k}: 實測 {_fmt(s, k)}；目標 {op} {t:.2f}；差 {got - t:+.2f}")
+            trn = {f: _per(_cut(v[2], d), key) for f, v in chosen.items()}
+            tst = {f: _per(_cut(val[f], d), key) for f in chosen}
+            res = classify(trn, tst)
+            ctrl = classify(trn, {"off": _per(offc, key)})
+            say(f"    單局盲分類：" + "、".join(f"{FLAVOR_ZH[f]} {res['acc'][f] * 100:.0f}% {res['conf'][f]}" for f in chosen)
+                + f"（目標各 90%）；沒有潮汐被判成 {ctrl['conf']['off']}")
+        if d == days:
+            say(f"  死亡（每局）：沒有潮汐 {st.mean(r['deaths'] for r in off):.2f}、" +
+                "、".join(f"{FLAVOR_ZH[f]} {st.mean(r['deaths'] for r in val[f]):.2f}" for f in chosen))
+            say("  最長一串：沒有潮汐 " + _fmt(summarize(off), "chain") + "；" +
+                "；".join(f"{FLAVOR_ZH[f]} {_fmt(summarize(val[f]), 'chain')}" for f in chosen))
+            say("  經濟（走街貨郎）：沒有潮汐 " + _econ_line(off))
+            for f in chosen:
+                say(f"    {FLAVOR_ZH[f]}：" + _econ_line(val[f]))
+    if bustle_only_seeds:
+        say(f"\n—— 對照：只推出門頻率、不推鎮外衝擊（驗證批前 {bustle_only_seeds} 局，{days} 天） ——")
+        cs = check_seeds[:bustle_only_seeds]
+        offs = off[:bustle_only_seeds]
+        bt2 = st.mean(sum(r["daily"]) for r in offs)
+        rows2 = {f: batch(cs, days, v[0], dict(v[1], fam=["conflict", "mishap", "bustle"]), jobs) for f, v in chosen.items()}
+        trn = {f: _per(v[2]) for f, v in chosen.items()}
+        res_all = classify(trn, {f: _per(val[f][:bustle_only_seeds]) for f in chosen})
+        res_nos = classify(trn, {f: _per(rows2[f]) for f in chosen})
+        for f in chosen:
+            say(f"  {FLAVOR_ZH[f]}：有衝擊 總量 {st.mean(sum(r['daily']) for r in val[f][:bustle_only_seeds]) / bt2 * 100 - 100:+.0f}% 猜對 {res_all['acc'][f] * 100:.0f}%；"
+                f"不推衝擊 總量 {st.mean(sum(r['daily']) for r in rows2[f]) / bt2 * 100 - 100:+.0f}% 猜對 {res_nos['acc'][f] * 100:.0f}%")
+    say("\n選定的推法：" + "；".join(f"{FLAVOR_ZH[f]} {v[0]} {v[1]}" for f, v in chosen.items()))
+    return lines
+
+
+def econ_tune_report(chosen: dict, seeds: int = 30, days: int = 60, jobs: int = 1, out=None, fam=None) -> list[str]:
+    """選定的三種推法對各出身經濟的影響。chosen：{口味: (排程, 參數)}。"""
+    from .player import BACKGROUNDS
+
+    fam = fam or B_FAM
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    say(f"\n—— 經濟（每個出身 {seeds} 局 × {days} 天） ——")
+    for name, sched, prm in [("沒有潮汐", None, None)] + [(FLAVOR_ZH[f], s, dict(p, fam=fam)) for f, (s, p) in chosen.items()]:
+        say(f"{name}：")
+        for bg in BACKGROUNDS:
+            say(f"  {bg}：" + _econ_line(batch(range(1, 1 + seeds), days, sched, prm, jobs, bg=bg)))
+    return lines
