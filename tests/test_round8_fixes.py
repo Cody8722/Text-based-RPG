@@ -172,5 +172,31 @@ class FeudTests(unittest.TestCase):
         self.assertEqual(speech.story_key(eased[0]), speech.story_key(sig))
 
 
+    def test_same_grudge_from_one_event_spreads_as_one_signal(self):
+        w = new_world(5, "peddler")
+        x, v, c1, c2, k = [i for i, n in w.npcs.items() if n["status"] == "normal"][:5]
+        src = w.add_fact("accusation", {"accuser": k, "accused": x, "victim": v}, importance=3, known_by=[k], log=False)
+        for nid in (v, c1, c2):                     # 同一次指認，三個人各自記恨同一個人
+            w.npcs[nid]["blame"][x] = 80
+            w.npcs[nid].setdefault("blame_src", {})[x] = src
+            w.adjust_opinion(nid, x, -80)
+        bonds.update_arcs(w)
+        sigs = [f for f in w.facts.values() if f["type"] == "tension" and f["data"].get("arc") == "feud"]
+        self.assertEqual(len(sigs), 1)
+        self.assertEqual((sigs[0]["roles"]["a"], sigs[0]["roles"]["b"]), (x, v))
+        self.assertIn("那一邊的人", T.fact_text(w, sigs[0]))
+        self.assertEqual({a["signal"] for a in bonds.arcs(w).values() if a["kind"] == "feud"}, {sigs[0]["id"]})
+        for nid in (v, c1, c2):                     # 各人的記恨照舊各自算
+            self.assertEqual(w.npcs[nid]["blame"][x], 80)
+        w.npcs[v]["blame"].pop(x)
+        bonds.update_arcs(w)                        # 只淡了一對：還不算淡
+        eased = lambda: [f for f in w.facts.values() if f["data"].get("arc") == "feud_eased"]
+        self.assertEqual(eased(), [])
+        for nid in (c1, c2):
+            w.npcs[nid]["blame"].pop(x)
+        bonds.update_arcs(w)
+        self.assertEqual(len(eased()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

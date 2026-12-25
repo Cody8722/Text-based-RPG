@@ -545,7 +545,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "rescue":
         return f"{g('helper')}替{g('target')}擋下了{g('attacker')}。"
     if t == "tension":
-        return fill(TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"),
+        arc = d.get("arc", "") + ("_side" if d.get("side") else "")
+        return fill(TENSION_TEXT.get(arc, TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"),
                     over=d.get("over", ""))
     if t == "invited":
         return f"{g('host')}請{g('guest')}到家裡吃了頓飯。"
@@ -719,6 +720,9 @@ TENSION_TEXT = {
     # 只說街坊看得到的：為了哪一類事結的梁子、兩人現在怎樣；不替世界預言「遲早要出事」（多半不會發生）
     "feud": "{a}跟{b}{over}結了梁子，碰了面都不打招呼。",
     "feud_eased": "{a}跟{b}之間那點過節，近來像是淡了。",
+    # 好幾個人為了同一件事記恨同一個人（bonds._feud_side）：一條風聲說那一邊，不一對一對各說
+    "feud_side": "{b}那一邊的人{over}跟{a}結了梁子，碰了面都不打招呼。",
+    "feud_eased_side": "{b}那一邊跟{a}的過節，近來像是淡了。",
     "secret": "{who}有件事，私底下已經好幾個人在傳了。",
 }
 
