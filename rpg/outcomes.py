@@ -355,7 +355,7 @@ def gate_leave_text(w, here: str, aim: str) -> str:
 
 
 # ---------------------------------------------------------------- 天快黑：坊門快關了的樣子
-def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, way) -> str:
+def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, way, end: str | None = None) -> str:
     """離上閂剩 left 格時看到、聽到的（night.dusk_before 在玩家動手前讀完狀態才呼叫）。
     stage：DUSK_SIGNS 的哪一通鼓（None＝鼓還沒擂，只是這一步會跨過上閂）；leaving：眼前收拾著要過坊的人；bed：今晚落腳處；way：(要過幾道坊門, 要走幾格) 或 None。"""
     from . import night
@@ -383,11 +383,21 @@ def dusk_text(w, stage: int, left: int, loc: str, leaving: list[str], bed: str, 
     if way and way[0]:
         name = LOCATIONS.get(bed, {}).get("name", "落腳的地方")
         gates = "一道坊門" if way[0] == 1 else f"{_count(way[0])}道坊門"
-        if way[1] <= left:
-            parts.append(f"從這裡去{name}要過{gates}，現在動身還趕得上")
+        # 這一步本來就要走到別處：路照走到的那裡算（走的這段時間也扣掉）
+        moving = end and end != loc
+        frm = f"到了{LOCATIONS.get(end, {}).get('name', '那裡')}，再去{name}還" if moving else f"從這裡去{name}"
+        spare = left - (player_step_ticks(w, loc, end) if moving else 0)
+        if way[1] <= spare:
+            parts.append(f"{frm}要過{gates}，{'走快些' if moving else '現在動身'}還趕得上")
         else:
-            parts.append(f"從這裡去{name}要過{gates}，照這腳程是趕不上關門了")
+            parts.append(f"{frm}要過{gates}，照這腳程是趕不上關門了")
     return "。".join(parts) + "。"
+
+
+def player_step_ticks(w, src: str, dst: str) -> int:
+    from . import townmap
+
+    return townmap.move_ticks(w, src, dst) or 0
 
 
 def dusk_shut_text(w, since: int, bed: str, way) -> str:

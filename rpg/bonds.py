@@ -607,6 +607,10 @@ LUCK_WARM = 8          # 最近幾天的倒楣事，依輕重加起來到這個�
 FEUD_WARM = 55         # 兩個人之間的怨氣（記恨＋成見）到這個份上就起風聲
 SECRET_WARM = 4        # 一件私底下的事，知道的人（不含當事人）到這麼多就起風聲
 SIGNAL_KNOWERS = 4
+# 兩人結梁子的那件事是哪一類（記恨的來源 blame_src），街坊說得出個大概：只說是哪一類事，不說底細
+FEUD_OVER = {"theft": "為了錢的事", "caught_stealing": "為了錢的事", "theft_report": "為了錢的事",
+             "fight": "動過手之後", "quarrel": "吵過一架之後", "debt_beating": "為了討債的事",
+             "debt_threat": "為了討債的事", "accusation": "為了指認的事", "false_accusation": "為了被冤枉的事"}
 
 
 def arcs(w) -> dict:
@@ -702,8 +706,14 @@ def update_arcs(w):
         if arc.get("open") and key not in now:
             arc["open"] = False
             arc["closed_day"] = w.day
+            _feud_eased(w, arc)
     for key, m in now.items():
         arc = book.get(key)
+        if arc and not arc.get("open") and _resumable(w, arc):
+            # 同一對的梁子只是中斷了幾天（有人被關、出了趟門，或怨氣差一點就消了又被新的事勾起來），
+            # 還沒傳出「淡了」：是同一樁梁子，接回原本那條風聲，不重新長一句
+            arc["open"] = True
+            arc.pop("closed_day", None)
         if arc is None or not arc.get("open"):
             if not warm_enough(m["kind"], m["heat"]):
                 continue
@@ -712,11 +722,27 @@ def update_arcs(w):
         arc["heat"] = m["heat"]
         arc["facts"] = m["facts"][-6:]
         if arc["signal"] is None and warm_enough(m["kind"], m["heat"]):
+            grp = _feud_group(w, arc) if m["kind"] == "feud" else None
+            if grp:
+                arc["group"] = list(grp)
+                same = next((a2["signal"] for a2 in book.values() if a2 is not arc and a2.get("group") == list(grp)
+                             and a2.get("signal") in w.facts and (a2.get("open") or _resumable(w, a2))), None)
+                if same:      # 同一件事、對著同一個人：已經有一條風聲在傳了，這一對併進那一條，不另外長一條
+                    arc["signal"] = same
+                    log(w, kind="signal_join", what="feud", who=m["who"], fact=same)
+                    continue
             knowers = _signal_knowers(w, arc)
             if not knowers:
                 continue
             roles = {"who": m["who"][0]} if m["kind"] != "feud" else {"a": m["who"][0], "b": m["who"][1]}
-            fid = w.add_fact("tension", roles, data={"arc": m["kind"]}, secrecy="public", importance=2,
+            data = {"arc": m["kind"]}
+            if m["kind"] == "feud":
+                src = w.facts.get((arc["facts"] or [None])[-1]) if arc["facts"] else None
+                data["over"] = FEUD_OVER.get(src["type"], "不知為了什麼") if src else "不知為了什麼"
+                side = _feud_side(w, grp, m["who"]) if grp else None
+                if side:      # 好幾個人為了同一件事記恨同一個人：一條風聲說「那一邊的人」，不一對一對各說一句
+                    roles, data["side"] = {"a": grp[1], "b": side}, True
+            fid = w.add_fact("tension", roles, data=data, secrecy="public", importance=2,
                              causes=arc["facts"][-2:], known_by=knowers, log=False)
             arc["signal"] = fid
             w.bump("arc_signal")
@@ -724,6 +750,68 @@ def update_arcs(w):
     # 太久沒動靜、已經關掉的弧線不用一直留著
     for key in [k for k, a in book.items() if not a.get("open") and w.day - a.get("closed_day", w.day) > 20]:
         del book[key]
+
+
+RESUME_DAYS = 20     # 關掉的弧線留多久（跟刪掉的期限一樣）：這段時間裡同一樁梁子又起來，接回原本那條風聲
+
+
+def _resumable(w, arc: dict) -> bool:
+    return (arc["kind"] == "feud" and arc.get("signal") in w.facts and not arc.get("eased")
+            and w.day - arc.get("closed_day", w.day) <= RESUME_DAYS)
+
+
+def _feud_group(w, arc: dict):
+    """結梁子的那件事（最近一筆記恨來源）與被記恨的人：(事實 id, 被記恨的人)；說不出是哪件事就 None。"""
+    src = (arc.get("facts") or [None])[-1]
+    if src not in w.facts:
+        return None
+    a, b = arc["who"]
+    if w.npcs[a].get("blame_src", {}).get(b) == src:
+        return (src, b)
+    if w.npcs[b].get("blame_src", {}).get(a) == src:
+        return (src, a)
+    return None
+
+
+def _feud_side(w, grp, who) -> str | None:
+    """同一件事記恨同一個人的不只一個：回傳風聲裡代表「那一邊」的人（那件事的苦主在記恨的人裡就用苦主，
+    不然用這一對裡記恨的那個）；只有一個人記恨就 None，照原本兩個人的說法。"""
+    src, blamed = grp
+    holders = [i for i in sorted(w.npcs) if i != blamed and w.npcs[i]["status"] == "normal"
+               and w.npcs[i].get("blame", {}).get(blamed, 0) > 0 and w.npcs[i].get("blame_src", {}).get(blamed) == src]
+    if len(holders) < 2:
+        return None
+    r = w.facts[src]["roles"]
+    for k in ("victim", "target"):
+        if r.get(k) in holders:
+            return r[k]
+    return next(x for x in who if x != blamed)
+
+
+def _feud_eased(w, arc: dict):
+    """兩人之間的怨氣自己淡了（記恨隨日子消退，世界裡兩人都還在、也沒真的鬧出事）：
+    先前傳風聲的街坊看得出來，這件事有了下文。鬧出事（打起來、吵起來）、有人被抓走離開，
+    那些事本身就是下文，不另外說。只讀狀態、不擲骰。"""
+    sig = arc.get("signal")
+    if arc["kind"] != "feud" or sig not in w.facts:
+        return
+    share = [x for x in arcs(w).values() if x.get("signal") == sig]
+    if any(x.get("open") for x in share):     # 併在同一條風聲裡的別對還沒淡：等最後一對淡了才有下文
+        return
+    if any(b["day"] >= w.facts[sig]["day"] for x in share for b in x.get("bursts", [])):
+        return
+    a, b = w.facts[sig]["roles"]["a"], w.facts[sig]["roles"]["b"]
+    if not (w.free(a) and w.free(b)):
+        return
+    knowers = [i for i in sorted(w.npcs) if i not in (a, b) and w.free(i) and sig in w.npcs[i]["knows"]]
+    if not knowers:
+        return
+    data = {"arc": "feud_eased", **({"side": True} if w.facts[sig]["data"].get("side") else {})}
+    fid = w.add_fact("tension", {"a": a, "b": b}, data=data, secrecy="public", importance=1,
+                     causes=[sig], known_by=knowers, log=False)
+    for x in share:
+        x["eased"] = fid
+    log(w, kind="eased", who=[a, b], fact=fid, knowers=knowers)
 
 
 def arcs_of(w, subjects) -> list[tuple[str, dict]]:
@@ -765,10 +853,12 @@ def tell_signal(w):
     if not here:
         return
     social = LOCATIONS[loc].get("social")
+    tried = set()
     for key, a in sorted(arcs(w).items()):
         fid = a.get("signal")
-        if not a.get("open") or not fid or fid in p["knows"] or not any(x in p["met"] for x in a["who"]):
+        if not a.get("open") or not fid or fid in p["knows"] or fid in tried or not any(x in p["met"] for x in a["who"]):
             continue
+        tried.add(fid)          # 好幾對併在同一條風聲裡：一條風聲一次只擲一回
         tellers = [nid for nid in here if fid in w.npcs[nid]["knows"] and nid not in a["who"]]
         friends = [nid for nid in tellers if nid in p["met"] and level(w, nid) >= 1]
         if friends:

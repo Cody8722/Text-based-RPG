@@ -317,6 +317,25 @@ def unmet_owner_stripped(w, name: str) -> str:
     return name
 
 
+# ---- 自己講自己的事：所有說法（spoken 的口語句、fact_text 的事實句——偷聽、轉告、選項都走這裡）共用同一套判斷 ----
+def self_role(role: str) -> str:
+    """自報來歷：用自己的說法（npcs.DRIFTER_SELF），不用旁人的眼光（「來路不明」是別人的看法）。"""
+    from .npcs import DRIFTER_SELF
+
+    return DRIFTER_SELF.get(role, role)
+
+
+def self_ill_now(w, speaker: str | None) -> str:
+    """講自己生病的人此刻怎樣：bed＝還躺著（才說得出「病倒了」）、ill＝病著但起來走動了、well＝好了。"""
+    n = getattr(w, "npcs", {}).get(speaker) if speaker else None
+    if not n or n.get("bedridden"):
+        return "bed"
+    return "ill" if n.get("condition") == "ill" else "well"
+
+
+SELF_ILL_FACT = {"bed": "我病倒了。", "ill": "我病了一場，到現在還沒好利索。", "well": "我病了一場，這會兒好多了。"}
+
+
 def _self_ref(w, text: str, speaker: str | None) -> str:
     """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
     if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
@@ -424,6 +443,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "medicine":
         return f"{g('giver')}給{g('receiver')}送了一帖藥。"
     if t == "ill":
+        if g('who') == "我":            # 自己講自己：照此刻的樣子說（好好站著說話的人不說「病倒了」）
+            return SELF_ILL_FACT[self_ill_now(w, speaker)]
         return f"{g('who')}病倒了。"
     if t == "worse":
         return f"{g('who')}的病一天比一天重。"
@@ -476,7 +497,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "arrival":
         who = g('who')
         if who == "我":                 # 自己講自己剛來
-            return f"我剛到青石鎮，是個{d.get('role', '外地人')}。"
+            return f"我剛到青石鎮，是個{self_role(d.get('role', '外地人'))}。"
         if who.startswith("一個"):      # 叫不出名字（旁白、玩家視角）：生面孔就只是生面孔
             return f"鎮上來了個生面孔，看起來是{d.get('role', '外地人')}。"
         return f"鎮上來了個生面孔：{who}，看起來是{d.get('role', '外地人')}。"
@@ -545,7 +566,9 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "rescue":
         return f"{g('helper')}替{g('target')}擋下了{g('attacker')}。"
     if t == "tension":
-        return fill(TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"))
+        arc = d.get("arc", "") + ("_side" if d.get("side") else "")
+        return fill(TENSION_TEXT.get(arc, TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"),
+                    over=d.get("over", ""))
     if t == "invited":
         return f"{g('host')}請{g('guest')}到家裡吃了頓飯。"
     if t == "vouch":
@@ -715,7 +738,12 @@ ATTITUDE_BANDS = [
 # 風聲（bonds.update_arcs 長出來的 tension 事實）：只說「事情在升溫」，不說底細
 TENSION_TEXT = {
     "luck": "{who}這陣子接二連三地出事，街坊都說，再這樣下去人要撐不住了。",
-    "feud": "{a}跟{b}之間越鬧越僵，街坊都說遲早要出事。",
+    # 只說街坊看得到的：為了哪一類事結的梁子、兩人現在怎樣；不替世界預言「遲早要出事」（多半不會發生）
+    "feud": "{a}跟{b}{over}結了梁子，碰了面都不打招呼。",
+    "feud_eased": "{a}跟{b}之間那點過節，近來像是淡了。",
+    # 好幾個人為了同一件事記恨同一個人（bonds._feud_side）：一條風聲說那一邊，不一對一對各說
+    "feud_side": "{b}那一邊的人{over}跟{a}結了梁子，碰了面都不打招呼。",
+    "feud_eased_side": "{b}那一邊跟{a}的過節，近來像是淡了。",
     "secret": "{who}有件事，私底下已經好幾個人在傳了。",
 }
 

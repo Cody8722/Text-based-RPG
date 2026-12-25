@@ -256,9 +256,9 @@ def audit(w):
             continue
         g = f["roles"].get(AUDIT_TYPES[f["type"]])
         n = w.npcs.get(g)
-        if not n or n["status"] == "dead" or n.get("dismissed"):
+        if not n or not w.in_town(g) or n.get("dismissed"):
             continue
-        knowers = sum(1 for o, on in w.npcs.items() if o not in _patrol(w) and on["status"] != "dead" and fid in on["knows"])
+        knowers = sum(1 for o, on in w.npcs.items() if o not in _patrol(w) and w.in_town(o) and fid in on["knows"])
         pct = clamp(AUDIT_BASE + knowers * AUDIT_PER_KNOWER, 0, AUDIT_HI)
         if not w.roll(pct, "risk", hi=AUDIT_HI):
             keep.append(fid)

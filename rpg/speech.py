@@ -145,6 +145,8 @@ def story_key(f: dict) -> str:
 
 def _story_key(f: dict) -> str:
     t, r = f["type"], f["roles"]
+    if t == "tension" and r.get("a") and r.get("b"):
+        return "feud:" + ":".join(sorted([r["a"], r["b"]]))     # 結梁子、後來淡了：同一件事的前後
     if t in ("theft", "caught_stealing"):
         return f"crime:{r.get('thief')}"
     if t == "accusation":
@@ -319,6 +321,10 @@ SELF_SPOKEN = {
 }
 
 
+SELF_ILL_UP_NOW = ["我{when}病了一場，到現在還沒好利索", "我{when}起就病著，今天才勉強出來走走"]
+SELF_ILL_OVER = ["我{when}病了一場，這會兒好多了", "我{when}病倒過一回，總算熬過來了"]
+
+
 def self_told(f: dict, speaker: str | None) -> bool:
     """這件事的主角就是說話的人自己。"""
     return bool(speaker) and f["roles"].get(SELF_ROLE.get(f["type"], "")) == speaker
@@ -350,6 +356,12 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
         "what": d.get("what", "一點痕跡"),
     })
     vals["hurt"] = vals.get("victim") if vals.get("victim") in ("我", "你") else "人"
+    selfish = self_told(f, speaker)
+    if selfish and f["type"] == "arrival":
+        vals["role"] = T.self_role(vals["role"])        # 自報來歷：跟 fact_text 同一套（text.self_role）
+    if selfish and f["type"] == "ill" and T.self_ill_now(w, speaker) != "bed":
+        # 說話的人此刻好好站著跟人說話：病倒、躺著起不來都是先前的事，照現在的樣子說（跟 fact_text 同一套判斷）
+        pool = SELF_ILL_UP_NOW if T.self_ill_now(w, speaker) == "ill" else SELF_ILL_OVER
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
     if "說好的{what}" in tpl and vals["what"].startswith("說好的"):
         vals["what"] = vals["what"][3:]     # 「說好的說好的日子……」：內容本身已經帶了「說好的」
@@ -852,13 +864,21 @@ def retell(w, nid, facts: list[dict], known_before: int = 0, intro: bool = False
 OVERHEARD_HUSH = ["你聽見{a}壓低聲音對{b}說：", "{a}湊在{b}耳邊說了一句，你聽了個正著："]
 OVERHEARD_PLAIN = ["你聽見{a}對{b}說：", "{a}正跟{b}說著話，你聽見一句："]
 OVERHEARD_OWN = ["你聽見{a}跟{b}說起自己的事：", "{a}正跟{b}說著自己的事，你聽見一句："]
+# 講的是聽的人自己的事：話裡的「你」指的是對方，開頭先交代清楚（第八輪試玩：玩家讀起來像在說自己）
+OVERHEARD_ABOUT_LISTENER = ["你聽見{a}跟{b}說起對方自己的事：", "{a}正跟{b}提著對方身上的事，你聽見一句："]
+OVERHEARD_BETWEEN = ["你聽見{a}跟{b}說起兩人之間的事：", "{a}正跟{b}說著兩人之間的事，你聽見一句："]
 HUSH_SECRECY = ("secret", "private")
 
 
 def overheard(w, a: str, b: str, f: dict, speaker: str, listener: str) -> str:
     """玩家在旁邊聽到 speaker 對 listener 說一件事。壓低聲音只配得上不能大聲講的事；
     說自己的事（生病、進鎮、送藥）就是說自己的事。只是措辭，用文字專用亂數。"""
-    if speaker in f["roles"].values():
+    involved = f["roles"].values()
+    if speaker in involved and listener in involved:
+        pool = OVERHEARD_BETWEEN
+    elif listener in involved:
+        pool = OVERHEARD_ABOUT_LISTENER
+    elif speaker in involved:
         pool = OVERHEARD_OWN
     elif f.get("secrecy") in HUSH_SECRECY or f["type"] in EYE_TYPES - {"help_money", "act", "death", "release"}:
         pool = OVERHEARD_HUSH
@@ -871,7 +891,8 @@ def overheard(w, a: str, b: str, f: dict, speaker: str, listener: str) -> str:
 # ---------------------------------------------------------------- 清晨的街談、告示
 DAWN_INTRO = ["一早，井邊打水的人都在議論：", "天還沒大亮，早點攤前就有人在說：", "街坊們三三兩兩湊在一起，說的都是同一件事：",
               "你聽見路過的人在嚼舌根：", "賣早點的一邊揉麵一邊跟客人說："]
-DAWN_MORE = ["另外還有些零零碎碎的閒話，你順耳聽了幾句。", "其餘的閒話，你聽了個大概。"]
+# 講不完的那幾個故事：說得出是誰的事才提一句（只說「還有些閒話」卻沒有內容，等於沒說，第八輪試玩）
+DAWN_MORE = ["另外還聽見幾句閒話，說的是{who}的事。", "旁邊也有人在講{who}的事，你聽了個大概。"]
 
 
 def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -> list[str]:
@@ -884,8 +905,14 @@ def dawn_digest(w, stories: list[tuple[str, list[dict], int]], limit: int = 2) -
         if before:
             body = "又有新消息——" + body
         out.append(f"{intro}{body}。")
-    if len(stories) > limit:
-        out.append(pick(w, "_dawn", DAWN_MORE))
+    who = []
+    for key, _, _ in stories[limit:]:
+        subj = story_subject(key)
+        nm = "你" if subj == "player" else T.seen_name(w, subj) if subj in w.npcs else None   # 旁白：照認得的規則叫
+        if nm and nm not in who:
+            who.append(nm)
+    if who:
+        out.append(T.fill(pick(w, "_dawn", DAWN_MORE), who="、".join(who[:3])))
     return out
 
 
