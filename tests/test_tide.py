@@ -266,3 +266,39 @@ class PlayFlavorTests(unittest.TestCase):
             self.assertEqual(tide.state(g.world)["flavor"], "random")     # 進存檔
             self.assertEqual(g.set_tide("off"), {"tide": "off"})
             self.assertIsNone(tide.state(g.world))
+
+
+class SeenRulerTests(unittest.TestCase):
+    """換尺重調（2026-12-25）：久旱推熱只是倍率；新尺只數玩家第一次知道的那一天，同一件事的走樣版本不重算。"""
+
+    def test_guard_pushes_hot_only_after_a_dry_spell(self):
+        w = new_world(5, "peddler")
+        tide.attach(w, "fixed", k=6, guard=5, fam=list(tide.PLAY_FAM))
+        st = w.flags["_tide"]
+        real = tide.observe
+        try:
+            for quiet, want in ((4, 6), (5, tide.HI), (9, tide.HI)):
+                tide.observe = lambda w, q=quiet: dict(real(w), quiet=q)
+                tide.day_hook(w)
+                self.assertEqual({st["m"][f] for f in tide.PLAY_FAM}, {want}, quiet)
+        finally:
+            tide.observe = real
+
+    def test_seen_counts_first_day_once_and_follows_rumors(self):
+        w = new_world(5, "peddler")
+        a, b = [i for i, n in w.npcs.items() if n["status"] == "normal"][:2]
+        start = w.day
+        fid = w.add_fact("fight", {"who": a, "target": b, "victim": b}, importance=3, log=False)
+        rid = w.add_fact("fight", {"who": b, "target": a, "victim": a}, importance=3, log=False, truth=False, rumor_of=fid)
+        w.player["knows"][rid] = {"day": start + 2, "src": a}
+        w.player["knows"][fid] = {"day": start + 4, "src": "witness"}
+        seen, own = tidestats.seen_daily(w, start, 10)
+        self.assertEqual(seen, [0, 0, 1] + [0] * 7)
+        self.assertEqual(sum(own), 0)
+        self.assertEqual(tidestats.longest_quiet(seen), 7)
+
+    def test_mingle_player_is_reproducible(self):
+        from rpg import econ
+
+        h = [econ.run(11, "peddler", 3, tidestats.mingle(11), keep_world=True)["world"].state_hash() for _ in range(2)]
+        self.assertEqual(h[0], h[1])

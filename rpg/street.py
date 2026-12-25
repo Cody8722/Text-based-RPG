@@ -235,6 +235,8 @@ def r_pickpocket(w, n: dict, victim: str):
         w.flags.setdefault("_town_news", []).append(fid)
         sim.emit(w, fid, loc)
         return
+    if w.money(victim) <= 0:
+        return          # 摸了個空：錢袋裡什麼也沒有，沒有失竊這回事（世界規矩，不擲骰）
     got = w.transfer(victim, thief, min(60, max(3, int(w.money(victim) * w.rng.uniform(0.1, 0.25)))))
     w.bump("thefts")
     if w.roll(NOTICE_PCT + wary * 5 + v["traits"]["courage"] * 2, "skill"):
