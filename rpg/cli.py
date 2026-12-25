@@ -569,7 +569,7 @@ def cmd_tide(a):
         return
     if a.imitate:
         tidestats.imitate_report(range(a.first_seed, a.first_seed + a.seeds), a.days, a.jobs, a.steps, out=sys.stdout,
-                                 state_path=a.state or None, resume=a.resume)
+                                 state_path=a.state or None, starts=a.starts)
         return
     if a.train or a.pick or a.final:
         st_path = a.state or "tide_train.json"
@@ -746,7 +746,8 @@ def build_parser() -> argparse.ArgumentParser:
     td.add_argument("--weights", default="", help="把挑出的網路權重寫成這個 .py（例如 rpg/tide_weights.py）")
     td.add_argument("--deaths", action="store_true", help="查平靜死人變多的原因（只查不改）")
     td.add_argument("--imitate", action="store_true", help="重練第一步：網路模仿手寫推法（tidestats.TEACHER），寫進 --state")
-    td.add_argument("--steps", type=int, default=4000)
+    td.add_argument("--steps", type=int, default=6000)
+    td.add_argument("--starts", type=int, default=4, help="模仿時每種口味試幾個起點")
     td.add_argument("--exact", action="store_true", help="重練：突變先在記下的鎮況上重算，改不到倍率的不跑；分數多看分離")
     td.add_argument("--resume", action="store_true", help="接著 --state 裡上一段訓練往下")
     td.add_argument("--gens", type=int, default=8)
