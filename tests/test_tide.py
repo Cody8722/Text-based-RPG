@@ -159,6 +159,13 @@ class MetricsTests(unittest.TestCase):
         self.assertNotIn("world", r)
         self.assertEqual(r, econ.run(4, "peddler", 3, setup=lambda w: None, on_day=lambda w: None))
 
+    def test_longer_run_prefix_is_shorter_run(self):
+        """第三輪用 120 天的局切出 30、60 天：同一局的前段跟跑多久無關。"""
+        short = tidestats.run(6, 4, "fixed", {"k": 12, "fam": tidestats.B_FAM})
+        long = tidestats.run(6, 7, "fixed", {"k": 12, "fam": tidestats.B_FAM})
+        self.assertEqual(short["daily"], long["daily"][:4])
+        self.assertEqual(short["wide"], long["wide"][:4])
+
     def test_classify_separates_obvious_shapes(self):
         a = [tidestats.metrics(([0, 1] * 15)) for _ in range(5)]
         b = [tidestats.metrics([0] * 12 + [3, 4, 3] + [0] * 15) for _ in range(5)]

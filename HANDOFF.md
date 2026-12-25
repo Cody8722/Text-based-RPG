@@ -119,7 +119,10 @@ rpg/
   tidestats.py    潮汐的量測：`python -m rpg.cli tide --seed 42 --days 30 --schedule build`（逐日日誌）、
                   `python -m rpg.cli tide --grid --seeds 100 --jobs 4`（三種口味的候選排程對目標、單局盲分類）、
                   `--paths`（現有「事引出事」的路多強）、`--levers all --day-list 30,60,120 --seed-list 100,100,50`
-                  （D、A、B 與組合；舊指標＋連日常事的新指標）、`--econ`（A、B 對各出身經濟的影響）
+                  （D、A、B 與組合；舊指標＋連日常事的新指標）、`--econ`（A、B 對各出身經濟的影響）、
+                  `--tune --seeds 40 --first-seed 201 --check-first 3001 --check-seeds 100 --days 120 --jobs 3`
+                  （第三輪：只推衝突、意外、出門頻率、鎮外衝擊，手寫推法先篩總量再挑盲分類，另一批種子驗證；30／60 天取同一局前段）、
+                  `--econ-chosen '{"calm": ["space", {...}], ...}'`（選定推法對各出身經濟）
   informant.py    跟人打聽下落（線人第二支）：談話裡問「這一帶誰最清楚」「這幾天見過某某沒有」，對方照自己的目擊簿說；
                   跟「打聽某某」同一個子選單：先打聽過某某，那一行才換成問他的下落（每人一行，整個子選單不超過 ASK_LIMIT）；
                   被拒了可以塞 5 文再問（錢到對方手上）。擲骰（隱藏日誌 tag inform_*）：肯不肯說 choice、記得準不準 skill

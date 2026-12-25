@@ -561,6 +561,20 @@ def cmd_tide(a):
 
     from . import tidestats
 
+    if a.tune:
+        lines = tidestats.tune_report(range(a.first_seed, a.first_seed + a.seeds), range(a.check_first, a.check_first + a.check_seeds),
+                                      a.days, a.jobs, out=sys.stdout)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return
+    if a.econ_chosen:
+        chosen = {k: tuple(v) for k, v in _json.loads(a.econ_chosen).items()}
+        lines = tidestats.econ_tune_report(chosen, a.seeds, a.days, a.jobs, out=sys.stdout)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return
     if a.econ:
         lines = tidestats.econ_lever_report(seeds=a.seeds, days=a.days, jobs=a.jobs, out=sys.stdout)
         if a.out:
@@ -697,6 +711,10 @@ def build_parser() -> argparse.ArgumentParser:
     td.add_argument("--levers", default="", help="第二支：量改法 D、A、B 與組合（逗號分隔，或 all），例如 D,A,B,D+A,D+A+B")
     td.add_argument("--day-list", default="", help="配 --levers：一次量幾種天數，例如 30,60,120")
     td.add_argument("--seed-list", default="", help="配 --day-list：每個天數各用幾個種子，例如 100,100,50")
+    td.add_argument("--tune", action="store_true", help="第三輪：推衝突、意外、出門頻率、鎮外衝擊，調手寫推法（--seeds/--first-seed 調參批，--check-* 驗證批）")
+    td.add_argument("--check-first", type=int, default=3001)
+    td.add_argument("--check-seeds", type=int, default=100)
+    td.add_argument("--econ-chosen", default="", help='選定推法的經濟影響，JSON：{"calm": ["space", {...}], ...}')
     td.add_argument("--econ", action="store_true", help="改成量 A、B 對各出身經濟的影響（推力兩端）")
     td.add_argument("--seeds", type=int, default=100)
     td.add_argument("--first-seed", type=int, default=1)
