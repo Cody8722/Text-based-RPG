@@ -18,6 +18,8 @@ NIGHT_PERIODS = {4, 5}
 # 露天的公共地方：沒有人睡在這裡。家就是這種地方的攤位的人，夜裡回 SLEEP_QUARTERS 的住處睡
 OPEN_AIR = {"market", "street"}
 SLEEP_QUARTERS = "alley"
+# 在屋裡的地方（描寫挑句子用：在屋裡等人不說「靠在簷下」）。其餘是街、市、渡口、廟前這類露天的地方
+INDOOR = ("tavern", "inn", "pharmacy", "yamen", "den", "mansion")
 
 LOCATIONS = {
     "street": {

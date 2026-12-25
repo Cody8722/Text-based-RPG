@@ -198,15 +198,34 @@ def ticks_to_shut(w) -> int | None:
     return shut - pos if pos < shut else None
 
 
-def _stake(w, loc: str):
+def step_end(w, aid: str, loc: str | None) -> str | None:
+    """這一步做完玩家人在哪：走路的那一步是目的地（或下一站），其他動作就在原地。"""
+    from .player import GATE_TICKS
+
+    kind, _, rest = aid.partition(":")
+    p = w.player
+    if kind == "move" and rest:
+        return rest
+    if kind == "walk_on" and p.get("walk") and p["walk"].get("hops"):
+        return p["walk"]["hops"][0]
+    pd = w.pending
+    if kind == "pend" and pd and pd.get("kind") == "ward_gate" and rest in GATE_TICKS and rest != "lodge":
+        return pd.get("dest") or loc
+    return loc
+
+
+def _stake(w, loc: str, end: str | None = None):
     """坊門關不關跟玩家、跟眼前的人相不相干：(眼前收拾著要過坊的人, 今晚落腳處, (幾道坊門, 幾格) 或 None)；
-    都不相干回 None（鼓照擂，旁白不提，免得天天同一句）。"""
+    都不相干回 None（鼓照擂，旁白不提，免得天天同一句）。
+    end：這一步做完人在哪（走路那一步的目的地）。去落腳處的路照那裡算——這一步就是往落腳處走的話，
+    不再叫人「動身去」它（第八輪試玩：人到了客棧還被叫去客棧）。"""
     from . import market
 
     leaving = [nid for nid in w.present_npcs(loc)
                if not w.npcs[nid].get("bedridden") and crosses_gate(w, loc, night_spot(w, w.npcs[nid]))]
     bed = "inn" if w.player["money"] >= market.inn_price(w) else "temple"
-    way = route_gates(w, loc, bed) if loc != bed else None
+    src = end or loc
+    way = route_gates(w, src, bed) if src != bed else None
     if not leaving and not (way and way[0]):
         return None
     return leaving, bed, way
@@ -248,7 +267,8 @@ def dusk_before(w, aid: str) -> bool:
     crossing = isinstance(ticks, int) and ticks >= left
     if stage is None and not crossing:
         return False
-    stake = _stake(w, loc)
+    end = step_end(w, aid, loc)
+    stake = _stake(w, loc, end)
     if stake is None:
         return False
     if stage is not None:
@@ -256,7 +276,7 @@ def dusk_before(w, aid: str) -> bool:
     from . import outcomes, sim
 
     leaving, bed, way = stake
-    text = outcomes.dusk_text(w, stage, left, loc, leaving, bed, way)
+    text = outcomes.dusk_text(w, stage, left, loc, leaving, bed, way, end=end)
     # 這是鐘點的提醒（跟清晨「新的一天」同類），不是地點隨機的路人小事（ambient）
     sim.beat(w, "system", text, tag={"what": "dusk_sign", "night": True, "place": bed})
     return True

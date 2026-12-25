@@ -607,6 +607,10 @@ LUCK_WARM = 8          # 最近幾天的倒楣事，依輕重加起來到這個�
 FEUD_WARM = 55         # 兩個人之間的怨氣（記恨＋成見）到這個份上就起風聲
 SECRET_WARM = 4        # 一件私底下的事，知道的人（不含當事人）到這麼多就起風聲
 SIGNAL_KNOWERS = 4
+# 兩人結梁子的那件事是哪一類（記恨的來源 blame_src），街坊說得出個大概：只說是哪一類事，不說底細
+FEUD_OVER = {"theft": "為了錢的事", "caught_stealing": "為了錢的事", "theft_report": "為了錢的事",
+             "fight": "動過手之後", "quarrel": "吵過一架之後", "debt_beating": "為了討債的事",
+             "debt_threat": "為了討債的事", "accusation": "為了指認的事", "false_accusation": "為了被冤枉的事"}
 
 
 def arcs(w) -> dict:
@@ -702,6 +706,7 @@ def update_arcs(w):
         if arc.get("open") and key not in now:
             arc["open"] = False
             arc["closed_day"] = w.day
+            _feud_eased(w, arc)
     for key, m in now.items():
         arc = book.get(key)
         if arc is None or not arc.get("open"):
@@ -716,7 +721,11 @@ def update_arcs(w):
             if not knowers:
                 continue
             roles = {"who": m["who"][0]} if m["kind"] != "feud" else {"a": m["who"][0], "b": m["who"][1]}
-            fid = w.add_fact("tension", roles, data={"arc": m["kind"]}, secrecy="public", importance=2,
+            data = {"arc": m["kind"]}
+            if m["kind"] == "feud":
+                src = w.facts.get((arc["facts"] or [None])[-1]) if arc["facts"] else None
+                data["over"] = FEUD_OVER.get(src["type"], "不知為了什麼") if src else "不知為了什麼"
+            fid = w.add_fact("tension", roles, data=data, secrecy="public", importance=2,
                              causes=arc["facts"][-2:], known_by=knowers, log=False)
             arc["signal"] = fid
             w.bump("arc_signal")
@@ -724,6 +733,26 @@ def update_arcs(w):
     # 太久沒動靜、已經關掉的弧線不用一直留著
     for key in [k for k, a in book.items() if not a.get("open") and w.day - a.get("closed_day", w.day) > 20]:
         del book[key]
+
+
+def _feud_eased(w, arc: dict):
+    """兩人之間的怨氣自己淡了（記恨隨日子消退，世界裡兩人都還在、也沒真的鬧出事）：
+    先前傳風聲的街坊看得出來，這件事有了下文。鬧出事（打起來、吵起來）、有人被抓走離開，
+    那些事本身就是下文，不另外說。只讀狀態、不擲骰。"""
+    sig = arc.get("signal")
+    if arc["kind"] != "feud" or sig not in w.facts:
+        return
+    if any(b["day"] >= w.facts[sig]["day"] for b in arc.get("bursts", [])):
+        return
+    a, b = arc["who"]
+    if not (w.free(a) and w.free(b)):
+        return
+    knowers = [i for i in sorted(w.npcs) if i not in (a, b) and w.free(i) and sig in w.npcs[i]["knows"]]
+    if not knowers:
+        return
+    fid = w.add_fact("tension", {"a": a, "b": b}, data={"arc": "feud_eased"}, secrecy="public", importance=1,
+                     causes=[sig], known_by=knowers, log=False)
+    log(w, kind="eased", who=[a, b], fact=fid, knowers=knowers)
 
 
 def arcs_of(w, subjects) -> list[tuple[str, dict]]:

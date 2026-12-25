@@ -19,7 +19,7 @@ LEVEL_WORDS = {EMPTY: "沒人", FEW: "三三兩兩", BUSY: "熱鬧", PACKED: "�
 
 def when(text: str, **cond) -> tuple[str, dict]:
     """帶條件的一句。條件：lo／hi（人數階的上下限，含）、open（開著／關著）、periods（哪幾個時辰）、
-    rain（下雨／沒下雨）、night（夜裡／白天）、at（看的是哪個地方；沒寫就是說話當下所在的地方）。"""
+    rain（下雨／沒下雨）、night（夜裡／白天）、indoor（在屋裡／露天，content.locations.INDOOR）、at（看的是哪個地方；沒寫就是說話當下所在的地方）。"""
     return (text, cond)
 
 
@@ -32,7 +32,7 @@ def level(n: int) -> int:
 def state(w, loc: str | None) -> dict:
     """這個地方此刻的樣子（只拿描寫用得到的幾項）。"""
     from . import night, street
-    from .content.locations import LOCATIONS, NIGHT_PERIODS
+    from .content.locations import INDOOR, LOCATIONS, NIGHT_PERIODS
 
     n = street.crowd(w, loc) if loc else 0
     L = LOCATIONS.get(loc or "", {})
@@ -41,7 +41,7 @@ def state(w, loc: str | None) -> dict:
     if loc == "market":
         is_open = night.market_open(w, w.period)
     return {"people": n, "crowd": level(n), "period": w.period, "night": w.period in NIGHT_PERIODS,
-            "open": is_open, "rain": w.weather == "雨", "_w": w, "_loc": loc}
+            "open": is_open, "rain": w.weather == "雨", "indoor": loc in INDOOR, "_w": w, "_loc": loc}
 
 
 def _claim(st: dict, entry, at: str | None = None) -> str:
@@ -61,7 +61,7 @@ def fits(cond: dict, st: dict) -> bool:
         return False
     if "hi" in cond and st["crowd"] > cond["hi"]:
         return False
-    for k in ("open", "rain", "night"):
+    for k in ("open", "rain", "night", "indoor"):
         if k in cond and bool(cond[k]) != st[k]:
             return False
     return not ("periods" in cond and st["period"] not in cond["periods"])

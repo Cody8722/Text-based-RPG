@@ -82,7 +82,7 @@ def competitors(w, domain: str) -> list[str]:
     fam = family(domain)
     out = []
     for nid, n in w.npcs.items():
-        if n["status"] == "dead" or n.get("traveler") or n["income"] <= 0:
+        if not w.in_town(nid) or n.get("traveler") or n["income"] <= 0:
             continue
         ds = set(mind.mind(n)["domains"])
         if (fam == "med" and ds & MED) or (fam != "med" and domain in ds and n["work"] == "market"):
