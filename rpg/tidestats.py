@@ -44,18 +44,37 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
         if schedule:
             tide.attach(w, schedule, **(params or {}))
 
+    care = {"bed_days": 0, "sick_days": 0, "no_med": 0}
+
     def on_day(w):
         prices.append((market.meal_price(w), market.medicine_price(w)[0], 1 if market.active_shock(w) else 0))
+        for n in w.npcs.values():        # 病人：臥病、急病的人日，以及病著卻沒藥的人日（量死因用）
+            if n["status"] != "normal":
+                continue
+            if n.get("bedridden"):
+                care["bed_days"] += 1
+            elif n["condition"] == "ill":
+                care["sick_days"] += 1
+            else:
+                continue
+            if n["medicine_days"] <= 0:
+                care["no_med"] += 1
 
     r = econ.run(seed, bg, days, policy, setup=setup, on_day=on_day, keep_world=True, allow_holdout=allow_holdout)
     w = r.pop("world")
     start = w.day - days
     daily, wide, deaths, evs = [0] * days, [0] * days, 0, []
+    causes, med = {}, 0
     for fid, f in w.facts.items():
         if not f.get("truth", True) or tide._has_player(f):
             continue
         k = f["day"] - start
         if 0 <= k < days:
+            if f["type"] == "death":
+                c = (f.get("data") or {}).get("cause_text", "?")
+                causes[c] = causes.get(c, 0) + 1
+            elif f["type"] == "medicine":
+                med += 1
             if f["type"] in TYPES:
                 daily[k] += 1
                 evs.append((fid, f))
@@ -69,7 +88,7 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
            "npc_money": sum(n["money"] for n in people), "npc_hungry": sum(1 for n in people if n.get("hungry_days", 0) >= 2),
            "npc_broke": sum(1 for n in people if n["money"] < 5),
            "meal": st.mean(p[0] for p in prices) if prices else 0, "med": st.mean(p[1] for p in prices) if prices else 0,
-           "shock_days": sum(p[2] for p in prices)}
+           "shock_days": sum(p[2] for p in prices), "causes": causes, "med_trips": med, **care}
     if keep_world:
         out["world"] = w
     return out
@@ -720,4 +739,184 @@ def econ_tune_report(chosen: dict, seeds: int = 30, days: int = 60, jobs: int = 
         say(f"{name}：")
         for bg in BACKGROUNDS:
             say(f"  {bg}：" + _econ_line(batch(range(1, 1 + seeds), days, sched, prm, jobs, bg=bg)))
+    return lines
+
+
+# ---------------- 收掉網路之後：手寫推法先修再玩（2026-12-25） ----------------
+HAND = {"calm": ("space", {"gap": 2, "low": 4, "high": 10}),        # 上一輪在挑選批挑出的手寫推法（不推鎮外衝擊）；
+        # 這次調過之後試玩用的版本在 tide.PLAY_FLAVORS（隨機的冷端 6→5）
+        "classic": ("wave", {"period": 8, "hot": 10, "cold": 6}),
+        "random": ("switch", {"p_hot": 2, "hold": 2, "cold": 6})}
+HAND_FAM = ["conflict", "mishap", "bustle"]
+FLAVORS = ("calm", "classic", "random")
+SAFE_BAND = {f: (lo + 0.03, hi - 0.03) for f, (lo, hi) in TOTAL_BAND.items()}   # 調參時留 3 個百分點餘裕
+RANDOM_CANDIDATES = [("switch", {"p_hot": ph, "hold": hd, "cold": cd})
+                     for ph in (1, 2) for hd in (2, 3) for cd in (5, 6, 7)]
+DEATH_SEEDS = range(8001, 8301)      # 查死亡用（沒用過）
+TUNE_SEEDS = range(201, 241)         # 調隨機的總量（第三輪的調參批）
+CHECK_SEEDS = range(7001, 7101)      # 沒用過：總量守不守得住、盲分類
+PICK_SEEDS = range(501, 541)         # 上一輪的挑選批：拿來求分類中心，跟上一輪最後驗證（5001～5100）同一套比法
+PREV_FINAL = range(5001, 5101)
+
+
+def _pool_runs(specs, days, jobs):
+    """specs：[(種子, 排程, 參數)] → 同順序的結果。"""
+    args = [(s, days, sch, prm, "peddler") for s, sch, prm in specs]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(jobs) as p:
+            return p.map(_job, args, chunksize=1)
+    return [_job(a) for a in args]
+
+
+def _spec(hand, f):
+    sch, prm = hand[f]
+    return sch, dict(prm, fam=HAND_FAM)
+
+
+def _se(xs):
+    return (st.pstdev(xs) / len(xs) ** 0.5) if len(xs) > 1 else 0.0
+
+
+def deaths_report(seeds=DEATH_SEEDS, days: int = 120, jobs: int = 4, hand=None, out=None, tag: str = "") -> list[str]:
+    """三種手寫推法跟沒有潮汐比：死亡（分布、死因）、送藥次數、臥病與急病人日、病著卻沒藥的人日。"""
+    hand = hand or HAND
+    seeds = list(seeds)
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    cfgs = [("沒有潮汐", None, None)] + [(FLAVOR_ZH[f], *_spec(hand, f)) for f in FLAVORS]
+    res = _pool_runs([(s, c[1], c[2]) for c in cfgs for s in seeds], days, jobs)
+    n = len(seeds)
+    say(f"死亡與照顧病人{tag}：種子 {seeds[0]}～{seeds[-1]}（{n} 局 × {days} 天，走街貨郎）")
+    base = res[:n]
+    for i, (name, sch, prm) in enumerate(cfgs):
+        rr = res[i * n:(i + 1) * n]
+        d = [r["deaths"] for r in rr]
+        dist = [sum(1 for x in d if x == k) for k in (0, 1, 2)] + [sum(1 for x in d if x >= 3)]
+        causes = {}
+        for r in rr:
+            for c, k in r["causes"].items():
+                causes[c] = causes.get(c, 0) + k
+        say(f"\n【{name}】" + (f"{sch} {prm}" if sch else ""))
+        say(f"  死亡每局 {st.mean(d):.3f}（±{_se(d):.3f}，標準誤）；死 0／1／2／3 人以上的局：{'／'.join(map(str, dist))}")
+        say("  死因（合計）：" + ("、".join(f"{c} {k}" for c, k in sorted(causes.items(), key=lambda t: -t[1])) or "沒有"))
+        say(f"  送藥 {st.mean(r['med_trips'] for r in rr):.1f} 次／局（±{_se([r['med_trips'] for r in rr]):.1f}）；"
+            f"臥病人日 {st.mean(r['bed_days'] for r in rr):.1f}、急病人日 {st.mean(r['sick_days'] for r in rr):.1f}、"
+            f"病著卻沒藥的人日 {st.mean(r['no_med'] for r in rr):.1f}")
+        if i:
+            more = sum(1 for a, b in zip(base, rr) if b["deaths"] > a["deaths"])
+            less = sum(1 for a, b in zip(base, rr) if b["deaths"] < a["deaths"])
+            diff = [b["deaths"] - a["deaths"] for a, b in zip(base, rr)]
+            say(f"  跟沒有潮汐同一局比：死得多的局 {more}、死得少的局 {less}、一樣 {n - more - less}；"
+                f"差 {st.mean(diff):+.3f}（±{_se(diff):.3f}）")
+    return lines
+
+
+def tune_random_report(seeds=TUNE_SEEDS, days: int = 120, jobs: int = 4, out=None) -> tuple[list[str], dict]:
+    """隨機的總量壓回 15% 內：在調參批上掃 switch 的參數，留下總量在餘裕線內的，再跟平靜、經典一起挑盲分類最好的。
+    平靜、經典也在這批重量一次總量（修了送藥之後總量可能動）。"""
+    seeds = list(seeds)
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    specs = [(s, None, None) for s in seeds]
+    cands = [("calm", HAND["calm"]), ("classic", HAND["classic"])] + [("random", c) for c in RANDOM_CANDIDATES]
+    for f, (sch, prm) in cands:
+        specs += [(s, sch, dict(prm, fam=HAND_FAM)) for s in seeds]
+    res = _pool_runs(specs, days, jobs)
+    n = len(seeds)
+    bt = st.mean(sum(r["daily"]) for r in res[:n])
+    say(f"調隨機的總量：調參種子 {seeds[0]}～{seeds[-1]}（{n} 局 × {days} 天）；挑的時候留 3 個百分點餘裕"
+        f"（平靜 {SAFE_BAND['calm'][0]:g}～{SAFE_BAND['calm'][1]:g} 倍，經典、隨機 {SAFE_BAND['random'][0]:g}～{SAFE_BAND['random'][1]:g} 倍）")
+    say(f"  沒有潮汐：一局 {bt:.1f} 件")
+    rows = {}
+    for j, (f, (sch, prm)) in enumerate(cands):
+        rr = res[(j + 1) * n:(j + 2) * n]
+        ratio = st.mean(sum(r["daily"]) for r in rr) / bt
+        lo, hi = SAFE_BAND[f]
+        ok = lo <= ratio <= hi
+        rows[(f, sch, str(prm))] = (sch, prm, rr, ratio, ok)
+        say(f"  【{FLAVOR_ZH[f]}】{sch} {prm}：總量 {ratio * 100 - 100:+.1f}%（{'在餘裕線內' if ok else '超出'}）、"
+            f"死亡 {st.mean(r['deaths'] for r in rr):.2f}")
+    best = None
+    for key, v in rows.items():
+        if key[0] != "random" or not v[4]:
+            continue
+        per = {"calm": _per(rows[("calm",) + (HAND["calm"][0], str(HAND["calm"][1]))][2]),
+               "classic": _per(rows[("classic",) + (HAND["classic"][0], str(HAND["classic"][1]))][2]),
+               "random": _per(v[2])}
+        acc = _cv_acc(per)
+        say(f"    隨機 {v[0]} {v[1]}：交叉驗證猜對 " + "、".join(f"{FLAVOR_ZH[f]} {acc[f] * 100:.0f}%" for f in FLAVORS))
+        score = (min(acc.values()), st.mean(acc.values()))
+        if best is None or score > best[0]:
+            best = (score, v)
+    hand = dict(HAND)
+    if best:
+        hand["random"] = (best[1][0], best[1][1])
+        say(f"  隨機選定：{best[1][0]} {best[1][1]}")
+    else:
+        say("  隨機沒有一個在餘裕線內：照實停下，不換參數")
+    for f in ("calm", "classic"):
+        v = rows[(f, HAND[f][0], str(HAND[f][1]))]
+        if not v[4]:
+            say(f"  注意：{FLAVOR_ZH[f]}在調參批超出餘裕線（{v[3] * 100 - 100:+.1f}%）")
+    return lines, hand
+
+
+def check_report(hand: dict, seeds=CHECK_SEEDS, tune_seeds=TUNE_SEEDS, pick_seeds=PICK_SEEDS, prev_final=PREV_FINAL,
+                 days: int = 120, jobs: int = 4, out=None) -> list[str]:
+    """沒用過的種子上：總量守不守得住、單局盲分類（中心用調參批）；另外照上一輪的比法
+    （中心用挑選批 501～540、測 5001～5100）重量一次，跟修之前的 82／63／68% 比。也報經濟。"""
+    seeds, tune_seeds, pick_seeds, prev_final = map(list, (seeds, tune_seeds, pick_seeds, prev_final))
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    groups = [("off_check", seeds, None), ("off_prev", prev_final, None)]
+    for f in FLAVORS:
+        groups += [((f, "check"), seeds, f), ((f, "tune"), tune_seeds, f), ((f, "pick"), pick_seeds, f),
+                   ((f, "prev"), prev_final, f)]
+    specs, idx = [], {}
+    for key, ss, f in groups:
+        idx[key] = (len(specs), len(ss))
+        specs += [(s, *_spec(hand, f)) if f else (s, None, None) for s in ss]
+    res = _pool_runs(specs, days, jobs)
+    get = lambda k: res[idx[k][0]:idx[k][0] + idx[k][1]]
+    say("手寫推法：" + "；".join(f"{FLAVOR_ZH[f]} {hand[f][0]} {hand[f][1]}" for f in FLAVORS) + f"（推 {'、'.join(HAND_FAM)}）")
+    for name, off_k, tag, ctr in (("沒用過的種子", "off_check", "check", "tune"), ("上一輪的最後驗證批", "off_prev", "prev", "pick")):
+        off = get(off_k)
+        ss = seeds if tag == "check" else prev_final
+        cs = tune_seeds if ctr == "tune" else pick_seeds
+        say(f"\n—— {name} {ss[0]}～{ss[-1]}（{len(ss)} 局；分類中心用 {cs[0]}～{cs[-1]}） ——")
+        for d in (days, 60, 30):
+            offc = _cut(off, d)
+            bt = st.mean(sum(r["daily"]) for r in offc)
+            tr = {f: _per(_cut(get((f, ctr)), d)) for f in FLAVORS}
+            te = {f: _per(_cut(get((f, tag)), d)) for f in FLAVORS}
+            r = classify(tr, te)
+            parts = []
+            for f in FLAVORS:
+                ratio = st.mean(sum(x["daily"]) for x in _cut(get((f, tag)), d)) / bt
+                lo, hi = TOTAL_BAND[f]
+                parts.append(f"{FLAVOR_ZH[f]} 猜對 {r['acc'][f] * 100:.0f}%、總量 {ratio * 100 - 100:+.1f}%"
+                             f"（{'限制內' if lo <= ratio <= hi else '超出'}）")
+            say(f"  【{d} 天】{'（驗收）' if d == days else '（參考）'}" + "；".join(parts))
+        say(f"  經濟（走街貨郎，{days} 天）：沒有潮汐 " + _econ_line(off))
+        for f in FLAVORS:
+            rr = get((f, tag))
+            say(f"    {FLAVOR_ZH[f]}：死亡 {st.mean(x['deaths'] for x in rr):.2f}（沒有潮汐 {st.mean(x['deaths'] for x in off):.2f}）；"
+                + _econ_line(rr))
     return lines

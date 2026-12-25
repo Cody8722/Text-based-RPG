@@ -5,7 +5,8 @@ Cody 定（2026-12-15、2026-12-24／25）：固定的規則就算有機率也�
 將來各是一份訓練好的小網路，開局選一種。設計稿：Claude Doc「調事件節奏的管理者「潮汐」設計稿」。
 它不是 `narrator.py` 的說書人：說書人在世界算完之後講故事、什麼都不能改；潮汐在世界擲骰之前只動門檻、什麼字都不寫。
 
-這一支只做接口與量測，**遊戲裡沒有任何地方會打開它**：
+正常遊戲裡**沒有任何地方會打開它**；只有量測工具，以及給試玩用的開發者指令（`attach_flavor`：
+CLI `play --tide 口味`、除錯模式的 POST /api/debug/tide）掛得上，玩家選不到、畫面不顯示：
 - 每天清晨（`sim.day_start` 開頭）`day_hook` 讀一次鎮況，交給「推手」算出今天每一類的倍率。
 - 兩類（FAMILIES）：conflict＝偷、打架（`behaviors.risk_pct`）與吵架（`street.w_quarrel` 的權重）；
   mishap＝當街倒下（`street.maybe_collapse`）。倍率乘上去之後，擲骰時照 `world.ROLL_KINDS` 夾回該類範圍。
@@ -16,6 +17,8 @@ Cody 定（2026-12-15、2026-12-24／25）：固定的規則就算有機率也�
 - 不讀玩家：鎮況只數鎮民自己的事，任何一個角色是玩家的事實都不算；不看玩家的錢、位置、做過什麼。
   （`tests/test_tide.py` 守住：改玩家的欄位，倍率一樣。）
 - 不擲骰、不碰 `world.rng`：世界擲骰的次數與順序跟沒有潮汐時一模一樣，只是門檻變了。
+  推「出門做事的頻率」時，替自己或家人張羅的事（`behaviors.NEED_ERRANDS`）維持原本的份量，只推其他的事
+  （`behaviors._maybe_act_paced`：出門的門檻與挑事的份量一起換，擲骰的次數照舊）。
   需要「亂」的排程用 `noise`：由種子與日子算出的整數（第 4 題 A），同種子一定一樣。
 - 關著（沒有 `flags["_tide"]`）時倍率恆為 1.0，什麼都不寫：存檔、state_hash、GOLDEN 跟沒有這個檔案時一模一樣。
 - 掛上時狀態與日誌都在 `flags["_tide"]`（進存檔、進 state_hash：同種子同輸入同時間點一定一樣）。
@@ -49,12 +52,33 @@ HOOKS = {"risk": ("conflict", 60.0), "quarrel": ("conflict", None), "collapse": 
 # 接上倍率的地方 → (類別, 分類上限)：只用來記「推完超過上限、擲骰時被夾掉」幾次；吵架是權重，沒有上限
 
 
+# 試玩用（2026-12-25 Cody 選 A）：三種口味的手寫推法，只推衝突、意外、出門做事的頻率（不推鎮外衝擊）。
+# 只有開發者指令掛得上（`python -m rpg.cli play --tide 口味`、除錯模式的 POST /api/debug/tide）；
+# 正常玩時照樣關著，玩家選不到，畫面與選單都不顯示口味。
+PLAY_FAM = ("conflict", "mishap", "bustle")
+PLAY_FLAVORS = {"calm": ("space", {"gap": 2, "low": 4, "high": 10}),
+                "classic": ("wave", {"period": 8, "hot": 10, "cold": 6}),
+                "random": ("switch", {"p_hot": 2, "hold": 2, "cold": 5})}   # 冷的一端 6→5：總量壓回 15% 內
+
+
+def attach_flavor(w, flavor: str):
+    """開發者指令：掛上一種口味（off＝拿掉）。從下一個清晨開始推。"""
+    if flavor == "off":
+        w.flags.pop("_tide", None)
+        return
+    if flavor not in PLAY_FLAVORS:
+        raise ValueError(f"沒有這種口味：{flavor}")
+    sched, params = PLAY_FLAVORS[flavor]
+    attach(w, sched, **dict(params, fam=list(PLAY_FAM)))
+    w.flags["_tide"]["flavor"] = flavor
+
+
 def state(w) -> dict | None:
     return w.flags.get("_tide")
 
 
 def attach(w, schedule: str, **params):
-    """掛上一個手寫排程（只給量測工具用；遊戲裡沒有任何地方呼叫）。從下一個清晨開始推。"""
+    """掛上一個手寫排程（量測工具與開發者指令 attach_flavor 用；正常遊戲裡沒有任何地方呼叫）。從下一個清晨開始推。"""
     if schedule not in SCHEDULES:
         raise ValueError(f"沒有這個排程：{schedule}")
     w.flags["_tide"] = {"driver": schedule, "params": dict(params), "mem": [0, 0, 0, 0],
@@ -71,14 +95,26 @@ def mult(w, family: str) -> float:
     return 1 + (m - 1) * reach / 100
 
 
-def scale(w, hook: str, pct: float, key: str | None = None) -> float:
+def scale(w, hook: str, pct: float, key: str | None = None, log: bool = True) -> float:
     """把一處的機率（%，挑行為的是權重）乘上今天那一類的倍率，並記進今天的日誌（key 預設＝hook）。
-    關著時原樣回傳、什麼都不記。"""
+    關著時原樣回傳、什麼都不記。log=False：只算不記（事先估一個份量時用）。"""
     st = w.flags.get("_tide")
     if not st or pct <= 0:
         return pct
     family, cap = HOOKS[hook]
     out = pct * mult(w, family)
+    if log:
+        record(w, hook, pct, out, key)
+    return out
+
+
+def record(w, hook: str, before: float, after: float, key: str | None = None):
+    """記一筆「推前、推後」進今天的日誌（倍率不是直接乘上去、要另外算的地方用）。"""
+    st = w.flags.get("_tide")
+    if not st:
+        return
+    family, cap = HOOKS[hook]
+    pct, out = before, after
     c = _counter(st, w.day, key or hook)
     if c is not None:
         c[1] += 1
@@ -86,7 +122,6 @@ def scale(w, hook: str, pct: float, key: str | None = None) -> float:
         c[3] = round(c[3] + out, 4)
         if cap is not None and out > cap:
             c[4] += 1
-    return out
 
 
 def _counter(st, day, key):

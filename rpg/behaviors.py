@@ -27,7 +27,7 @@ DETER_KINDS = {"steal": ("theft", "caught_stealing", "caught"), "fight": ("fight
 ACT_TICKS_30 = 65        # 一個人 30 天裡大約有幾個時辰會「做點什麼」（6 個時辰 × 30 天 × 約 36%）
 
 
-def risk_pct(w, n, b: str) -> float:
+def risk_pct(w, n, b: str, log: bool = True) -> float:
     """n 這個時辰做違規冒險行為 b 的機率（%），0＝根本不會想（不擲骰）。"""
     import math
 
@@ -37,34 +37,64 @@ def risk_pct(w, n, b: str) -> float:
     if weight <= 0:
         return 0
     # 潮汐（rpg/tide.py）：今天「衝突」這一類起頭的倍率；關著時恆為 1，擲骰時照樣夾在 risk 的範圍
-    pct = tide.scale(w, "risk", 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30)), key=f"risk:{b}")
+    pct = tide.scale(w, "risk", 100 * (1 - math.exp(-weight * RISK_RATE[b] / ACT_TICKS_30)), key=f"risk:{b}", log=log)
     if b == "fight" and tide.on(w):
         target, _ = fight_target(w, n)
         if target and n["blame"].get(target, 0) > 0:     # 對記恨的人動手：之前的事留下的「下一件」
-            pct = tide.scale(w, "chain_fight", pct)
+            pct = tide.scale(w, "chain_fight", pct, log=log)
     return pct
+
+
+# 替自己或家人張羅一件非辦不可的事：這兩樣行為只在 n["needs"] 裡有待辦的需要時才有份量（買藥、借錢湊錢）。
+# 潮汐推的「出門做事的頻率」是鎮上的氣氛，處境逼出來的這種事不跟著多、也不跟著少（見 _maybe_act_paced）。
+NEED_ERRANDS = ("medicine", "borrow")
 
 
 def maybe_act(w, nid):
     n = w.npcs[nid]
     chance = ACT_CHANCE + n["stress"] / 400 + care.act_boost(w, n)    # 家人病危時更常出門張羅（care.py）
+    if tide.on(w) and tide.mult(w, "bustle") != 1:
+        return _maybe_act_paced(w, n, chance, tide.mult(w, "bustle"))
     # 潮汐（只在量測裡掛上）：「出門做事的頻率」那一類的倍率；關著時恆為 1、什麼都不記
     if not w.roll(tide.scale(w, "bustle", chance * 100), "choice"):
         return
     tide.hit(w, "bustle")
-    for b in RISK_BEHAVIORS:
+    if _risk_step(w, n):
+        return
+    _daily_step(w, n, _daily_weights(w, n))
+
+
+def _risk_step(w, n, cond=None) -> bool:
+    """依序擲偷、打；中了就做、回傳 True。cond＝(各項推前的機率, k)：只在 _maybe_act_paced 用，
+    每一項原本中的份量乘上 k，再換成「前面幾項都沒中」之下的條件機率。"""
+    surv, rem = 1.0, 1.0
+    for i, b in enumerate(RISK_BEHAVIORS):
         pct = risk_pct(w, n, b)
+        if cond is not None and pct > 0:
+            r = cond[0][i] / 100
+            target = cond[1] * surv * r          # 這一項在「出門之後」該佔的份量
+            pct = 100 * target / max(1e-9, rem)
+            surv *= 1 - r
+            rem -= target
         # 照 30 天倒算出來的每個時辰機率多半很小，所以下限給到 0.001（權重是 0 的人不擲）
-        if pct > 0 and w.roll(pct, "risk", lo=0.001):
+        if pct > 0 and w.roll(pct, "risk", lo=0.001, hi=None if cond is None else 99):
             tide.hit(w, f"risk:{b}")
             if b == "fight" and tide.on(w):
                 t, _ = fight_target(w, n)
                 if t and n["blame"].get(t, 0) > 0:
                     tide.hit(w, "chain_fight")
             BEHAVIORS[b][1](w, n)
-            return
-    choice = w.pick_weighted([(b, _daily(w, b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, nid, b)))
-                              for b, (fn_w, _) in BEHAVIORS.items() if b not in RISK_BEHAVIORS])
+            return True
+    return False
+
+
+def _daily_weights(w, n, log: bool = True) -> dict:
+    return {b: _daily(w, b, fn_w(w, n) * care.distract_scale(w, n, b) * limits.behavior_scale(w, n["id"], b), log)
+            for b, (fn_w, _) in BEHAVIORS.items() if b not in RISK_BEHAVIORS}
+
+
+def _daily_step(w, n, weights: dict):
+    choice = w.pick_weighted(list(weights.items()))
     if choice:
         tide.hit(w, choice if choice not in tide.DAILY_PUSH else f"daily:{choice}")
         if choice == "report":
@@ -72,9 +102,43 @@ def maybe_act(w, nid):
         BEHAVIORS[choice][1](w, n)
 
 
-def _daily(w, b, weight):
+def _maybe_act_paced(w, n, chance: float, m: float):
+    """潮汐把「出門做事的頻率」推成 m 倍的那幾天：只推一般的事，張羅（NEED_ERRANDS）維持原本的份量。
+
+    原本：出門的機率 p；出門之後先擲偷、打（合起來中的機率 R），都沒中才照份量挑一件日常事，
+    挑中張羅的比例 c。所以一個時辰去張羅的機率是 p×q，q＝(1−R)×c；其他的事是 p×(1−q)。
+    推了之後出門的機率是 p×(q＋(1−q)×m)；出門之後張羅該佔 E＝q／(q＋(1−q)×m)，其他的事照原本的比例分剩下的。
+    → 張羅 p×q 不變，其他的事 p×(1−q)×m。擲骰的次數、順序跟原本一樣（出門一擲、偷打各一擲、挑一件事），
+    只是門檻與份量換了；m＝1 時每個數字都跟原本一樣。送不送得成、借不借得到照樣各自擲骰。"""
+    risk_raw = [risk_pct(w, n, b, log=False) for b in RISK_BEHAVIORS]
+    clamped = [min(60.0, max(0.001, x)) if x > 0 else 0.0 for x in risk_raw]   # 跟擲骰時夾的範圍一樣
+    none_risk = 1.0
+    for r in clamped:
+        none_risk *= 1 - r / 100
+    weights = _daily_weights(w, n, log=False)
+    total = sum(x for x in weights.values() if x > 0)
+    c = sum(max(0.0, weights[b]) for b in NEED_ERRANDS) / total if total else 0.0
+    q = none_risk * c
+    before = chance * 100
+    after = before * (q + (1 - q) * m)
+    tide.record(w, "bustle", before, after)
+    if not w.roll(after, "choice"):
+        return
+    tide.hit(w, "bustle")
+    e = q / (q + (1 - q) * m)
+    k = (1 - e) / (1 - q) if q < 1 else 0.0    # 其他的事（偷打與一般日常事）佔的份量，跟原本相比的倍數
+    if _risk_step(w, n, cond=(clamped, k)):
+        return
+    weights = _daily_weights(w, n)
+    if q > 0:
+        f = e / (k * q) if k > 0 else 1e9      # 張羅的份量放大 f 倍，讓它在剩下的裡面佔 E
+        weights = {b: x * f if b in NEED_ERRANDS else x for b, x in weights.items()}
+    _daily_step(w, n, weights)
+
+
+def _daily(w, b, weight, log: bool = True):
     """潮汐（只在量測裡掛上）：會留下一件事的日常行為，挑中的份量乘上「日常」那一類的倍率。"""
-    return tide.scale(w, "daily", weight, key=f"daily:{b}") if b in tide.DAILY_PUSH else weight
+    return tide.scale(w, "daily", weight, key=f"daily:{b}", log=log) if b in tide.DAILY_PUSH else weight
 
 
 def others_here(w, n, include_player=False):

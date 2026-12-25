@@ -238,6 +238,21 @@ class Game:
                 "game": {"slot": self.slot, "seed": w.seed}}
 
     # ---------- 存檔 ----------
+    def set_tide(self, flavor: str) -> dict:
+        """開發者指令（只有除錯模式與 CLI 的 --tide 叫得到）：這一局掛上潮汐的一種口味，off＝拿掉。進存檔。"""
+        from . import tide
+
+        with self.lock:
+            if self.world is None:
+                raise player_mod.ActionError("還沒開局")
+            try:
+                tide.attach_flavor(self.world, flavor)
+            except ValueError as e:
+                raise player_mod.ActionError(str(e))
+            self.save()
+            st = tide.state(self.world)
+            return {"tide": st.get("flavor") if st else "off"}
+
     def save(self):
         if not self.autosave or self.world is None:
             return

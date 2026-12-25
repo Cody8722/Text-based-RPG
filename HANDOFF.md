@@ -112,7 +112,11 @@ rpg/
   tide.py         潮汐（調事件節奏的管理者，第一支：接口與日誌）：每天清晨讀鎮況（不讀玩家），定下「衝突」（偷、打架的
                   risk_pct、吵架的權重）與「意外」（當街倒下）當天的倍率 ×0.5～×2，擲骰時照分類夾回範圍；不擲骰、不碰 world.rng。
                   **遊戲裡關著**（沒有 `flags["_tide"]` 就倍率恆 1、什麼都不寫，GOLDEN 不變）；只有量測工具掛得上手寫排程。
-                  網路與三種口味是下一支（等 Cody）。不是 narrator.py 的說書人。
+                  網路已收掉（2026-12-25，三支草稿 #149～#151 留著），以手寫推法 tide.PLAY_FLAVORS 為準。
+                  試玩用開發者指令：`python -m rpg.cli play --tide calm|classic|random`，或除錯模式（RPG_DEBUG=1）
+                  `POST /api/debug/tide {"flavor": "calm"}`（off 拿掉）；玩家選不到、畫面不顯示，口味記在 flags["_tide"]["flavor"]。
+                  推出門頻率時，張羅（behaviors.NEED_ERRANDS：買藥、借錢湊錢）維持原本份量（behaviors._maybe_act_paced）。
+                  不是 narrator.py 的說書人。
                   第二支（只在量測裡）多四類：chain 事引出事（對記恨的人動手、為舊帳或逾期的債吵、吵到動手、去報官）、
                   daily 會留下一件事的日常行為（tide.DAILY_PUSH）、bustle 出門做事的頻率、shock 鎮外衝擊；排程參數 fam 決定推哪幾類。
                   日誌每天記每一處擲了幾次、推前推後、超上限幾次、中了幾次（log[*]["n"]）與當天的事照類型分（log[*]["ev"]）。
@@ -123,6 +127,8 @@ rpg/
                   `--tune --seeds 40 --first-seed 201 --check-first 3001 --check-seeds 100 --days 120 --jobs 3`
                   （第三輪：只推衝突、意外、出門頻率、鎮外衝擊，手寫推法先篩總量再挑盲分類，另一批種子驗證；30／60 天取同一局前段）、
                   `--econ-chosen '{"calm": ["space", {...}], ...}'`（選定推法對各出身經濟）
+                  收掉網路後的量測（tidestats.deaths_report／tune_random_report／check_report）：死亡分布與死因、送藥、
+                  臥病人日；隨機總量重調；沒用過的種子上總量與盲分類。腳本範例見 PR 說明。
   informant.py    跟人打聽下落（線人第二支）：談話裡問「這一帶誰最清楚」「這幾天見過某某沒有」，對方照自己的目擊簿說；
                   跟「打聽某某」同一個子選單：先打聽過某某，那一行才換成問他的下落（每人一行，整個子選單不超過 ASK_LIMIT）；
                   被拒了可以塞 5 文再問（錢到對方手上）。擲骰（隱藏日誌 tag inform_*）：肯不肯說 choice、記得準不準 skill

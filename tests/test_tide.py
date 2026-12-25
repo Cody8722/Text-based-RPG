@@ -175,3 +175,94 @@ class MetricsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ErrandTests(unittest.TestCase):
+    """推「出門做事的頻率」時，替家人買藥、借錢湊錢這種張羅維持原本的份量；其他的事照倍率變。"""
+
+    def _dist(self, w, nid):
+        from rpg import behaviors
+
+        rec, picks = [], []
+
+        def fake_roll(pct, kind, lo=None, hi=None):
+            rec.append(roll_pct(pct, kind, lo, hi) / 100)
+            return len(rec) == 1                      # 出門那一擲中、偷打都沒中 → 走到挑日常事
+        w.roll = fake_roll
+        w.pick_weighted = lambda items: picks.append(dict(items)) or None
+        behaviors.maybe_act(w, nid)
+        del w.roll, w.pick_weighted
+        p_out, none = rec[0], 1.0
+        for r in rec[1:]:
+            none *= 1 - r
+        wts = {b: x for b, x in picks[0].items() if x > 0}
+        errand = p_out * none * sum(wts.get(b, 0) for b in behaviors.NEED_ERRANDS) / sum(wts.values())
+        return errand, p_out - errand
+
+    def _world(self):
+        from rpg import behaviors
+
+        w = new_world(5, "peddler")
+        ids = [i for i, n in w.npcs.items() if n["status"] == "normal" and i != "bai"]
+        a, b = ids[0], ids[1]
+        w.npcs[a].update(needs=[{"type": "medicine", "for": b, "amount": 5}], money=100, stress=0)
+        w.npcs[b]["health"] = 40
+        w.medicine_stock = max(w.medicine_stock, 3)
+        self.assertGreater(behaviors.BEHAVIORS["medicine"][0](w, w.npcs[a]), 0, "這個人該有買藥的份量")
+        return w, a
+
+    def test_errands_keep_their_share(self):
+        w, a = self._world()
+        e0, o0 = self._dist(copy.deepcopy(w), a)
+        self.assertGreater(e0, 0)
+        for k in (4, 12):                             # ×0.5、×1.5
+            w2 = copy.deepcopy(w)
+            tide.attach(w2, "fixed", k=k, fam=["bustle"])
+            tide.day_hook(w2)
+            e, o = self._dist(w2, a)
+            self.assertAlmostEqual(e, e0, places=9)
+            self.assertAlmostEqual(o, o0 * k / 8, places=9)
+
+    def test_times_one_is_untouched(self):
+        """×1 時走原本那條路（世界一模一樣由 AttachedTests 守），算出來的份量也一樣。"""
+        w, a = self._world()
+        w2 = copy.deepcopy(w)
+        tide.attach(w2, "fixed", k=8, fam=["bustle"])
+        tide.day_hook(w2)
+        self.assertEqual(self._dist(copy.deepcopy(w), a), self._dist(w2, a))
+
+
+class PlayFlavorTests(unittest.TestCase):
+    """試玩用的開發者指令：只有除錯模式的 POST /api/debug/tide 與 CLI 的 play --tide 掛得上，玩家看不到。"""
+
+    def test_only_dev_paths_call_set_tide(self):
+        import pathlib
+        import re
+
+        root = pathlib.Path(tide.__file__).parent
+        users = sorted(p.name for p in root.rglob("*.py") if re.search(r"\.set_tide\(", p.read_text(encoding="utf-8")))
+        self.assertEqual(users, ["cli.py", "server.py"])
+        src = (root / "server.py").read_text(encoding="utf-8")
+        self.assertIn('if debug and u.path == "/api/debug/tide"', src)
+
+    def test_flavor_attaches_and_view_does_not_show_it(self):
+        import json
+        import tempfile
+
+        from rpg.game import Game
+        from rpg.narrator import Narrator
+
+        with tempfile.TemporaryDirectory() as d:
+            g = Game(save_dir=d, narrator=Narrator(mode="off"), autosave=True)
+            g.new("peddler", 5, slot=1)
+            before = json.dumps(g.current(), ensure_ascii=False, sort_keys=True)
+            for f in ("calm", "classic", "random"):
+                self.assertEqual(g.set_tide(f), {"tide": f})
+                st = tide.state(g.world)
+                self.assertEqual((st["driver"], st["params"]["fam"]), (tide.PLAY_FLAVORS[f][0], list(tide.PLAY_FAM)))
+                self.assertEqual(json.dumps(g.current(), ensure_ascii=False, sort_keys=True), before)
+            g.world = None
+            g.resume(1)
+            self.assertEqual(tide.state(g.world)["flavor"], "random")     # 進存檔
+            self.assertEqual(g.set_tide("off"), {"tide": "off"})
+            self.assertIsNone(tide.state(g.world))
