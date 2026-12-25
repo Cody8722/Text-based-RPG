@@ -561,6 +561,23 @@ def cmd_tide(a):
 
     from . import tidestats
 
+    if a.train or a.pick or a.final:
+        st_path = a.state or "tide_train.json"
+        if a.train:
+            tidestats.train_nets(a.gens, a.lam, a.init, range(a.first_seed, a.first_seed + a.seeds), a.days, a.jobs,
+                                 out=sys.stdout, state_path=st_path, resume=a.resume)
+        if a.pick or a.final:
+            chosen = tidestats.pick_report(st_path, range(a.pick_first, a.pick_first + a.pick_seeds), a.days, a.jobs,
+                                           out=sys.stdout, weights_path=a.weights or None)
+            with open(st_path + ".chosen.json", "w", encoding="utf-8") as f:
+                _json.dump(chosen, f, ensure_ascii=False)
+        if a.final:
+            lines = tidestats.final_report(chosen, range(a.pick_first, a.pick_first + a.pick_seeds),
+                                           range(a.check_first, a.check_first + a.check_seeds), a.days, a.jobs, out=sys.stdout)
+            if a.out:
+                with open(a.out, "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+        return
     if a.tune:
         lines = tidestats.tune_report(range(a.first_seed, a.first_seed + a.seeds), range(a.check_first, a.check_first + a.check_seeds),
                                       a.days, a.jobs, out=sys.stdout)
@@ -711,6 +728,17 @@ def build_parser() -> argparse.ArgumentParser:
     td.add_argument("--levers", default="", help="第二支：量改法 D、A、B 與組合（逗號分隔，或 all），例如 D,A,B,D+A,D+A+B")
     td.add_argument("--day-list", default="", help="配 --levers：一次量幾種天數，例如 30,60,120")
     td.add_argument("--seed-list", default="", help="配 --day-list：每個天數各用幾個種子，例如 100,100,50")
+    td.add_argument("--train", action="store_true", help="第 2 支：演化訓練三份網路（--seeds/--first-seed 是訓練批）")
+    td.add_argument("--pick", action="store_true", help="挑選批：網路與手寫各挑一組（--pick-*）")
+    td.add_argument("--final", action="store_true", help="挑選後在最後驗證批（--check-*）只測一次，網路與手寫並排")
+    td.add_argument("--state", default="", help="訓練狀態 JSON 的路徑")
+    td.add_argument("--weights", default="", help="把挑出的網路權重寫成這個 .py（例如 rpg/tide_weights.py）")
+    td.add_argument("--resume", action="store_true", help="接著 --state 裡上一段訓練往下")
+    td.add_argument("--gens", type=int, default=8)
+    td.add_argument("--lam", type=int, default=6)
+    td.add_argument("--init", type=int, default=10)
+    td.add_argument("--pick-first", type=int, default=501)
+    td.add_argument("--pick-seeds", type=int, default=40)
     td.add_argument("--tune", action="store_true", help="第三輪：推衝突、意外、出門頻率、鎮外衝擊，調手寫推法（--seeds/--first-seed 調參批，--check-* 驗證批）")
     td.add_argument("--check-first", type=int, default=3001)
     td.add_argument("--check-seeds", type=int, default=100)
