@@ -358,12 +358,10 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     vals["hurt"] = vals.get("victim") if vals.get("victim") in ("我", "你") else "人"
     selfish = self_told(f, speaker)
     if selfish and f["type"] == "arrival":
-        from .content.npcs import DRIFTER_SELF
-
-        vals["role"] = DRIFTER_SELF.get(vals["role"], vals["role"])    # 自報來歷：用自己的說法，不用旁人的眼光
-    if selfish and f["type"] == "ill" and speaker in w.npcs and not w.npcs[speaker].get("bedridden"):
-        # 說話的人此刻好好站著跟人說話：病倒、躺著起不來都是先前的事，照現在的樣子說
-        pool = SELF_ILL_UP_NOW if w.npcs[speaker]["condition"] == "ill" else SELF_ILL_OVER
+        vals["role"] = T.self_role(vals["role"])        # 自報來歷：跟 fact_text 同一套（text.self_role）
+    if selfish and f["type"] == "ill" and T.self_ill_now(w, speaker) != "bed":
+        # 說話的人此刻好好站著跟人說話：病倒、躺著起不來都是先前的事，照現在的樣子說（跟 fact_text 同一套判斷）
+        pool = SELF_ILL_UP_NOW if T.self_ill_now(w, speaker) == "ill" else SELF_ILL_OVER
     tpl = pick(w, owner or "_spoken", pool) if len(pool) > 1 else pool[0]
     if "說好的{what}" in tpl and vals["what"].startswith("說好的"):
         vals["what"] = vals["what"][3:]     # 「說好的說好的日子……」：內容本身已經帶了「說好的」

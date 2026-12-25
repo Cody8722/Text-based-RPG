@@ -198,5 +198,47 @@ class FeudTests(unittest.TestCase):
         self.assertEqual(len(eased()), 1)
 
 
+class Round9Tests(unittest.TestCase):
+    """第九輪蒙眼試玩：自己講自己的事所有路一套說法；按推薦路線那一步暮鼓也照走到的地方算。"""
+
+    def _fact(self, w, t, roles, data=None):
+        return w.facts[w.add_fact(t, roles, data=data or {}, importance=2, log=False)]
+
+    def test_self_story_same_wording_on_every_path(self):
+        w = new_world(5, "peddler")
+        nid, other = [i for i, n in w.npcs.items() if n["status"] == "normal"][:2]
+        ill = self._fact(w, "ill", {"who": nid})
+        arr = self._fact(w, "arrival", {"who": nid}, {"role": "來路不明的漢子"})
+        w.npcs[nid]["bedridden"] = False
+        for cond in ("ill", "healthy"):
+            w.npcs[nid]["condition"] = cond
+            for line in (T.fact_text(w, ill, speaker=nid, listener=other),
+                         speech.overheard(w, "甲", "乙", ill, nid, other)):
+                self.assertNotIn("病倒了", line)
+        for line in (T.fact_text(w, arr, speaker=nid, listener=other), speech.overheard(w, "甲", "乙", arr, nid, other)):
+            self.assertNotIn("來路不明", line)
+        w.npcs[nid]["bedridden"] = True
+        self.assertIn("病倒了", T.fact_text(w, ill, speaker=nid, listener=other))
+
+    def test_route_button_toward_inn_is_not_told_to_go_to_inn(self):
+        from rpg import routes, townmap
+        from rpg.world import TICKS_PER_DAY, TICKS_PER_PERIOD
+
+        checked = 0
+        for seed in range(1, 12):
+            for start in townmap.neighbors(new_world(seed, "peddler"), "inn"):
+                w = new_world(seed, "peddler")
+                w.player["money"], w.player["location"] = 200, start
+                way = night.route_gates(w, start, "inn")
+                if not (way and way[0]) or not routes.plan_for(w, "goto:inn"):
+                    continue
+                w.clock = w.clock // TICKS_PER_DAY * TICKS_PER_DAY + 5 * TICKS_PER_PERIOD - 3
+                w.feed = []
+                P.perform(w, "goto:inn")
+                self.assertFalse([b["text"] for b in w.feed if "去孫記客棧要過" in b["text"]])
+                checked += 1
+        self.assertGreater(checked, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

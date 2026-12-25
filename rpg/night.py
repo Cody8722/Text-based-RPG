@@ -208,6 +208,11 @@ def step_end(w, aid: str, loc: str | None) -> str | None:
         return rest
     if kind == "walk_on" and p.get("walk") and p["walk"].get("hops"):
         return p["walk"]["hops"][0]
+    if kind == "goto":              # 按了推薦路線：這一步走的是路線的第一段（第九輪試玩：照出發地算，叫人去這一步就到的客棧）
+        from . import routes
+
+        hops = routes.plan_for(w, aid)
+        return hops[0] if hops else loc
     pd = w.pending
     if kind == "pend" and pd and pd.get("kind") == "ward_gate" and rest in GATE_TICKS and rest != "lodge":
         return pd.get("dest") or loc

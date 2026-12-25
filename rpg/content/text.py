@@ -317,6 +317,25 @@ def unmet_owner_stripped(w, name: str) -> str:
     return name
 
 
+# ---- 自己講自己的事：所有說法（spoken 的口語句、fact_text 的事實句——偷聽、轉告、選項都走這裡）共用同一套判斷 ----
+def self_role(role: str) -> str:
+    """自報來歷：用自己的說法（npcs.DRIFTER_SELF），不用旁人的眼光（「來路不明」是別人的看法）。"""
+    from .npcs import DRIFTER_SELF
+
+    return DRIFTER_SELF.get(role, role)
+
+
+def self_ill_now(w, speaker: str | None) -> str:
+    """講自己生病的人此刻怎樣：bed＝還躺著（才說得出「病倒了」）、ill＝病著但起來走動了、well＝好了。"""
+    n = getattr(w, "npcs", {}).get(speaker) if speaker else None
+    if not n or n.get("bedridden"):
+        return "bed"
+    return "ill" if n.get("condition") == "ill" else "well"
+
+
+SELF_ILL_FACT = {"bed": "我病倒了。", "ill": "我病了一場，到現在還沒好利索。", "well": "我病了一場，這會兒好多了。"}
+
+
 def _self_ref(w, text: str, speaker: str | None) -> str:
     """寫好的一句話裡帶著人名（舊恩怨的原因、告示）：那個人自己講的時候，把自己的名字換成「我」。"""
     if not speaker or speaker not in getattr(w, "npcs", {}) or not text:
@@ -424,6 +443,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "medicine":
         return f"{g('giver')}給{g('receiver')}送了一帖藥。"
     if t == "ill":
+        if g('who') == "我":            # 自己講自己：照此刻的樣子說（好好站著說話的人不說「病倒了」）
+            return SELF_ILL_FACT[self_ill_now(w, speaker)]
         return f"{g('who')}病倒了。"
     if t == "worse":
         return f"{g('who')}的病一天比一天重。"
@@ -476,7 +497,7 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "arrival":
         who = g('who')
         if who == "我":                 # 自己講自己剛來
-            return f"我剛到青石鎮，是個{d.get('role', '外地人')}。"
+            return f"我剛到青石鎮，是個{self_role(d.get('role', '外地人'))}。"
         if who.startswith("一個"):      # 叫不出名字（旁白、玩家視角）：生面孔就只是生面孔
             return f"鎮上來了個生面孔，看起來是{d.get('role', '外地人')}。"
         return f"鎮上來了個生面孔：{who}，看起來是{d.get('role', '外地人')}。"
