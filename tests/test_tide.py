@@ -17,7 +17,7 @@ import unittest
 from support import new_world
 
 from rpg import player as player_mod
-from rpg import tide, tidestats
+from rpg import tide, tidenet, tidestats
 from rpg.world import roll_pct
 
 
@@ -175,3 +175,59 @@ class MetricsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NetTests(unittest.TestCase):
+    """第 2 支：整數小網路。不擲骰、同輸入同輸出、全零＝沒有潮汐、不讀玩家、倍率夾在 ×0.5～×2。"""
+
+    def test_blank_net_is_no_tide(self):
+        a = tidestats.run(5, 6)
+        b = tidestats.run(5, 6, "net", {"net": tidenet.blank(), "fam": tidestats.NET_FAM})
+        self.assertEqual(a["daily"], b["daily"])
+        self.assertEqual(a["wide"], b["wide"])
+
+    def test_forward_is_integer_bounded_and_pure(self):
+        rng = tidenet.train_rng("test")
+        pick = random.Random(3)
+        for _ in range(20):
+            net = tidenet.mutate(tidenet.random_net(rng), rng, 20)
+            x = [pick.randint(0, 15) for _ in range(tidenet.N_IN)]
+            m1, mem1 = tidenet.forward(net, x)
+            self.assertEqual((m1, mem1), tidenet.forward(net, list(x)))
+            self.assertEqual(len(m1), len(tidenet.FAM))
+            self.assertTrue(all(tide.LO <= v <= tide.HI and isinstance(v, int) for v in m1))
+            self.assertTrue(all(0 <= v <= 15 for v in mem1))
+            for part in ("w1", "w2"):
+                self.assertTrue(all(-tidenet.WMAX <= v <= tidenet.WMAX for r in net[part] for v in r))
+
+    def test_net_run_reproducible_and_leaves_rng_count(self):
+        net = tidenet.mutate(tidenet.random_net(tidenet.train_rng("t2")), tidenet.train_rng("t3"), 10)
+        p = {"net": net, "fam": tidestats.NET_FAM}
+        a = tidestats.run(8, 5, "net", p, keep_world=True)
+        b = tidestats.run(8, 5, "net", p, keep_world=True)
+        self.assertEqual(a["daily"], b["daily"])
+        self.assertEqual(a["world"].flags["_tide"], b["world"].flags["_tide"])
+        for e in a["world"].flags["_tide"]["log"]:
+            self.assertEqual(e["m"]["shock"], tide.STEP)          # 鎮外衝擊不推
+
+    def test_net_does_not_read_player(self):
+        w = play(new_world(11, "peddler"), 80)
+        tide.attach(w, "net", net=tidenet.mutate(tidenet.random_net(tidenet.train_rng("t4")), tidenet.train_rng("t5"), 10),
+                    fam=tidestats.NET_FAM)
+        w2 = w.clone()
+        w2.player["money"] += 500
+        w2.add_fact("fight", {"attacker": "player", "victim": next(iter(w2.npcs))}, place="market")
+        o1, o2 = tide.observe(w), tide.observe(w2)
+        st1, st2 = copy.deepcopy(w.flags["_tide"]), copy.deepcopy(w2.flags["_tide"])
+        self.assertEqual(tide.SCHEDULES["net"](w, st1, o1), tide.SCHEDULES["net"](w2, st2, o2))
+
+    def test_trained_weights_load(self):
+        from rpg.tide_weights import WEIGHTS
+
+        for f in tidestats.FLAVORS:
+            net = WEIGHTS[f]
+            self.assertEqual(len(net["w1"]), tidenet.N_HID)
+            self.assertEqual(len(net["w1"][0]), tidenet.N_IN)
+            self.assertEqual(len(net["w2"]), tidenet.N_OUT)
+        r = tidestats.run(4, 4, "net", {"flavor": "classic", "fam": tidestats.NET_FAM})
+        self.assertEqual(len(r["daily"]), 4)

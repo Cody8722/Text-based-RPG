@@ -10,7 +10,7 @@ Cody 定（2026-12-15、2026-12-24／25）：固定的規則就算有機率也�
 - 兩類（FAMILIES）：conflict＝偷、打架（`behaviors.risk_pct`）與吵架（`street.w_quarrel` 的權重）；
   mishap＝當街倒下（`street.maybe_collapse`）。倍率乘上去之後，擲骰時照 `world.ROLL_KINDS` 夾回該類範圍。
 - 倍率在 ×0.5～×2（1/8 一格，4～16 格；Cody 2026-12-25 選第 2 題 A）。
-- 推手這一支只有手寫的排程（`SCHEDULES`），只給量測工具 `rpg/tidestats.py` 用 `attach` 掛上；網路是下一支。
+- 推手：手寫的排程（`SCHEDULES`）與第 2 支的整數小網路（`net`，`rpg/tidenet.py`），都只給量測工具 `rpg/tidestats.py` 用 `attach` 掛上。
 
 邊界：
 - 不讀玩家：鎮況只數鎮民自己的事，任何一個角色是玩家的事實都不算；不看玩家的錢、位置、做過什麼。
@@ -251,5 +251,12 @@ def s_switch(w, st, obs):
     return _both(p.get("cold", LO), st)
 
 
-SCHEDULES = {"fixed": s_fixed, "wave": s_wave, "build": s_build, "space": s_space, "cluster": s_cluster,
+def s_net(w, st, obs):
+    """第 2 支：整數小網路（rpg/tidenet.py）。"""
+    from . import tidenet
+
+    return tidenet.s_net(w, st, obs)
+
+
+SCHEDULES = {"net": s_net, "fixed": s_fixed, "wave": s_wave, "build": s_build, "space": s_space, "cluster": s_cluster,
              "switch": s_switch}

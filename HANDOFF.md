@@ -123,6 +123,12 @@ rpg/
                   `--tune --seeds 40 --first-seed 201 --check-first 3001 --check-seeds 100 --days 120 --jobs 3`
                   （第三輪：只推衝突、意外、出門頻率、鎮外衝擊，手寫推法先篩總量再挑盲分類，另一批種子驗證；30／60 天取同一局前段）、
                   `--econ-chosen '{"calm": ["space", {...}], ...}'`（選定推法對各出身經濟）
+                  第 2 支（網路）：`--train --state t.json --gens 10`（演化訓練，日誌記每代分數、總量、淘汰原因；`--resume` 接著練）、
+                  `--final --state t.json --weights rpg/tide_weights.py`（挑選批 501～540 挑網路與手寫各一組，
+                  再在最後驗證批 5001～5100 只測一次並排）
+  tidenet.py      潮汐第 2 支的整數小網路：鎮況 11 項＋四格記憶 → 8 → 三個倍率（衝突、意外、出門頻率）＋明天的記憶，
+                  權重 −8～8；不擲骰、不讀玩家。排程名 `net`（params `net` 或 `flavor`）；權重在 `tide_weights.py`。
+                  遊戲裡照樣關著，只有 tidestats 掛得上。
   informant.py    跟人打聽下落（線人第二支）：談話裡問「這一帶誰最清楚」「這幾天見過某某沒有」，對方照自己的目擊簿說；
                   跟「打聽某某」同一個子選單：先打聽過某某，那一行才換成問他的下落（每人一行，整個子選單不超過 ASK_LIMIT）；
                   被拒了可以塞 5 文再問（錢到對方手上）。擲骰（隱藏日誌 tag inform_*）：肯不肯說 choice、記得準不準 skill

@@ -721,3 +721,266 @@ def econ_tune_report(chosen: dict, seeds: int = 30, days: int = 60, jobs: int = 
         for bg in BACKGROUNDS:
             say(f"  {bg}：" + _econ_line(batch(range(1, 1 + seeds), days, sched, prm, jobs, bg=bg)))
     return lines
+
+
+# ================= 第 2 支：訓練小網路，跟手寫推法並排比（Cody 2026-12-25 選 B） =================
+# 只推衝突、意外、出門做事頻率（不推鎮外衝擊）；×0.5～×2；總量限制不放寬。
+# 種子三批互不重疊：訓練、挑選、最後驗證（最後那批只測一次）；900000 以上不碰。
+NET_FAM = ["conflict", "mishap", "bustle"]
+TRAIN_SEEDS = range(401, 413)
+PICK_SEEDS = range(501, 541)
+FINAL_SEEDS = range(5001, 5101)
+FLAVORS = ("calm", "classic", "random")
+# 挑選時留 3 個百分點的餘裕（限制本身不變：最後驗證照原本的 TOTAL_BAND 判），網路與手寫一律同一套
+SAFE_BAND = {f: (lo + 0.03, hi - 0.03) for f, (lo, hi) in TOTAL_BAND.items()}
+
+
+def _z(per):
+    allm = [m for v in per.values() for m in v]
+    tmean = st.mean(m["total"] for m in allm) or 1
+    vecs = {k: [_norm(m, tmean) for m in v] for k, v in per.items()}
+    dim = len(next(iter(vecs.values()))[0])
+    mu = [st.mean(x[i] for v in vecs.values() for x in v) for i in range(dim)]
+    sd = [st.pstdev([x[i] for v in vecs.values() for x in v]) or 1 for i in range(dim)]
+    return {k: [[(x[i] - mu[i]) / sd[i] for i in range(dim)] for x in v] for k, v in vecs.items()}
+
+
+def _sep(per) -> float:
+    """最難分的那一對口味：中心距離除以口味內的散開程度（比猜對幾成平滑，訓練時拿來分高下）。"""
+    zs = _z(per)
+    cent = {k: [st.mean(x[i] for x in v) for i in range(len(v[0]))] for k, v in zs.items()}
+    spread = {k: st.mean(sum((a - b) ** 2 for a, b in zip(x, cent[k])) ** 0.5 for x in v) for k, v in zs.items()}
+    best = None
+    for a in zs:
+        for b in zs:
+            if a < b:
+                d = sum((x - y) ** 2 for x, y in zip(cent[a], cent[b])) ** 0.5 / ((spread[a] + spread[b]) / 2 or 1)
+                best = d if best is None else min(best, d)
+    return best or 0.0
+
+
+def _fit(rows: dict) -> tuple[float, dict, float]:
+    per = {f: _per(v) for f, v in rows.items()}
+    acc = _cv_acc(per)
+    sep = _sep(per)
+    return min(acc.values()) + 0.5 * st.mean(acc.values()) + 0.05 * sep, acc, sep
+
+
+def _pool_runs(specs, days, jobs):
+    """specs：[(種子, 排程, 參數)] → 同順序的結果。"""
+    args = [(s, days, sch, prm, "peddler") for s, sch, prm in specs]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(jobs) as p:
+            return p.map(_job, args, chunksize=1)
+    return [_job(a) for a in args]
+
+
+def train_nets(gens: int = 8, lam: int = 6, init: int = 10, seeds=TRAIN_SEEDS, days: int = 120, jobs: int = 4,
+               out=None, state_path: str | None = None, resume: bool = False) -> dict:
+    """演化訓練三份網路。每代每種口味做 lam 個突變（第 0 代是 init 個隨機網路），
+    跟另外兩種口味目前最好的一起算分；比目前最好的不差就換上。總量超出限制（含餘裕）或有人破產就淘汰。"""
+    import json
+
+    from . import tidenet
+
+    seeds = list(seeds)
+
+    def say(x=""):
+        if out:
+            print(x, file=out, flush=True)
+
+    rng = tidenet.train_rng("train" + (":resume" if resume else ""))
+    base = batch(seeds, days, jobs=jobs)
+    bt = st.mean(sum(r["daily"]) for r in base)
+    bd = st.mean(r["deaths"] for r in base)
+    say(f"訓練種子 {seeds[0]}～{seeds[-1]}（{len(seeds)} 局 × {days} 天）；沒有潮汐 一局 {bt:.1f} 件、死亡 {bd:.2f}")
+    say(f"網路 {tidenet.N_IN}→{tidenet.N_HID}→{tidenet.N_OUT}，權重 {tidenet.size(tidenet.blank())} 個（−8～8 的整數）")
+    best = {f: tidenet.blank() for f in FLAVORS}
+    rows = {f: base for f in FLAVORS}
+    hist = {f: [] for f in FLAVORS}
+    log = []
+    g0 = 0
+    if resume:              # 接著上一段訓練：從上一段最好的三份網路往下演化（第 0 代不再撒隨機網路）
+        with open(state_path, encoding="utf-8") as fh:
+            S = json.load(fh)
+        best, hist, log = S["best"], S["hist"], S["log"]
+        g0 = 1 + max(e["gen"] for e in log)
+        res = _pool_runs([(s, "net", {"net": best[f], "fam": NET_FAM}) for f in FLAVORS for s in seeds], days, jobs)
+        rows = {f: res[i * len(seeds):(i + 1) * len(seeds)] for i, f in enumerate(FLAVORS)}
+        say(f"接著第 {g0} 代往下（突變一定要改到輸出才拿去跑）；目前分數 {_fit(rows)[0]:.3f}")
+    for g in range(g0, g0 + gens):
+        for f in FLAVORS:
+            cands = [tidenet.random_net(rng) for _ in range(init)] if g == 0 else \
+                [(tidenet.mutate_live if resume else tidenet.mutate)(best[f], rng) for _ in range(lam)]
+            res = _pool_runs([(s, "net", {"net": c, "fam": NET_FAM}) for c in cands for s in seeds], days, jobs)
+            cur, cacc, csep = _fit(rows)
+            pick = None
+            lo, hi = SAFE_BAND[f]
+            for i, c in enumerate(cands):
+                rr = res[i * len(seeds):(i + 1) * len(seeds)]
+                ratio = st.mean(sum(r["daily"]) for r in rr) / bt
+                broke = sum(r["broke"] for r in rr)
+                deaths = st.mean(r["deaths"] for r in rr)
+                why = None
+                if not lo <= ratio <= hi:
+                    why = f"總量 {ratio * 100 - 100:+.0f}% 超出 {lo:.2f}～{hi:.2f}"
+                elif broke:
+                    why = f"{broke} 局破產"
+                trial = dict(rows, **{f: rr})
+                sc, acc, sep = _fit(trial) if why is None else (None, None, None)
+                ent = {"gen": g, "flavor": f, "i": i, "ratio": round(ratio, 3), "deaths": deaths, "broke": broke,
+                       "score": sc, "acc": acc, "sep": sep, "out": why}
+                log.append(ent)
+                say(f"  第{g}代 {FLAVOR_ZH[f]} #{i}：總量 {ratio * 100 - 100:+.0f}%、死亡 {deaths:.2f}、" +
+                    (f"淘汰（{why}）" if why else
+                     f"分數 {sc:.3f}（" + "／".join(f"{acc[k] * 100:.0f}" for k in FLAVORS) + f"%，分離 {sep:.2f}）"))
+                if why is None and (pick is None or sc > pick[0]):
+                    pick = (sc, c, rr, acc, sep)
+            if pick and pick[0] >= cur:
+                best[f], rows[f] = pick[1], pick[2]
+                hist[f].append({"gen": g, "net": pick[1], "score": pick[0]})
+                say(f"第{g}代 {FLAVOR_ZH[f]}：換上（分數 {cur:.3f} → {pick[0]:.3f}；" +
+                    "／".join(f"{pick[3][k] * 100:.0f}" for k in FLAVORS) + "%）")
+            else:
+                say(f"第{g}代 {FLAVOR_ZH[f]}：沒有比目前好的，留著（分數 {cur:.3f}）")
+        if state_path:
+            with open(state_path, "w", encoding="utf-8") as fh:
+                json.dump({"best": best, "hist": hist, "log": log, "base_total": bt}, fh, ensure_ascii=False)
+    return {"best": best, "hist": hist, "log": log}
+
+
+def pick_report(state_path: str, seeds=PICK_SEEDS, days: int = 120, jobs: int = 4, keep: int = 3, out=None,
+                weights_path: str | None = None) -> dict:
+    """挑選批：網路每種口味拿最後 keep 次換上的版本，手寫推法拿第三輪那六組（只推三類、不推衝擊），
+    都用同一批種子、同一套總量限制（含餘裕）挑出最好的組合。"""
+    import itertools
+    import json
+
+    seeds = list(seeds)
+
+    def say(x=""):
+        if out:
+            print(x, file=out, flush=True)
+
+    with open(state_path, encoding="utf-8") as fh:
+        S = json.load(fh)
+    base = batch(seeds, days, jobs=jobs)
+    bt = st.mean(sum(r["daily"]) for r in base)
+    say(f"挑選種子 {seeds[0]}～{seeds[-1]}（{len(seeds)} 局 × {days} 天）；沒有潮汐 一局 {bt:.1f} 件")
+    specs, names = [], []
+    for f in FLAVORS:
+        picked, seen = [], set()
+        for h in reversed(S["hist"][f]):          # 換上時分數相同的多半是改不到世界的突變：每個分數只留最新的一份
+            sc = round(h["score"], 4)
+            if sc not in seen:
+                seen.add(sc)
+                picked.append(h)
+            if len(picked) >= keep:
+                break
+        for h in picked:
+            names.append(("net", f, f"第{h['gen']}代", ("net", {"net": h["net"], "fam": NET_FAM})))
+        for sch, prm in TUNE_CANDIDATES[f]:
+            names.append(("hand", f, f"{sch} {prm}", (sch, dict(prm, fam=NET_FAM))))
+    for _, _, _, (sch, prm) in names:
+        specs += [(s, sch, prm) for s in seeds]
+    res = _pool_runs(specs, days, jobs)
+    cand = {("net", f): [] for f in FLAVORS} | {("hand", f): [] for f in FLAVORS}
+    for i, (kind, f, label, sp) in enumerate(names):
+        rr = res[i * len(seeds):(i + 1) * len(seeds)]
+        ratio = st.mean(sum(r["daily"]) for r in rr) / bt
+        lo, hi = SAFE_BAND[f]
+        ok = lo <= ratio <= hi and not any(r["broke"] for r in rr)
+        say(f"  {'網路' if kind == 'net' else '手寫'} {FLAVOR_ZH[f]} {label}：總量 {ratio * 100 - 100:+.0f}%、"
+            f"死亡 {st.mean(r['deaths'] for r in rr):.2f}、破產 {sum(r['broke'] for r in rr)}，{'可用' if ok else '淘汰'}")
+        if ok:
+            cand[(kind, f)].append((label, sp, rr))
+    chosen = {}
+    for kind in ("hand", "net"):
+        pools = [cand[(kind, f)] for f in FLAVORS]
+        if not all(pools):
+            say(f"{'網路' if kind == 'net' else '手寫'}：有口味沒有守得住總量的版本，沒法組合")
+            continue
+        combos = []
+        for combo in itertools.product(*pools):
+            acc = _cv_acc({f: _per(c[2]) for f, c in zip(FLAVORS, combo)})
+            combos.append((min(acc.values()), st.mean(acc.values()), combo, acc))
+        combos.sort(key=lambda t: (-t[0], -t[1]))
+        mn, mean, combo, acc = combos[0]
+        chosen[kind] = {f: {"label": c[0], "spec": c[1]} for f, c in zip(FLAVORS, combo)}
+        say(f"{'網路' if kind == 'net' else '手寫'}挑出：" + "；".join(f"{FLAVOR_ZH[f]} {c[0]} 猜對 {acc[f] * 100:.0f}%"
+                                                                   for f, c in zip(FLAVORS, combo)))
+    if weights_path and "net" in chosen:
+        with open(weights_path, "w", encoding="utf-8") as fh:
+            fh.write('"""潮汐第 2 支訓練出來的三份權重（rpg/tidenet.py 的網路；由 tidestats.pick_report 寫出，不要手改）。"""\n\n')
+            fh.write("WEIGHTS = {\n")
+            for f in FLAVORS:
+                fh.write(f"    {f!r}: {json.dumps(chosen['net'][f]['spec'][1]['net'])},\n")
+            fh.write("}\n")
+    return chosen
+
+
+def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: int = 120, jobs: int = 4,
+                 out=None) -> list[str]:
+    """最後驗證（這批種子只測一次）：沒有潮汐、手寫三份、網路三份並排；中心用挑選批求。"""
+    seeds, pick_seeds = list(seeds), list(pick_seeds)
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    kinds = [k for k in ("hand", "net") if k in chosen]
+    specs = [(s, None, None) for s in seeds]
+    for k in kinds:
+        for f in FLAVORS:
+            sch, prm = chosen[k][f]["spec"]
+            specs += [(s, sch, prm) for s in seeds] + [(s, sch, prm) for s in pick_seeds]
+    res = _pool_runs(specs, days, jobs)
+    n, m = len(seeds), len(pick_seeds)
+    off = res[:n]
+    val, trn = {}, {}
+    i = n
+    for k in kinds:
+        for f in FLAVORS:
+            val[(k, f)] = res[i:i + n]
+            trn[(k, f)] = res[i + n:i + n + m]
+            i += n + m
+    say(f"最後驗證：種子 {seeds[0]}～{seeds[-1]}（{n} 局，只測這一次）；分類中心用挑選批 {pick_seeds[0]}～{pick_seeds[-1]}")
+    for k in kinds:
+        say(f"  {'手寫' if k == 'hand' else '網路'}：" + "；".join(f"{FLAVOR_ZH[f]} {chosen[k][f]['label']}" for f in FLAVORS))
+    for d in (days, 60, 30):
+        say(f"\n【{d} 天】" + ("（驗收）" if d == days else "（參考：同一局的前段）"))
+        offc = _cut(off, d)
+        for key, name in (("daily", "舊指標（衝突＋意外）"), ("wide", "新指標（連日常事）")):
+            b = summarize(offc, key)
+            bm = b["total"]["mean"]
+            say(f"  {name}，沒有潮汐：total {_fmt(b, 'total')}")
+            for k in kinds:
+                tr = {f: _per(_cut(trn[(k, f)], d), key) for f in FLAVORS}
+                te = {f: _per(_cut(val[(k, f)], d), key) for f in FLAVORS}
+                r = classify(tr, te)
+                parts = []
+                for f in FLAVORS:
+                    s = summarize(_cut(val[(k, f)], d), key)
+                    ratio = s["total"]["mean"] / bm
+                    lo, hi = TOTAL_BAND[f]
+                    parts.append(f"{FLAVOR_ZH[f]} 猜對 {r['acc'][f] * 100:.0f}%、總量 {ratio * 100 - 100:+.0f}%"
+                                 f"（{'限制內' if lo <= ratio <= hi else '超出'}）")
+                say(f"    {'手寫' if k == 'hand' else '網路'}：" + "；".join(parts))
+                if d == days and key == "daily":
+                    for f in FLAVORS:
+                        s = summarize(val[(k, f)])
+                        say(f"      {FLAVOR_ZH[f]}：" + "、".join(f"{x} {_fmt(s, x)}" for x in ("total",) + SHAPE))
+    say("\n—— 120 天：死亡、最長一串、經濟（走街貨郎） ——")
+    say(f"  沒有潮汐：死亡 {st.mean(r['deaths'] for r in off):.2f}、最長一串 {_fmt(summarize(off), 'chain')}")
+    say("    " + _econ_line(off))
+    for k in kinds:
+        for f in FLAVORS:
+            rr = val[(k, f)]
+            say(f"  {'手寫' if k == 'hand' else '網路'} {FLAVOR_ZH[f]}：死亡 {st.mean(r['deaths'] for r in rr):.2f}、"
+                f"最長一串 {_fmt(summarize(rr), 'chain')}")
+            say("    " + _econ_line(rr))
+    return lines
