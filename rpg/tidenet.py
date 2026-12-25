@@ -23,6 +23,7 @@ N_IN = len(INPUTS) + 4                          # ＋四格記憶
 N_HID = 8
 N_OUT = len(FAM) + 4                            # 三個倍率（相對 ×1 的格數）＋明天的四格記憶
 WMAX = 8
+HB = 4                                          # 隱藏層偏置的倍數（偏置 −8～8 → −32～32）
 
 
 def blank() -> dict:
@@ -41,14 +42,14 @@ def inputs(obs: dict, mem: list, day_k: int) -> list[int]:
 
 
 def forward(net: dict, x: list[int]) -> tuple[list[int], list[int]]:
-    """整數前饋：隱藏層夾在 0～15；輸出前三個是倍率格數（8＝×1，夾在 4～16），後四個是記憶（0～15）。"""
+    """整數前饋（重練版）：隱藏層夾在 0～15；輸出前三個是倍率格數（8＝×1，夾在 4～16），後四個是記憶（0～15）。"""
     h = []
     for row, b in zip(net["w1"], net["b1"]):
-        s = sum(a * v for a, v in zip(row, x)) + b * 4
-        h.append(max(0, min(15, s >> 3)))
+        s = sum(a * v for a, v in zip(row, x)) + b * HB
+        h.append(max(0, min(15, s)))          # 隱藏層不縮：一格輸入就能翻過門檻（模仿「安靜幾天以上」這種分界要夠陡）
     out = []
     for row, b in zip(net["w2"], net["b2"]):
-        out.append((sum(a * v for a, v in zip(row, h)) + b * 4) >> 4)
+        out.append((sum(a * v for a, v in zip(row, h)) + b * 4) >> 3)
     mults = [max(tide.LO, min(tide.HI, tide.STEP + o)) for o in out[:len(FAM)]]
     mem = [max(0, min(15, o)) for o in out[len(FAM):]]
     return mults, mem
@@ -134,3 +135,40 @@ def mutate_live(net, rng, tries: int = 50) -> dict:
 def train_rng(tag: str) -> _random.Random:
     """訓練自己的亂數（只用在產生候選權重，跟世界無關）。"""
     return _random.Random(int(hashlib.sha256(f"tidenet:{tag}".encode()).hexdigest()[:12], 16))
+
+
+# ---------------- 模仿手寫推法（重練第一步：先學會手寫已經會的，再往上練） ----------------
+def rollout(net: dict, seq: list) -> list[list[int]]:
+    """seq：[(鎮況, 第幾天)]，照順序跑網路（記憶自己往下帶），回傳每天三類的格數。"""
+    mem = [0, 0, 0, 0]
+    out = []
+    for obs, k in seq:
+        m, mem = forward(net, inputs(obs, mem, k))
+        out.append(m)
+    return out
+
+
+def imitation_loss(net: dict, data: list) -> tuple[int, int]:
+    """data：[(seq, 手寫每天的格數)]。回傳（差的格數總和, 三類都一模一樣的天數）。"""
+    err = same = 0
+    for seq, target in data:
+        for m, t in zip(rollout(net, seq), target):
+            d = sum(abs(a - b) for a, b in zip(m, t))
+            err += d
+            same += d == 0
+    return err, same
+
+
+def imitate(data: list, steps: int = 4000, tag: str = "imitate", start: dict | None = None, log=None) -> dict:
+    """爬山法：一次改幾個權重，差的格數不變大就留下。只用記下來的鎮況重跑網路，不跑世界，很快。"""
+    rng = train_rng(tag)
+    best = copy(start) if start else blank()
+    be, bs = imitation_loss(best, data)
+    for i in range(steps):
+        cand = mutate(best, rng, rng.randint(1, 3))
+        e, s = imitation_loss(cand, data)
+        if e <= be:
+            best, be, bs = cand, e, s
+        if log and i % 500 == 0:
+            log(i, be, bs)
+    return best
