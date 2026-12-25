@@ -545,7 +545,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
     if t == "rescue":
         return f"{g('helper')}替{g('target')}擋下了{g('attacker')}。"
     if t == "tension":
-        return fill(TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"))
+        return fill(TENSION_TEXT.get(d.get("arc"), TENSION_TEXT["luck"]), who=g("who"), a=g("a"), b=g("b"),
+                    over=d.get("over", ""))
     if t == "invited":
         return f"{g('host')}請{g('guest')}到家裡吃了頓飯。"
     if t == "vouch":
@@ -715,7 +716,9 @@ ATTITUDE_BANDS = [
 # 風聲（bonds.update_arcs 長出來的 tension 事實）：只說「事情在升溫」，不說底細
 TENSION_TEXT = {
     "luck": "{who}這陣子接二連三地出事，街坊都說，再這樣下去人要撐不住了。",
-    "feud": "{a}跟{b}之間越鬧越僵，街坊都說遲早要出事。",
+    # 只說街坊看得到的：為了哪一類事結的梁子、兩人現在怎樣；不替世界預言「遲早要出事」（多半不會發生）
+    "feud": "{a}跟{b}{over}結了梁子，碰了面都不打招呼。",
+    "feud_eased": "{a}跟{b}之間那點過節，近來像是淡了。",
     "secret": "{who}有件事，私底下已經好幾個人在傳了。",
 }
 

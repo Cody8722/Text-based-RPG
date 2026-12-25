@@ -608,7 +608,7 @@ def steal_targets(w, n):
     out = []
     for pid, p in w.properties.items():
         owner = p["owner"]
-        if owner == n["id"] or owner not in w.npcs or w.npcs[owner]["status"] == "dead":
+        if owner == n["id"] or not w.in_town(owner):        # 離開鎮上的人錢跟著人走了，偷不到
             continue
         # 看的是「覺得對方有錢」，不是對方錢包裡的真實數字
         guess = mind.perceived_wealth(w, n["id"], owner)
@@ -647,6 +647,8 @@ def r_steal(w, n):
     pct = 60 - alert + (5 - tr(n, "honesty")) * 2
     # 偷到玩家頭上：同樣的亂數，另外記進隱藏的擲骰日誌
     success = w.roll_logged("stolen_from", pct, "skill", thief=n["id"]) if victim == "player" else w.roll(pct, "skill")
+    if success and w.money(victim) <= 0:
+        return          # 得手了才發現錢匣是空的：沒東西可拿，也就沒有失竊這回事（世界規矩，不擲骰）
     amount = max(5, int(w.money(victim) * w.rng.uniform(0.12, 0.3)))
     amount = min(amount, 90)
     if success:

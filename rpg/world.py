@@ -37,6 +37,8 @@ def clamp(v, lo, hi):
 
 # 機率的性質與大概的範圍（%）。數字是紀律，不是每件事都要頂到邊：每件事在範圍裡各自定。
 # 一件事真的要範圍外的數字（例如欠帳不還的人借得到錢的機會可以低於 5），在擲骰那一行給 lo／hi，並寫為什麼。
+GONE_STATUSES = ("dead", "fled", "away")   # 不在鎮上：死了、跑了、出遠門（行商）
+
 ROLL_KINDS = {
     "choice": (5, 95),     # 人的日常選擇：出門、買賣、閒聊、肯不肯借、還不還
     "risk": (1, 60),       # 違規或冒險的選擇：偷、說謊、栽贓、開私店、收賄；看身分和處境，有正當身分、會失去很多的人偏低
@@ -190,6 +192,12 @@ class World:
     def active(self, npc_id: str) -> bool:
         n = self.npcs.get(npc_id)
         return bool(n) and n["status"] in ("normal", "jailed")
+
+    def in_town(self, npc_id: str) -> bool:
+        """人還在鎮上（活著、沒跑、沒出遠門；被關著也算在鎮上）。挑「誰的錢、誰的生意、誰知道」時用：
+        離開的人帶著自己的錢走了，鎮上的人碰不到他。"""
+        n = self.npcs.get(npc_id)
+        return bool(n) and n["status"] not in GONE_STATUSES
 
     def free(self, npc_id: str) -> bool:
         """在鎮上、可以自由行動（沒被關、沒死、沒走）。"""

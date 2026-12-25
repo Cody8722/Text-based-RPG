@@ -670,7 +670,8 @@ def check_collapse(w: World):
     # 在藥鋪醒來：人就在這裡，這地方從此認得（不然之後從這裡走出去，回頭卻找不到路）
     p.setdefault("visits", {})["pharmacy"] = [w.clock, w.period in NIGHT_PERIODS]
     p["health"] = 35
-    sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。錢袋輕了一大半——少了{lost}文。")
+    purse = f"錢袋輕了一大半——少了{lost}文。" if lost > 0 else "你摸了摸錢袋，裡頭本來就沒幾個錢，倒也沒少什麼。"
+    sim.beat(w, "action", f"你在濟世堂的竹床上醒來，渾身痠痛。{T.seen_name(w, 'bai')}說是有人把你抬來的。{purse}")
 
 
 def do_move(w: World, dest: str, gated: bool = False, before: int = 0, goal: str | None = None):
@@ -1306,7 +1307,7 @@ def steal_victim(w: World, loc: str) -> str | None:
     if loc not in STEAL_PLACES:
         return None
     owners = [pr["owner"] for pr in w.properties.values() if pr["place"] == loc and pr["owner"] in w.npcs]
-    victim = next((o for o in owners if w.npcs[o]["status"] != "dead" and w.money(o) >= 10), None)
+    victim = next((o for o in owners if w.in_town(o) and w.money(o) >= 10), None)
     if victim and w.period in NIGHT_PERIODS and loc not in NIGHT_VENUES and victim not in w.present_npcs(loc):
         return None
     return victim
@@ -1746,10 +1747,12 @@ HUNGER = ["你的肚子餓得咕咕叫。身上的錢已經不夠吃一頓飯了
           "餓了好幾天，眼前一陣一陣發黑。再這樣下去撐不了多久。", "你已經記不得上一頓飽飯是什麼時候了，手腳都在發軟。"]
 WAIT_TEXT = [scenery.when("你找了個地方站著，看著來來往往的人。", lo=scenery.BUSY),
              scenery.when("你倚著牆，看了好一會兒人來人往。", lo=scenery.BUSY),
-             scenery.when("你靠在簷下，數著過往的人，前後也沒幾個。", lo=scenery.FEW, hi=scenery.FEW),
+             scenery.when("你靠在簷下，數著過往的人，前後也沒幾個。", lo=scenery.FEW, hi=scenery.FEW, indoor=False),
+             scenery.when("你揀了個靠牆的位子坐著，看進進出出的人，前後也沒幾個。", lo=scenery.FEW, hi=scenery.FEW, indoor=True),
              scenery.when("你找了個角落待著，四下一個人也沒有，只有風聲。", hi=scenery.EMPTY, night=False),
              scenery.when("你縮在暗處等著，四下黑漆漆的，一點人聲也沒有。", hi=scenery.EMPTY, night=True),
-             "你找了塊石階坐下，讓時間慢慢過去。", "你什麼也沒做，只是聽著周圍的聲音。"]
+             scenery.when("你找了塊石階坐下，讓時間慢慢過去。", indoor=False),
+             scenery.when("你找了張條凳坐下，讓時間慢慢過去。", indoor=True), "你什麼也沒做，只是聽著周圍的聲音。"]
 LEAVE_TEXT = ["{n}說還有事要忙，先走了。", "{n}看了看天色，匆匆走了。", "{n}朝你點點頭，轉身走開了。", "{n}被人叫走了。"]
 LOOK_OPEN = ["你四處看了看。", "你環顧四周。", "你打量著這裡的人。"]
 LOOK_SAME = ["你又看了一圈，跟剛才差不多。", "四周沒什麼變化。", "還是那幾個人，各做各的。"]

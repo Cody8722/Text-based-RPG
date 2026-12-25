@@ -984,7 +984,7 @@ def record(w, verb, host, tid, mod, effects, contact, magnitude, truth_data=None
     ev = {"actor": "player", "host": host, "thing": tid, "verb": verb, "modality": mod, "effects": list(effects),
           "contact": contact, "magnitude": magnitude}
     for who in ["player"] + ([host] if host else []) + watchers:
-        if who != "player" and (who not in w.npcs or w.npcs[who]["status"] == "dead"):
+        if who != "player" and not w.in_town(who):
             continue
         w.learn(who, fid, "self" if who in ("player", host) else "witness", view=views.perceive(w, who, ev))
     if verb != "examine":
