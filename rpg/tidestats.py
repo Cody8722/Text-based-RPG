@@ -893,6 +893,9 @@ def train_nets(gens: int = 8, lam: int = 6, init: int = 10, seeds=TRAIN_SEEDS, d
     return {"best": best, "hist": hist, "log": log}
 
 
+KIND_ZH = {"hand": "手寫", "imit": "只模仿的網路", "net": "往上練的網路"}
+
+
 def pick_report(state_path: str, seeds=PICK_SEEDS, days: int = 120, jobs: int = 4, keep: int = 3, out=None,
                 weights_path: str | None = None) -> dict:
     """挑選批：網路每種口味拿最後 keep 次換上的版本，手寫推法拿第三輪那六組（只推三類、不推衝擊），
@@ -913,8 +916,12 @@ def pick_report(state_path: str, seeds=PICK_SEEDS, days: int = 120, jobs: int = 
     say(f"挑選種子 {seeds[0]}～{seeds[-1]}（{len(seeds)} 局 × {days} 天）；沒有潮汐 一局 {bt:.1f} 件")
     specs, names = [], []
     for f in FLAVORS:
+        for h in S["hist"][f]:                    # 只模仿、沒往上練的那份（gen −1）另外一組，才看得出往上練有沒有用
+            if h["gen"] < 0:
+                names.append(("imit", f, "只模仿", ("net", {"net": h["net"], "fam": NET_FAM})))
+                break
         picked, seen = [], set()
-        for h in reversed(S["hist"][f]):          # 換上時分數相同的多半是改不到世界的突變：每個分數只留最新的一份
+        for h in reversed([h for h in S["hist"][f] if h["gen"] >= 0]):          # 換上時分數相同的多半是改不到世界的突變：每個分數只留最新的一份
             sc = round(h["score"], 4)
             if sc not in seen:
                 seen.add(sc)
@@ -928,21 +935,23 @@ def pick_report(state_path: str, seeds=PICK_SEEDS, days: int = 120, jobs: int = 
     for _, _, _, (sch, prm) in names:
         specs += [(s, sch, prm) for s in seeds]
     res = _pool_runs(specs, days, jobs)
-    cand = {("net", f): [] for f in FLAVORS} | {("hand", f): [] for f in FLAVORS}
+    cand = {(k, f): [] for k in KIND_ZH for f in FLAVORS}
     for i, (kind, f, label, sp) in enumerate(names):
         rr = res[i * len(seeds):(i + 1) * len(seeds)]
         ratio = st.mean(sum(r["daily"]) for r in rr) / bt
         lo, hi = SAFE_BAND[f]
         ok = lo <= ratio <= hi and not any(r["broke"] for r in rr)
-        say(f"  {'網路' if kind == 'net' else '手寫'} {FLAVOR_ZH[f]} {label}：總量 {ratio * 100 - 100:+.0f}%、"
+        say(f"  {KIND_ZH[kind]} {FLAVOR_ZH[f]} {label}：總量 {ratio * 100 - 100:+.0f}%、"
             f"死亡 {st.mean(r['deaths'] for r in rr):.2f}、破產 {sum(r['broke'] for r in rr)}，{'可用' if ok else '淘汰'}")
         if ok:
             cand[(kind, f)].append((label, sp, rr))
     chosen = {}
-    for kind in ("hand", "net"):
+    for kind in KIND_ZH:
         pools = [cand[(kind, f)] for f in FLAVORS]
+        if not any(pools):
+            continue
         if not all(pools):
-            say(f"{'網路' if kind == 'net' else '手寫'}：有口味沒有守得住總量的版本，沒法組合")
+            say(f"{KIND_ZH[kind]}：有口味沒有守得住總量的版本，沒法組合")
             continue
         combos = []
         for combo in itertools.product(*pools):
@@ -951,14 +960,15 @@ def pick_report(state_path: str, seeds=PICK_SEEDS, days: int = 120, jobs: int = 
         combos.sort(key=lambda t: (-t[0], -t[1]))
         mn, mean, combo, acc = combos[0]
         chosen[kind] = {f: {"label": c[0], "spec": c[1]} for f, c in zip(FLAVORS, combo)}
-        say(f"{'網路' if kind == 'net' else '手寫'}挑出：" + "；".join(f"{FLAVOR_ZH[f]} {c[0]} 猜對 {acc[f] * 100:.0f}%"
+        say(f"{KIND_ZH[kind]}挑出：" + "；".join(f"{FLAVOR_ZH[f]} {c[0]} 猜對 {acc[f] * 100:.0f}%"
                                                                    for f, c in zip(FLAVORS, combo)))
-    if weights_path and "net" in chosen:
+    wk = "net" if "net" in chosen else "imit"
+    if weights_path and wk in chosen:
         with open(weights_path, "w", encoding="utf-8") as fh:
             fh.write('"""潮汐第 2 支訓練出來的三份權重（rpg/tidenet.py 的網路；由 tidestats.pick_report 寫出，不要手改）。"""\n\n')
             fh.write("WEIGHTS = {\n")
             for f in FLAVORS:
-                fh.write(f"    {f!r}: {json.dumps(chosen['net'][f]['spec'][1]['net'])},\n")
+                fh.write(f"    {f!r}: {json.dumps(chosen[wk][f]['spec'][1]['net'])},\n")
             fh.write("}\n")
     return chosen
 
@@ -974,7 +984,7 @@ def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: i
         if out:
             print(x, file=out, flush=True)
 
-    kinds = [k for k in ("hand", "net") if k in chosen]
+    kinds = [k for k in KIND_ZH if k in chosen]
     specs = [(s, None, None) for s in seeds]
     for k in kinds:
         for f in FLAVORS:
@@ -992,7 +1002,7 @@ def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: i
             i += n + m
     say(f"最後驗證：種子 {seeds[0]}～{seeds[-1]}（{n} 局，只測這一次）；分類中心用挑選批 {pick_seeds[0]}～{pick_seeds[-1]}")
     for k in kinds:
-        say(f"  {'手寫' if k == 'hand' else '網路'}：" + "；".join(f"{FLAVOR_ZH[f]} {chosen[k][f]['label']}" for f in FLAVORS))
+        say(f"  {KIND_ZH[k]}：" + "；".join(f"{FLAVOR_ZH[f]} {chosen[k][f]['label']}" for f in FLAVORS))
     for d in (days, 60, 30):
         say(f"\n【{d} 天】" + ("（驗收）" if d == days else "（參考：同一局的前段）"))
         offc = _cut(off, d)
@@ -1011,7 +1021,7 @@ def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: i
                     lo, hi = TOTAL_BAND[f]
                     parts.append(f"{FLAVOR_ZH[f]} 猜對 {r['acc'][f] * 100:.0f}%、總量 {ratio * 100 - 100:+.0f}%"
                                  f"（{'限制內' if lo <= ratio <= hi else '超出'}）")
-                say(f"    {'手寫' if k == 'hand' else '網路'}：" + "；".join(parts))
+                say(f"    {KIND_ZH[k]}：" + "；".join(parts))
                 if d == days and key == "daily":
                     for f in FLAVORS:
                         s = summarize(val[(k, f)])
@@ -1022,7 +1032,7 @@ def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: i
     for k in kinds:
         for f in FLAVORS:
             rr = val[(k, f)]
-            say(f"  {'手寫' if k == 'hand' else '網路'} {FLAVOR_ZH[f]}：死亡 {st.mean(r['deaths'] for r in rr):.2f}、"
+            say(f"  {KIND_ZH[k]} {FLAVOR_ZH[f]}：死亡 {st.mean(r['deaths'] for r in rr):.2f}、"
                 f"最長一串 {_fmt(summarize(rr), 'chain')}")
             say("    " + _econ_line(rr))
     return lines
@@ -1040,16 +1050,20 @@ TEACHER = {"calm": ("space", {"gap": 2, "low": 4, "high": 10}),        # 上一�
 def _imitate_job(args):
     from . import tidenet
 
-    f, fit, steps, start = args
-    lines = []
-    net = tidenet.imitate(fit, steps, tag=f"imitate:{f}" + (":more" if start else ""), start=start,
-                          log=lambda i, e, s: lines.append((i, e, s)))
-    return f, net, lines
+    f, i, fit, test, steps, start = args
+    if start is None and i > 0:                # 第 0 個起點從全零開始，其他從不同的隨機權重開始
+        start = tidenet.random_net(tidenet.train_rng(f"imitate-start:{f}:{i}"))
+    net = tidenet.imitate(fit, steps, tag=f"imitate:{f}:{i}", start=start)
+    e, same = tidenet.imitation_loss(net, test)
+    nd = sum(len(t) for _, t in test)
+    fe, _ = tidenet.imitation_loss(net, fit)
+    return f, i, net, same / nd, e / nd / 3, fe
 
 
-def imitate_report(seeds=TRAIN2_SEEDS, days: int = 120, jobs: int = 4, steps: int = 4000, out=None,
-                   state_path: str | None = None, resume: bool = False) -> dict:
-    """第一步：在訓練種子上跑手寫推法、記下每天的鎮況與倍率；前一半拿來學、後一半只拿來看學得多像。"""
+def imitate_report(seeds=TRAIN2_SEEDS, days: int = 120, jobs: int = 4, steps: int = 6000, out=None,
+                   state_path: str | None = None, starts: int = 4) -> dict:
+    """在訓練種子上跑手寫推法、記下每天的鎮況與倍率；前一半局拿來學、後一半只拿來看像不像。
+    每種口味試 starts 個起點，每個都報，挑最像的；「學像」的標準在 tidenet.LEARNED_SAME／LEARNED_DIFF（跑之前寫定）。"""
     import json
 
     from . import tidenet
@@ -1067,36 +1081,37 @@ def imitate_report(seeds=TRAIN2_SEEDS, days: int = 120, jobs: int = 4, steps: in
         rr = res[i * len(seeds):(i + 1) * len(seeds)]
         data[f] = [([(o, k) for o, k, _ in r["seq"]], [m for _, _, m in r["seq"]]) for r in rr]
     half = len(seeds) // 2
-    say(f"模仿：老師＝手寫推法 " + "；".join(f"{FLAVOR_ZH[f]} {TEACHER[f][0]} {TEACHER[f][1]}" for f in FLAVORS))
-    say(f"資料：訓練種子 {seeds[0]}～{seeds[-1]} 各 {days} 天；前 {half} 局拿來學，後 {len(seeds) - half} 局只拿來看像不像")
-    start = {f: None for f in FLAVORS}
-    if resume:                      # 接著上一段模仿往下爬
-        with open(state_path, encoding="utf-8") as fh:
-            start = json.load(fh)["best"]
-        say("接著上一段模仿往下")
-    args = [(f, data[f][:half], steps, start[f]) for f in FLAVORS]
+    say("模仿：老師＝手寫推法 " + "；".join(f"{FLAVOR_ZH[f]} {TEACHER[f][0]} {TEACHER[f][1]}" for f in FLAVORS))
+    say(f"網路 {tidenet.N_IN}→{tidenet.N_HID}→{tidenet.N_OUT}（輸入多了「第幾天除以 8 的餘數」）；資料：訓練種子 "
+        f"{seeds[0]}～{seeds[-1]} 各 {days} 天，前 {half} 局拿來學、後 {len(seeds) - half} 局只拿來看像不像；每個起點爬 {steps} 步")
+    say(f"學像的標準（跑之前寫定）：沒學過的局裡三類倍率都一模一樣的天數 ≥ {tidenet.LEARNED_SAME * 100:.0f}%，"
+        f"且平均每天每類差 ≤ {tidenet.LEARNED_DIFF} 格")
+    args = [(f, i, data[f][:half], data[f][half:], steps, None) for f in FLAVORS for i in range(starts)]
     if jobs > 1:
         from multiprocessing import Pool
 
-        with Pool(min(jobs, 3)) as p:
-            got = p.map(_imitate_job, args)
+        with Pool(jobs) as p:
+            got = p.map(_imitate_job, args, chunksize=1)
     else:
         got = [_imitate_job(a) for a in args]
-    nets = {}
-    for f, net, lines in got:
-        nets[f] = net
-        for i, e, s in lines:
-            say(f"  {FLAVOR_ZH[f]} 第 {i} 步：差 {e} 格、一模一樣的天數 {s}")
-        n_days = sum(len(t) for _, t in data[f][half:])
-        e, s = tidenet.imitation_loss(net, data[f][half:])
-        e0, s0 = tidenet.imitation_loss(tidenet.blank(), data[f][half:])
-        say(f"【{FLAVOR_ZH[f]}】沒學過的 {len(seeds) - half} 局（{n_days} 天）：三類都跟手寫一模一樣的天數 {s / n_days * 100:.0f}%，"
-            f"平均每天差 {e / n_days / 3:.2f} 格（每格 ×0.125；什麼都不學的全 ×1 網路：{s0 / n_days * 100:.0f}%、{e0 / n_days / 3:.2f} 格）")
+    nets, ok_all = {}, True
+    for f in FLAVORS:
+        mine = [g for g in got if g[0] == f]
+        for _, i, net, same, diff, _fe in mine:
+            ok = same >= tidenet.LEARNED_SAME and diff <= tidenet.LEARNED_DIFF
+            say(f"  {FLAVOR_ZH[f]} 起點 {i}（{'全零' if i == 0 else '隨機權重'}）：一模一樣 {same * 100:.0f}%、每天差 {diff:.2f} 格 → "
+                f"{'學像' if ok else '沒學像'}")
+        best = min(mine, key=lambda g: g[5])        # 挑起點只看學的那一半局（不偷看拿來檢查的那一半）
+        ok = best[3] >= tidenet.LEARNED_SAME and best[4] <= tidenet.LEARNED_DIFF
+        ok_all &= ok
+        nets[f] = best[2]
+        say(f"【{FLAVOR_ZH[f]}】挑起點 {best[1]}：{best[3] * 100:.0f}%、{best[4]:.2f} 格，{'學像' if ok else '沒學像'}")
+    say("三種都學像，可以往上練" if ok_all else "有口味沒學像：照範圍停下")
     if state_path:
         with open(state_path, "w", encoding="utf-8") as fh:
             json.dump({"best": nets, "hist": {f: [{"gen": -1, "net": nets[f], "score": 0}] for f in FLAVORS}, "log": [],
-                       "imitated": True}, fh, ensure_ascii=False)
-    return nets
+                       "imitated": True, "learned": ok_all}, fh, ensure_ascii=False)
+    return {"nets": nets, "learned": ok_all}
 
 
 # ---------------- 平靜為什麼死人變多（只查，不改遊戲行為） ----------------

@@ -18,7 +18,7 @@ import random as _random
 from . import tide
 
 FAM = ["conflict", "mishap", "bustle"]          # 推的三類（鎮外衝擊不推：第三輪量過，推不推只差 2～4 點）
-INPUTS = ("c3", "c7", "m7", "stress", "sick", "overdue", "shock", "prosper", "quiet", "noise", "phase")
+INPUTS = ("c3", "c7", "m7", "stress", "sick", "overdue", "shock", "prosper", "quiet", "noise", "phase", "phase8")
 N_IN = len(INPUTS) + 4                          # ＋四格記憶
 N_HID = 8
 N_OUT = len(FAM) + 4                            # 三個倍率（相對 ×1 的格數）＋明天的四格記憶
@@ -37,7 +37,7 @@ def size(net: dict) -> int:
 
 
 def inputs(obs: dict, mem: list, day_k: int) -> list[int]:
-    o = dict(obs, phase=day_k % 16)
+    o = dict(obs, phase=day_k % 16, phase8=day_k % 8)   # 第幾天除以 16、除以 8 的餘數（Cody 2026-12-25 選 A 補上 8）
     return [int(o[k]) for k in INPUTS] + [int(m) for m in mem]
 
 
@@ -157,6 +157,12 @@ def imitation_loss(net: dict, data: list) -> tuple[int, int]:
             err += d
             same += d == 0
     return err, same
+
+
+# 「學像」的標準（2026-12-25，跑之前寫定）：沒學過的那一半局裡，三類倍率都跟手寫一模一樣的天數 ≥ 90%，
+# 而且平均每天每類差 ≤ 0.25 格（×0.03）。三種口味都要過；多試幾個起點還是過不了就停下回報。
+LEARNED_SAME = 0.90
+LEARNED_DIFF = 0.25
 
 
 def imitate(data: list, steps: int = 4000, tag: str = "imitate", start: dict | None = None, log=None) -> dict:

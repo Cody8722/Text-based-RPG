@@ -126,8 +126,8 @@ rpg/
                   第 2 支（網路）：`--train --state t.json --gens 10`（演化訓練，日誌記每代分數、總量、淘汰原因；`--resume` 接著練）、
                   `--final --state t.json --weights rpg/tide_weights.py`（挑選批 501～540 挑網路與手寫各一組，
                   再在最後驗證批 5001～5100 只測一次並排）
-                  重練：`--imitate --state t.json --steps 4000 [--resume]`（網路模仿 tidestats.TEACHER 的手寫推法，
-                  前一半局學、後一半局看像不像）、`--train --resume --exact`（從模仿的網路往上練；突變先在記下的鎮況上重算，
+                  重練：`--imitate --state t.json --steps 10000 --starts 4`（網路模仿 tidestats.TEACHER 的手寫推法，
+                  前一半局學、後一半局看像不像；每種口味試幾個起點，「學像」標準在 tidenet.LEARNED_*）、`--train --resume --exact`（從模仿的網路往上練；突變先在記下的鎮況上重算，
                   每天倍率都一樣就不跑）、`--deaths`（查平靜死人變多的原因，照死因、送藥與斷藥人日，推力拆開比）
   tidenet.py      潮汐第 2 支的整數小網路：鎮況 11 項＋四格記憶 → 8 → 三個倍率（衝突、意外、出門頻率）＋明天的記憶，
                   權重 −8～8；不擲骰、不讀玩家。排程名 `net`（params `net` 或 `flavor`）；權重在 `tide_weights.py`。
