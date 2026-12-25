@@ -44,7 +44,13 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
         if schedule:
             tide.attach(w, schedule, **(params or {}))
 
+    seq = []
+
     def on_day(w):
+        t = w.flags.get("_tide")
+        if t and t["log"] and t["log"][-1]["day"] == w.day:      # 今天清晨潮汐看到的鎮況與定下的倍率（模仿、篩突變用）
+            e = t["log"][-1]
+            seq.append((e["obs"], w.day - t["start"], [e["m"][f] for f in ("conflict", "mishap", "bustle")]))
         prices.append((market.meal_price(w), market.medicine_price(w)[0], 1 if market.active_shock(w) else 0))
 
     r = econ.run(seed, bg, days, policy, setup=setup, on_day=on_day, keep_world=True, allow_holdout=allow_holdout)
@@ -69,7 +75,7 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
            "npc_money": sum(n["money"] for n in people), "npc_hungry": sum(1 for n in people if n.get("hungry_days", 0) >= 2),
            "npc_broke": sum(1 for n in people if n["money"] < 5),
            "meal": st.mean(p[0] for p in prices) if prices else 0, "med": st.mean(p[1] for p in prices) if prices else 0,
-           "shock_days": sum(p[2] for p in prices)}
+           "shock_days": sum(p[2] for p in prices), "seq": seq}
     if keep_world:
         out["world"] = w
     return out
@@ -766,6 +772,33 @@ def _fit(rows: dict) -> tuple[float, dict, float]:
     return min(acc.values()) + 0.5 * st.mean(acc.values()) + 0.05 * sep, acc, sep
 
 
+def _live_mutants(net, rows, lam, rng, tries: int = 400):
+    """重練第二步：突變後先拿目前這份網路在訓練局裡實際看到的鎮況重算一遍；每一天的倍率都一樣，
+    世界就會一模一樣（世界只靠倍率跟網路互動），不必花一整局去跑。回傳（候選, 篩掉幾個）。"""
+    from . import tidenet
+
+    seqs = [([(o, k) for o, k, _ in r["seq"]], [m for _, _, m in r["seq"]]) for r in rows]
+    whole = all([k for _, k in sq] == list(range(sq[0][1], sq[0][1] + len(sq))) for sq, _ in seqs if sq)
+    out, skipped = [], 0
+    for _ in range(tries):
+        if len(out) >= lam:
+            break
+        c = tidenet.mutate(net, rng)
+        if whole and all(tidenet.rollout(c, sq) == ms for sq, ms in seqs):     # 有漏記的天就不篩（保守）
+            skipped += 1
+            continue
+        out.append(c)
+    return out, skipped
+
+
+def _fit2(rows: dict) -> tuple[float, dict, float]:
+    """重練用的分數：多靠「分離」這種連續的分數（24 局的猜對率一局就差 4 個百分點，容易挑到運氣好的）。"""
+    per = {f: _per(v) for f, v in rows.items()}
+    acc = _cv_acc(per)
+    sep = _sep(per)
+    return min(acc.values()) + 0.5 * st.mean(acc.values()) + 0.5 * sep, acc, sep
+
+
 def _pool_runs(specs, days, jobs):
     """specs：[(種子, 排程, 參數)] → 同順序的結果。"""
     args = [(s, days, sch, prm, "peddler") for s, sch, prm in specs]
@@ -778,7 +811,8 @@ def _pool_runs(specs, days, jobs):
 
 
 def train_nets(gens: int = 8, lam: int = 6, init: int = 10, seeds=TRAIN_SEEDS, days: int = 120, jobs: int = 4,
-               out=None, state_path: str | None = None, resume: bool = False) -> dict:
+               out=None, state_path: str | None = None, resume: bool = False, exact: bool = False,
+               fit=None) -> dict:
     """演化訓練三份網路。每代每種口味做 lam 個突變（第 0 代是 init 個隨機網路），
     跟另外兩種口味目前最好的一起算分；比目前最好的不差就換上。總量超出限制（含餘裕）或有人破產就淘汰。"""
     import json
@@ -806,16 +840,24 @@ def train_nets(gens: int = 8, lam: int = 6, init: int = 10, seeds=TRAIN_SEEDS, d
         with open(state_path, encoding="utf-8") as fh:
             S = json.load(fh)
         best, hist, log = S["best"], S["hist"], S["log"]
-        g0 = 1 + max(e["gen"] for e in log)
+        g0 = 1 + max((e["gen"] for e in log), default=-1)
         res = _pool_runs([(s, "net", {"net": best[f], "fam": NET_FAM}) for f in FLAVORS for s in seeds], days, jobs)
         rows = {f: res[i * len(seeds):(i + 1) * len(seeds)] for i, f in enumerate(FLAVORS)}
-        say(f"接著第 {g0} 代往下（突變一定要改到輸出才拿去跑）；目前分數 {_fit(rows)[0]:.3f}")
+        say(f"接著第 {g0} 代往下；目前分數 {(fit or _fit)(rows)[0]:.3f}（" +
+            "／".join(f"{(fit or _fit)(rows)[1][k] * 100:.0f}" for k in FLAVORS) + "%）")
     for g in range(g0, g0 + gens):
         for f in FLAVORS:
-            cands = [tidenet.random_net(rng) for _ in range(init)] if g == 0 else \
-                [(tidenet.mutate_live if resume else tidenet.mutate)(best[f], rng) for _ in range(lam)]
+            if g == 0 and not resume:
+                cands = [tidenet.random_net(rng) for _ in range(init)]
+            elif exact:
+                cands, skipped = _live_mutants(best[f], rows[f], lam, rng)
+                if skipped:
+                    say(f"  第{g}代 {FLAVOR_ZH[f]}：先篩掉 {skipped} 個在目前這幾局裡改不到任何一天倍率的突變（世界會一模一樣，不必跑）")
+            else:
+                cands = [(tidenet.mutate_live if resume else tidenet.mutate)(best[f], rng) for _ in range(lam)]
             res = _pool_runs([(s, "net", {"net": c, "fam": NET_FAM}) for c in cands for s in seeds], days, jobs)
-            cur, cacc, csep = _fit(rows)
+            fit = fit or _fit
+            cur, cacc, csep = fit(rows)
             pick = None
             lo, hi = SAFE_BAND[f]
             for i, c in enumerate(cands):
@@ -829,7 +871,7 @@ def train_nets(gens: int = 8, lam: int = 6, init: int = 10, seeds=TRAIN_SEEDS, d
                 elif broke:
                     why = f"{broke} 局破產"
                 trial = dict(rows, **{f: rr})
-                sc, acc, sep = _fit(trial) if why is None else (None, None, None)
+                sc, acc, sep = fit(trial) if why is None else (None, None, None)
                 ent = {"gen": g, "flavor": f, "i": i, "ratio": round(ratio, 3), "deaths": deaths, "broke": broke,
                        "score": sc, "acc": acc, "sep": sep, "out": why}
                 log.append(ent)
@@ -983,4 +1025,158 @@ def final_report(chosen: dict, pick_seeds=PICK_SEEDS, seeds=FINAL_SEEDS, days: i
             say(f"  {'手寫' if k == 'hand' else '網路'} {FLAVOR_ZH[f]}：死亡 {st.mean(r['deaths'] for r in rr):.2f}、"
                 f"最長一串 {_fmt(summarize(rr), 'chain')}")
             say("    " + _econ_line(rr))
+    return lines
+
+
+# ================= 網路重練一次（Cody 2026-12-25 選 A）：先模仿手寫，再往上練 =================
+TRAIN2_SEEDS = range(421, 445)        # 24 局：模仿的資料、往上練的打分
+PICK2_SEEDS = range(601, 641)         # 挑選
+FINAL2_SEEDS = range(7001, 7101)      # 最後驗證（只測一次）
+TEACHER = {"calm": ("space", {"gap": 2, "low": 4, "high": 10}),        # 上一輪在挑選批挑出的手寫推法
+           "classic": ("wave", {"period": 8, "hot": 10, "cold": 6}),
+           "random": ("switch", {"p_hot": 2, "hold": 2, "cold": 6})}
+
+
+def _imitate_job(args):
+    from . import tidenet
+
+    f, fit, steps, start = args
+    lines = []
+    net = tidenet.imitate(fit, steps, tag=f"imitate:{f}" + (":more" if start else ""), start=start,
+                          log=lambda i, e, s: lines.append((i, e, s)))
+    return f, net, lines
+
+
+def imitate_report(seeds=TRAIN2_SEEDS, days: int = 120, jobs: int = 4, steps: int = 4000, out=None,
+                   state_path: str | None = None, resume: bool = False) -> dict:
+    """第一步：在訓練種子上跑手寫推法、記下每天的鎮況與倍率；前一半拿來學、後一半只拿來看學得多像。"""
+    import json
+
+    from . import tidenet
+
+    seeds = list(seeds)
+
+    def say(x=""):
+        if out:
+            print(x, file=out, flush=True)
+
+    specs = [(s, sch, dict(prm, fam=NET_FAM)) for f in FLAVORS for sch, prm in [TEACHER[f]] for s in seeds]
+    res = _pool_runs(specs, days, jobs)
+    data = {}
+    for i, f in enumerate(FLAVORS):
+        rr = res[i * len(seeds):(i + 1) * len(seeds)]
+        data[f] = [([(o, k) for o, k, _ in r["seq"]], [m for _, _, m in r["seq"]]) for r in rr]
+    half = len(seeds) // 2
+    say(f"模仿：老師＝手寫推法 " + "；".join(f"{FLAVOR_ZH[f]} {TEACHER[f][0]} {TEACHER[f][1]}" for f in FLAVORS))
+    say(f"資料：訓練種子 {seeds[0]}～{seeds[-1]} 各 {days} 天；前 {half} 局拿來學，後 {len(seeds) - half} 局只拿來看像不像")
+    start = {f: None for f in FLAVORS}
+    if resume:                      # 接著上一段模仿往下爬
+        with open(state_path, encoding="utf-8") as fh:
+            start = json.load(fh)["best"]
+        say("接著上一段模仿往下")
+    args = [(f, data[f][:half], steps, start[f]) for f in FLAVORS]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(min(jobs, 3)) as p:
+            got = p.map(_imitate_job, args)
+    else:
+        got = [_imitate_job(a) for a in args]
+    nets = {}
+    for f, net, lines in got:
+        nets[f] = net
+        for i, e, s in lines:
+            say(f"  {FLAVOR_ZH[f]} 第 {i} 步：差 {e} 格、一模一樣的天數 {s}")
+        n_days = sum(len(t) for _, t in data[f][half:])
+        e, s = tidenet.imitation_loss(net, data[f][half:])
+        e0, s0 = tidenet.imitation_loss(tidenet.blank(), data[f][half:])
+        say(f"【{FLAVOR_ZH[f]}】沒學過的 {len(seeds) - half} 局（{n_days} 天）：三類都跟手寫一模一樣的天數 {s / n_days * 100:.0f}%，"
+            f"平均每天差 {e / n_days / 3:.2f} 格（每格 ×0.125；什麼都不學的全 ×1 網路：{s0 / n_days * 100:.0f}%、{e0 / n_days / 3:.2f} 格）")
+    if state_path:
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump({"best": nets, "hist": {f: [{"gen": -1, "net": nets[f], "score": 0}] for f in FLAVORS}, "log": [],
+                       "imitated": True}, fh, ensure_ascii=False)
+    return nets
+
+
+# ---------------- 平靜為什麼死人變多（只查，不改遊戲行為） ----------------
+def _death_job(args):
+    from . import econ
+
+    seed, days, sched, params = args
+    acc = {"no_med": 0, "sick_days": 0, "bed_days": 0}
+
+    def setup(w):
+        if sched:
+            tide.attach(w, sched, **params)
+
+    def on_day(w):
+        for n in w.npcs.values():
+            if n["status"] != "normal":
+                continue
+            if n.get("bedridden"):
+                acc["bed_days"] += 1
+                if n["medicine_days"] <= 0:
+                    acc["no_med"] += 1
+            elif n["condition"] == "ill":
+                acc["sick_days"] += 1
+                if n["medicine_days"] <= 0:
+                    acc["no_med"] += 1
+
+    r = econ.run(seed, "peddler", days, "work", setup=setup, on_day=on_day, keep_world=True)
+    w = r["world"]
+    start = w.day - days
+    causes, types = {}, {}
+    for f in w.facts.values():
+        if not f.get("truth", True) or tide._has_player(f) or not 0 <= f["day"] - start < days:
+            continue
+        types[f["type"]] = types.get(f["type"], 0) + 1
+        if f["type"] == "death":
+            c = (f.get("data") or {}).get("cause_text", "?")
+            causes[c] = causes.get(c, 0) + 1
+    return {"seed": seed, "causes": causes, "types": types, **acc}
+
+
+def deaths_report(seeds=range(5001, 5101), days: int = 120, jobs: int = 4, out=None) -> list[str]:
+    """平靜（手寫 space）死人變多的原因：照死因分、看送藥與斷藥的人日，再把推力拆開（只推出門頻率／只推衝突意外）。
+    這批種子是上一輪的最後驗證批，這裡只拿來查原因，不拿來驗收。"""
+    lines = []
+
+    def say(x=""):
+        lines.append(x)
+        if out:
+            print(x, file=out, flush=True)
+
+    seeds = list(seeds)
+    sch, prm = TEACHER["calm"]
+    cfgs = [("沒有潮汐", None, None), ("平靜（三類都推）", sch, dict(prm, fam=NET_FAM)),
+            ("平靜只推出門頻率", sch, dict(prm, fam=["bustle"])),
+            ("平靜只推衝突與意外", sch, dict(prm, fam=["conflict", "mishap"]))]
+    args = [(s, days, c[1], c[2]) for c in cfgs for s in seeds]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(jobs) as p:
+            res = p.map(_death_job, args, chunksize=1)
+    else:
+        res = [_death_job(a) for a in args]
+    n = len(seeds)
+    say(f"平靜死人變多：種子 {seeds[0]}～{seeds[-1]}（{n} 局 × {days} 天，走街貨郎；只查原因）")
+    keys = ("medicine", "help_money", "loan", "theft", "fight", "quarrel", "collapse")
+    for i, (name, _, _) in enumerate(cfgs):
+        rr = res[i * n:(i + 1) * n]
+        causes = {}
+        for r in rr:
+            for c, k in r["causes"].items():
+                causes[c] = causes.get(c, 0) + k
+        say(f"\n【{name}】死亡每局 {sum(sum(r['causes'].values()) for r in rr) / n:.2f}；死因（{n} 局合計）：" +
+            "、".join(f"{c} {k}" for c, k in sorted(causes.items(), key=lambda t: -t[1])))
+        say("  每局：" + "、".join(f"{k} {st.mean(r['types'].get(k, 0) for r in rr):.1f}" for k in keys) +
+            f"；臥病人日 {st.mean(r['bed_days'] for r in rr):.1f}、急病人日 {st.mean(r['sick_days'] for r in rr):.1f}、"
+            f"病著卻沒藥的人日 {st.mean(r['no_med'] for r in rr):.1f}")
+        if i:
+            base = res[:n]
+            more = sum(1 for a, b in zip(base, rr) if sum(b["causes"].values()) > sum(a["causes"].values()))
+            less = sum(1 for a, b in zip(base, rr) if sum(b["causes"].values()) < sum(a["causes"].values()))
+            say(f"  跟沒有潮汐同一局比：死得多的局 {more}、死得少的局 {less}")
     return lines

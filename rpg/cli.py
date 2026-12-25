@@ -561,11 +561,22 @@ def cmd_tide(a):
 
     from . import tidestats
 
+    if a.deaths:
+        lines = tidestats.deaths_report(range(a.first_seed, a.first_seed + a.seeds), a.days, a.jobs, out=sys.stdout)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return
+    if a.imitate:
+        tidestats.imitate_report(range(a.first_seed, a.first_seed + a.seeds), a.days, a.jobs, a.steps, out=sys.stdout,
+                                 state_path=a.state or None, resume=a.resume)
+        return
     if a.train or a.pick or a.final:
         st_path = a.state or "tide_train.json"
         if a.train:
             tidestats.train_nets(a.gens, a.lam, a.init, range(a.first_seed, a.first_seed + a.seeds), a.days, a.jobs,
-                                 out=sys.stdout, state_path=st_path, resume=a.resume)
+                                 out=sys.stdout, state_path=st_path, resume=a.resume, exact=a.exact,
+                                 fit=tidestats._fit2 if a.exact else None)
         if a.pick or a.final:
             chosen = tidestats.pick_report(st_path, range(a.pick_first, a.pick_first + a.pick_seeds), a.days, a.jobs,
                                            out=sys.stdout, weights_path=a.weights or None)
@@ -733,6 +744,10 @@ def build_parser() -> argparse.ArgumentParser:
     td.add_argument("--final", action="store_true", help="挑選後在最後驗證批（--check-*）只測一次，網路與手寫並排")
     td.add_argument("--state", default="", help="訓練狀態 JSON 的路徑")
     td.add_argument("--weights", default="", help="把挑出的網路權重寫成這個 .py（例如 rpg/tide_weights.py）")
+    td.add_argument("--deaths", action="store_true", help="查平靜死人變多的原因（只查不改）")
+    td.add_argument("--imitate", action="store_true", help="重練第一步：網路模仿手寫推法（tidestats.TEACHER），寫進 --state")
+    td.add_argument("--steps", type=int, default=4000)
+    td.add_argument("--exact", action="store_true", help="重練：突變先在記下的鎮況上重算，改不到倍率的不跑；分數多看分離")
     td.add_argument("--resume", action="store_true", help="接著 --state 裡上一段訓練往下")
     td.add_argument("--gens", type=int, default=8)
     td.add_argument("--lam", type=int, default=6)

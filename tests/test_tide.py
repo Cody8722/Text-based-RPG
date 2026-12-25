@@ -231,3 +231,31 @@ class NetTests(unittest.TestCase):
             self.assertEqual(len(net["w2"]), tidenet.N_OUT)
         r = tidestats.run(4, 4, "net", {"flavor": "classic", "fam": tidestats.NET_FAM})
         self.assertEqual(len(r["daily"]), 4)
+
+
+class RetrainTests(unittest.TestCase):
+    """網路重練：模仿手寫、篩掉改不到世界的突變。"""
+
+    def test_same_daily_multipliers_means_same_world(self):
+        """篩突變的前提：兩份網路在同一局每天給的倍率都一樣，世界就一模一樣。"""
+        a = tidenet.mutate(tidenet.random_net(tidenet.train_rng("r1")), tidenet.train_rng("r2"), 10)
+        ra = tidestats.run(12, 6, "net", {"net": a, "fam": tidestats.NET_FAM}, keep_world=True)
+        seq = [(o, k) for o, k, _ in ra["seq"]]
+        rng = tidenet.train_rng("r3")
+        for _ in range(200):
+            b = tidenet.mutate(a, rng)
+            if tidenet.rollout(b, seq) == [m for _, _, m in ra["seq"]] and tidenet.differs(a, b):
+                rb = tidestats.run(12, 6, "net", {"net": b, "fam": tidestats.NET_FAM}, keep_world=True)
+                self.assertEqual(ra["daily"], rb["daily"])
+                for r in (ra, rb):              # 權重本身存在 _tide 裡，當然不一樣；其他全部要一樣
+                    r["world"].flags["_tide"]["params"].pop("net")
+                self.assertEqual(ra["world"].state_hash(), rb["world"].state_hash())
+                return
+        self.skipTest("沒找到不改倍率的突變")
+
+    def test_imitate_never_gets_worse(self):
+        r = tidestats.run(13, 12, "space", {"gap": 2, "low": 4, "high": 10, "fam": tidestats.NET_FAM})
+        data = [([(o, k) for o, k, _ in r["seq"]], [m for _, _, m in r["seq"]])]
+        e0, _ = tidenet.imitation_loss(tidenet.blank(), data)
+        net = tidenet.imitate(data, 200, tag="test")
+        self.assertLessEqual(tidenet.imitation_loss(net, data)[0], e0)
