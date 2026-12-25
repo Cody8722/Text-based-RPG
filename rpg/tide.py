@@ -56,9 +56,12 @@ HOOKS = {"risk": ("conflict", 60.0), "quarrel": ("conflict", None), "collapse": 
 # 只有開發者指令掛得上（`python -m rpg.cli play --tide 口味`、除錯模式的 POST /api/debug/tide）；
 # 正常玩時照樣關著，玩家選不到，畫面與選單都不顯示口味。
 PLAY_FAM = ("conflict", "mishap", "bustle")
-PLAY_FLAVORS = {"calm": ("space", {"gap": 2, "low": 4, "high": 10}),
-                "classic": ("wave", {"period": 8, "hot": 10, "cold": 6}),
-                "random": ("switch", {"p_hot": 2, "hold": 2, "cold": 5})}   # 冷的一端 6→5：總量壓回 15% 內
+# 2026-12-25 換尺重調（Cody 選 A）：改看玩家第一次看到／聽到的事（tidestats.seen_daily）。平靜、隨機的空檔太長
+# → 加 guard（鎮上連著幾天沒衝突就推到最熱，見 day_hook）；經典看不出起伏 → 9 天一波、冷熱拉開。
+# 上一版：平靜 space{gap2,low4,high10}、經典 wave{period8,hot10,cold6}、隨機 switch{p_hot2,hold2,cold5}。
+PLAY_FLAVORS = {"calm": ("space", {"gap": 3, "low": 5, "high": 14, "guard": 5}),
+                "classic": ("wave", {"period": 9, "hot": 12, "cold": 4}),
+                "random": ("switch", {"p_hot": 2, "hold": 2, "cold": 5, "guard": 7})}
 
 
 def attach_flavor(w, flavor: str):
@@ -194,6 +197,9 @@ def day_hook(w):
     _tally(w, st)
     obs = observe(w)
     out = dict(SCHEDULES[st["driver"]](w, st, obs))
+    g = st["params"].get("guard")
+    if g and obs["quiet"] >= g:                      # 久旱：鎮上連著好幾天沒有衝突，各類推到最熱（只是倍率，照樣各自擲骰）
+        out = _both(HI, st)
     out.update(st["params"].get("fix", {}))          # 其他類固定在某個倍率（例如推「接著發生」時，起頭照舊 ×1）
     for f in FAMILIES:
         st["m"][f] = max(LO, min(HI, int(out.get(f, STEP))))

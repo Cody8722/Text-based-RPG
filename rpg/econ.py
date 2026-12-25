@@ -244,7 +244,8 @@ def choose(w, policy: str, state: dict) -> str:
 
 def run(seed: int, background: str, days: int = 60, policy: str = "work", skills=(), allow_holdout: bool = False,
         setup=None, on_day=None, keep_world: bool = False) -> dict:
-    """setup(w)：開局後、第一步前呼叫一次；on_day(w)：每換一天呼叫一次（給量測工具用，例如潮汐；預設都不用）。"""
+    """policy 可以是函式 policy(w, state) → 動作 id（量測工具自己的腳本玩家，例如潮汐的「到處走、跟人聊」）。
+    setup(w)：開局後、第一步前呼叫一次；on_day(w)：每換一天呼叫一次（給量測工具用，例如潮汐；預設都不用）。"""
     from . import holdout, player as P
     from .world import new_world
 
@@ -262,7 +263,7 @@ def run(seed: int, background: str, days: int = 60, policy: str = "work", skills
     while w.day - start_day < days and steps < days * 120:
         steps += 1
         before = w.player["money"]
-        aid = choose(w, policy, state)
+        aid = policy(w, state) if callable(policy) else choose(w, policy, state)
         try:
             P.perform(w, aid)
         except P.ActionError:

@@ -34,6 +34,55 @@ WIDE = TYPES + DAILY_TYPES
 OFFICIAL = ("guard", "collector", "lender", "landlord", "owner")     # 這些角色天天碰上一堆事，不拿來把事串成一串
 
 
+def mingle(seed: int):
+    """新尺用的腳本玩家（比 econ 的 work 像真人）：白天一半時候照老實過日子做工、吃飯，另一半到處走、
+    碰到人就聊兩句、問問近來的事；夜裡、被事情找上門、被關照 frugal。玩家的選擇用自己的亂數，不碰 world.rng。"""
+    import random as _r
+
+    from . import econ
+    from . import player as P
+    from .content.locations import NIGHT_PERIODS
+
+    rng = _r.Random(seed * 31 + 7)
+
+    def choose(w, state):
+        if w.pending or P.jailed(w) or w.period in NIGHT_PERIODS:
+            a = econ.choose(w, "frugal", state)
+            if not w.pending and state.get("gate_night") == w.day and a.startswith("move:"):
+                # 今晚已經在坊門前碰過壁：econ 的老實腳本少數地方會在門前來回，這裡就地等天亮
+                ids = [x["id"] for x in P.available_actions(w)]
+                return "sleep_rough" if "sleep_rough" in ids else "wait"
+            return a
+        ids = [a["id"] for a in P.available_actions(w)]
+        who = w.player.get("talking_to")
+        if who:
+            said = state.setdefault("said", set())
+            for k in ("ask_news", "chat"):
+                if k in ids and (who, k) not in said:
+                    said.add((who, k))
+                    return k
+            return "end_talk" if "end_talk" in ids else ids[-1]
+        for k in ("eat", "alms_gruel"):
+            if k in ids:
+                return k
+        if state.get("m_day") != w.day:
+            state["m_day"], state["talked"] = w.day, set()
+            state.pop("said", None)
+        if rng.random() < 0.5:
+            return econ.choose(w, "work", state)
+        talks = [i for i in ids if i.startswith("talk:") and i not in state["talked"]]
+        if talks:
+            t = rng.choice(talks)
+            state["talked"].add(t)
+            return t
+        moves = [i for i in ids if i.startswith("move:")]
+        if moves and rng.random() < 0.4:
+            return rng.choice(moves)
+        return "wait"
+
+    return choose
+
+
 def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | None = None,
         bg: str = "peddler", policy: str = "work", keep_world: bool = False, allow_holdout: bool = False) -> dict:
     from . import econ, market
@@ -60,7 +109,7 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
             if n["medicine_days"] <= 0:
                 care["no_med"] += 1
 
-    r = econ.run(seed, bg, days, policy, setup=setup, on_day=on_day, keep_world=True, allow_holdout=allow_holdout)
+    r = econ.run(seed, bg, days, mingle(seed) if policy == "mingle" else policy, setup=setup, on_day=on_day, keep_world=True, allow_holdout=allow_holdout)
     w = r.pop("world")
     start = w.day - days
     daily, wide, deaths, evs = [0] * days, [0] * days, 0, []
@@ -82,8 +131,9 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
                 wide[k] += 1
             elif f["type"] == "death":
                 deaths += 1
+    seen, seen_own = seen_daily(w, start, days)
     people = [n for n in w.npcs.values() if n["status"] != "dead"]
-    out = {"seed": seed, "daily": daily, "wide": wide, "deaths": deaths, "broke": r["broke_days"] >= 3,
+    out = {"seed": seed, "daily": daily, "seen": seen, "seen_own": seen_own, "wide": wide, "deaths": deaths, "broke": r["broke_days"] >= 3,
            "chain": longest_chain(evs), "money": r["money"], "hungry": r["hungry"],
            "npc_money": sum(n["money"] for n in people), "npc_hungry": sum(1 for n in people if n.get("hungry_days", 0) >= 2),
            "npc_broke": sum(1 for n in people if n["money"] < 5),
@@ -92,6 +142,49 @@ def run(seed: int, days: int = 30, schedule: str | None = None, params: dict | N
     if keep_world:
         out["world"] = w
     return out
+
+
+def _root(w, fid):
+    seen = set()
+    f = w.facts.get(fid)
+    while f and f.get("rumor_of") and f["rumor_of"] in w.facts and f["id"] not in seen:
+        seen.add(f["id"])
+        f = w.facts[f["rumor_of"]]
+    return f
+
+
+def seen_daily(w, start: int, days: int) -> tuple[list[int], list[int]]:
+    """新尺（2026-12-25 Cody 選 A：改量玩家看得到、聽得到的事）：每件衝突／意外（TYPES），玩家第一次知道它的那一天算一件——
+    親眼看到、當場被扯進去、事後聽人說（聽到的是走樣版本也算，對回原本那件事，同一件事只算第一次）。
+    第二個序列只數玩家自己是當事人的那幾件（被偷、被打、跟人吵），另外報、不拿來調。
+    知道的日子讀 player["knows"]（World.learn 記的那一天）；潮汐本身仍然不讀玩家，這只是量。"""
+    first, own = {}, set()
+    for fid, k in w.player.get("knows", {}).items():
+        f = _root(w, fid)
+        if not f or not f.get("truth", True) or f["type"] not in TYPES:
+            continue
+        d = k.get("day", f["day"])
+        if f["id"] not in first or d < first[f["id"]]:
+            first[f["id"]] = d
+        if tide._has_player(f):
+            own.add(f["id"])
+    out, mine = [0] * days, [0] * days
+    for rid, d in first.items():
+        i = d - start
+        if 0 <= i < days:
+            out[i] += 1
+            if rid in own:
+                mine[i] += 1
+    return out, mine
+
+
+def longest_quiet(daily: list[int]) -> int:
+    """最長連續幾天沒有新的事（玩家那一側）。"""
+    best = cur = 0
+    for x in daily:
+        cur = cur + 1 if x == 0 else 0
+        best = max(best, cur)
+    return best
 
 
 def _who(f) -> set:
@@ -919,4 +1012,57 @@ def check_report(hand: dict, seeds=CHECK_SEEDS, tune_seeds=TUNE_SEEDS, pick_seed
             rr = get((f, tag))
             say(f"    {FLAVOR_ZH[f]}：死亡 {st.mean(x['deaths'] for x in rr):.2f}（沒有潮汐 {st.mean(x['deaths'] for x in off):.2f}）；"
                 + _econ_line(rr))
+    return lines
+
+
+# ---------------- 換尺重調（2026-12-25 Cody 選 A）：玩家第一次看到／聽到的事 ----------------
+SEEN_TUNE = range(9101, 9121)      # 調參批（兩輪 26 組手寫推法在這裡挑）
+SEEN_CHECK = range(9201, 9301)     # 驗證批（調參沒碰過）
+
+
+def _seen_job(args):
+    seed, fl, days = args
+    if fl == "off":
+        sched, par = None, None
+    else:
+        sched, par = tide.PLAY_FLAVORS[fl]
+        par = dict(par, fam=list(tide.PLAY_FAM))
+    r = run(seed, days, sched, par, policy="mingle")
+    return {"fl": fl, "seed": seed, "daily": r["daily"], "seen": r["seen"], "own": r["seen_own"], "deaths": r["deaths"]}
+
+
+def seen_rows(seeds, days: int = 120, jobs: int = 4) -> list[dict]:
+    args = [(s, f, days) for f in ("off",) + FLAVORS for s in seeds]
+    if jobs > 1:
+        from multiprocessing import Pool
+
+        with Pool(jobs) as p:
+            return p.map(_seen_job, args)
+    return [_seen_job(a) for a in args]
+
+
+def seen_report(tune_rows: list[dict], check_rows: list[dict]) -> list[str]:
+    """新尺（玩家第一次知道的衝突與意外，腳本玩家 mingle）與舊尺（世界裡鎮民自己的事）並列：
+    總量比沒潮汐、最長幾天沒新事、3 天內三件、波動；單局盲分類（中心用調參批、測驗證批）。"""
+    lines = []
+    for key, name in (("seen", "新尺：玩家第一次看到／聽到"), ("daily", "舊尺：世界裡鎮民自己的事")):
+        lines.append(f"—— {name} ——")
+        off = [r for r in check_rows if r["fl"] == "off"]
+        base = st.mean(sum(r[key]) for r in off)
+        for f in ("off",) + FLAVORS:
+            rr = [r for r in check_rows if r["fl"] == f]
+            ms = [metrics(r[key]) for r in rr]
+            q = [longest_quiet(r[key]) for r in rr]
+            tot = st.mean(m["total"] for m in ms)
+            band = "" if f == "off" else (f"，總量 {tot / base * 100 - 100:+.1f}%（"
+                                          f"{'限制內' if TOTAL_BAND[f][0] <= tot / base <= TOTAL_BAND[f][1] else '超出'}）")
+            lines.append(f"  {FLAVOR_ZH.get(f, '沒有潮汐')}：{tot:.1f} 件{band}；最長沒新事平均 {st.mean(q):.1f} 天"
+                         f"（最多 {max(q)}）；3 天內三件 {st.mean(m['burst3'] for m in ms):.1f}；fano {st.mean(m['fano'] for m in ms):.2f}；"
+                         f"起伏 ac59 {st.mean(m['ac59'] for m in ms):.2f}")
+        tr = {f: [metrics(r[key]) for r in tune_rows if r["fl"] == f] for f in FLAVORS}
+        te = {f: [metrics(r[key]) for r in check_rows if r["fl"] == f] for f in FLAVORS}
+        acc = classify(tr, te)["acc"]
+        lines.append("  單局盲分類：" + "、".join(f"{FLAVOR_ZH[f]} {acc[f] * 100:.0f}%" for f in FLAVORS) + "（目標九成）")
+    lines.append("死亡（每局）：" + "、".join(f"{FLAVOR_ZH.get(f, '沒有潮汐')} {st.mean(r['deaths'] for r in check_rows if r['fl'] == f):.2f}"
+                                         for f in ("off",) + FLAVORS))
     return lines
