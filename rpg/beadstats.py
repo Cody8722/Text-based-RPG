@@ -1,0 +1,195 @@
+"""珠子帳本的量測（開發工具，只印數字，不劇透）：`python -m rpg.cli beads`。
+
+腳本玩家在很多個種子上過幾十天，局末用 beads.scan 推一次帳本，數：
+- 每局幾顆（玩家抵達之後才開的；各類分開）；玩家自己是當事人的幾顆。
+- 各類傳到玩家耳裡的比例：到局末知道（任何一條相關事實）／趁還沒了結就知道。
+- 串接：由別顆引出（開頭事實往回四層原因裡有別顆的事實）、引出別顆；次要：跟另一顆（前後七天內開的）有同一個當事人。
+- 結局分布。
+- 方向感基準：玩家抵達後每一天，手上有沒有「知道、還沒了結」的珠子；有幾成的日子至少一顆、平均幾顆、
+  最長連續幾天一顆都沒有。除了平均也列最差的幾局。
+
+只讀世界：帳本不寫進 world、不碰 world.rng；腳本玩家照 econ／playcheck／scenestats 原本的挑法。
+"""
+
+from __future__ import annotations
+
+import random
+import statistics as st
+from collections import Counter, defaultdict
+
+from . import beads
+
+POLICIES = ("work", "honest", "wander")
+SHARE_DAYS = 7
+
+
+def _chooser(policy: str, seed: int, bg: str):
+    from . import econ, playcheck, scenestats
+    from . import player as P
+
+    rng = random.Random(f"beads:{policy}:{bg}:{seed}")
+    if policy == "work":
+        return lambda w, state: econ.choose(w, "work", state)
+    if policy == "honest":
+        return lambda w, state: playcheck.choose_honest(w, P.available_actions(w), rng, state)[0]
+    if policy == "wander":
+        return lambda w, state: scenestats.choose_wander(w, state, rng)
+    raise ValueError(policy)
+
+
+def play(seed: int, bg: str, days: int = 30, policy: str = "work", allow_holdout: bool = False):
+    from . import holdout
+    from . import player as P
+    from .world import new_world
+
+    holdout.refuse("beads", [seed], allow_holdout)
+    w = new_world(seed, bg)
+    start = w.day
+    choose = _chooser(policy, seed, bg)
+    state: dict = {}
+    steps = 0
+    while w.day - start < days and steps < days * 120:
+        steps += 1
+        try:
+            P.perform(w, choose(w, state))
+        except P.ActionError:
+            P.perform(w, "wait")
+    return w, start
+
+
+def measure(w, start: int, days: int) -> dict:
+    bs = beads.scan(w)
+    last = start + days - 1
+    known = {b["id"]: beads.known_day(w, b) for b in bs}
+    mine = [b for b in bs if b["opened_day"] >= start]
+    per_day = []
+    for d in range(start, last + 1):
+        per_day.append(sum(1 for b in bs if beads.open_on(b, d) and known[b["id"]] is not None and known[b["id"]] <= d))
+    streak = best = 0
+    for n in per_day:
+        streak = streak + 1 if n == 0 else 0
+        best = max(best, streak)
+    shared = set()
+    for b in mine:
+        people = set(b["who"]) - {"player"}
+        for o in bs:
+            if o is not b and abs(o["opened_day"] - b["opened_day"]) <= SHARE_DAYS and people & (set(o["who"]) - {"player"}):
+                shared.add(b["id"])
+                break
+    return {
+        "beads": mine,
+        "all": bs,
+        "known": known,
+        "shared": shared,
+        "days_known": sum(1 for n in per_day if n) / max(1, len(per_day)),
+        "avg_known": sum(per_day) / max(1, len(per_day)),
+        "longest_blank": best,
+        "per_day": per_day,
+    }
+
+
+def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: int = 1, allow_holdout: bool = False) -> dict:
+    from .player import BACKGROUNDS
+
+    bgs = list(bgs or BACKGROUNDS)
+    games = []
+    stuck = []
+    for s in range(first_seed, first_seed + seeds):
+        bg = bgs[(s - first_seed) % len(bgs)]
+        w, start = play(s, bg, days, policy, allow_holdout)
+        if w.day - start < days:     # 腳本玩家卡在某個迴圈、時間沒走完：不算進統計，另外列出來
+            stuck.append({"seed": s, "bg": bg, "days": w.day - start})
+            continue
+        m = measure(w, start, days)
+        m.update(seed=s, bg=bg)
+        games.append(m)
+    kinds = Counter()
+    own = Counter()
+    heard = Counter()
+    heard_open = Counter()
+    from_ = Counter()
+    leads = Counter()
+    shared = Counter()
+    heavy = Counter()
+    ends: dict[str, Counter] = defaultdict(Counter)
+    beaten = 0
+    pairs = Counter()
+    for g in games:
+        for b in g["beads"]:
+            k = b["kind"]
+            kinds[k] += 1
+            own[k] += b["own"]
+            heavy[k] += b["weight"] == "heavy"
+            kd = g["known"][b["id"]]
+            if kd is not None:
+                heard[k] += 1
+                if b["end_day"] is None or kd < b["end_day"]:
+                    heard_open[k] += 1
+            from_[k] += bool(b["from"])
+            for j in b["from"]:
+                pairs[(g["all"][j]["kind"], k)] += 1
+            leads[k] += bool(b["leads"])
+            shared[k] += b["id"] in g["shared"]
+            ends[k][b["end"] or "還開著"] += 1
+            beaten += bool(b.get("beaten"))
+    per_game = [len(g["beads"]) for g in games]
+    worst = sorted(games, key=lambda g: (g["days_known"], -g["longest_blank"], g["seed"]))[:5]
+    return {
+        "n": len(games), "days": days, "policy": policy, "stuck": stuck,
+        "per_game": {"mean": st.mean(per_game), "median": st.median(per_game), "min": min(per_game), "max": max(per_game)},
+        "kinds": kinds, "own": own, "heard": heard, "heard_open": heard_open, "from": from_, "leads": leads,
+        "shared": shared, "heavy": heavy, "ends": ends, "beaten": beaten, "pairs": pairs,
+        "days_known": {"mean": st.mean(g["days_known"] for g in games), "min": min(g["days_known"] for g in games)},
+        "avg_known": st.mean(g["avg_known"] for g in games),
+        "longest_blank": {"mean": st.mean(g["longest_blank"] for g in games), "max": max(g["longest_blank"] for g in games),
+                          "games_3plus": sum(1 for g in games if g["longest_blank"] >= 3)},
+        "worst": [{"seed": g["seed"], "bg": g["bg"], "days_known": g["days_known"], "longest_blank": g["longest_blank"],
+                   "beads": len(g["beads"]), "heard": sum(1 for b in g["beads"] if g["known"][b["id"]] is not None)}
+                  for g in worst],
+    }
+
+
+def pct(a, b) -> str:
+    return f"{100 * a / b:.0f}%" if b else "—"
+
+
+def report_lines(r: dict) -> list[str]:
+    from .player import BACKGROUNDS
+
+    n = r["n"]
+    pg = r["per_game"]
+    out = [f"policy={r['policy']} 局數={n} 天數={r['days']}"
+           + (f"（另有 {len(r['stuck'])} 局腳本玩家卡住、時間沒走完，不算：" + "、".join(
+               f"種子 {g['seed']} 走了 {g['days']} 天" for g in r["stuck"]) + "）" if r["stuck"] else ""),
+           f"每局珠子（抵達後才開的）：平均 {pg['mean']:.1f}、中位數 {pg['median']}、最少 {pg['min']}、最多 {pg['max']}",
+           "",
+           f"{'類':<8}{'每局':>6}{'玩家當事':>8}{'局末知道':>8}{'趁開著知道':>10}{'由別顆引出':>10}{'引出別顆':>8}{'同一當事人':>10}{'份量重':>6}"]
+    for k, name in beads.KINDS.items():
+        c = r["kinds"][k]
+        out.append(f"{name:<6}{c / n:>8.2f}{pct(r['own'][k], c):>8}{pct(r['heard'][k], c):>10}{pct(r['heard_open'][k], c):>11}"
+                   f"{pct(r['from'][k], c):>11}{pct(r['leads'][k], c):>10}{pct(r['shared'][k], c):>11}{pct(r['heavy'][k], c):>8}")
+    tot = sum(r["kinds"].values())
+    out.append(f"{'全部':<6}{tot / n:>8.2f}{pct(sum(r['own'].values()), tot):>8}{pct(sum(r['heard'].values()), tot):>10}"
+               f"{pct(sum(r['heard_open'].values()), tot):>11}{pct(sum(r['from'].values()), tot):>11}"
+               f"{pct(sum(r['leads'].values()), tot):>10}{pct(sum(r['shared'].values()), tot):>11}{pct(sum(r['heavy'].values()), tot):>8}")
+    out.append("")
+    out.append("結局：")
+    for k, name in beads.KINDS.items():
+        c = r["kinds"][k]
+        if c:
+            out.append(f"  {name}：" + "、".join(f"{e} {pct(v, c)}" for e, v in r["ends"][k].most_common())
+                       + (f"（途中挨打 {pct(r['beaten'], c)}）" if k == "debt" else ""))
+    out.append("")
+    out.append("誰引出誰（前一顆 → 後一顆，次數／局）：")
+    for (a, b), v in r["pairs"].most_common():
+        out.append(f"  {beads.KINDS[a]} → {beads.KINDS[b]}：{v / n:.2f}")
+    dk, lb = r["days_known"], r["longest_blank"]
+    out += ["",
+            "方向感（玩家手上有知道、還沒了結的珠子）：",
+            f"  至少一顆的日子：平均 {100 * dk['mean']:.0f}%、最差一局 {100 * dk['min']:.0f}%；平均同時知道 {r['avg_known']:.1f} 顆",
+            f"  最長連續一顆都沒有：平均 {lb['mean']:.1f} 天、最長 {lb['max']} 天；有連續 3 天以上的局 {lb['games_3plus']}/{n}",
+            "  最差的幾局："]
+    for g in r["worst"]:
+        out.append(f"    種子 {g['seed']} {BACKGROUNDS[g['bg']]['name']}：至少一顆的日子 {100 * g['days_known']:.0f}%、"
+                   f"最長空白 {g['longest_blank']} 天、珠子 {g['beads']} 顆、知道 {g['heard']} 顆")
+    return out

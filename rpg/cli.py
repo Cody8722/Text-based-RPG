@@ -491,6 +491,24 @@ def cmd_watch(a):
                 print("  " + s_)
 
 
+def cmd_beads(a):
+    """珠子帳本（珠串任務第 1 支）：只印數字；給 --seed 就印那一局的帳本（上帝視角，會劇透）。"""
+    from . import beads, beadstats, holdout
+
+    if a.seed is not None:
+        try:
+            w, start = beadstats.play(a.seed, a.bg or "peddler", a.days, a.policy, a.holdout)
+        except holdout.HoldoutSeedError as e:
+            print(e, file=sys.stderr)
+            sys.exit(2)
+        print("\n".join(beads.lines(w)))
+        return
+    refuse_holdout("beads", a)
+    bgs = a.bg.split(",") if a.bg else None
+    r = beadstats.report(a.seeds, a.days, a.policy, bgs, a.first_seed, allow_holdout=a.holdout)
+    print("\n".join(beadstats.report_lines(r)))
+
+
 def cmd_mapgen(a):
     import json
     import time
@@ -563,7 +581,7 @@ def main(argv=None):
     load_dotenv()
     a = build_parser().parse_args(argv)
     {"sim": cmd_sim, "play": cmd_play, "econ": cmd_econ, "playcheck": cmd_playcheck, "scenes": cmd_scenes,
-     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings, "inform": cmd_inform,
+     "flows": cmd_flows, "herbs": cmd_herbs, "mapgen": cmd_mapgen, "beads": cmd_beads, "footfall": cmd_footfall, "festival": cmd_festival, "sightings": cmd_sightings, "inform": cmd_inform,
      "watch": cmd_watch}[a.cmd](a)
 
 
@@ -655,6 +673,14 @@ def build_parser() -> argparse.ArgumentParser:
     wt.add_argument("--bg", default="peddler", help="玩家出身")
     wt.add_argument("--policy", choices=["work", "frugal", "idle"], default="work")
     wt.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
+    bd = sub.add_parser("beads")
+    bd.add_argument("--seeds", type=int, default=40)
+    bd.add_argument("--first-seed", type=int, default=1)
+    bd.add_argument("--days", type=int, default=30)
+    bd.add_argument("--policy", choices=["work", "honest", "wander"], default="work")
+    bd.add_argument("--bg", default="", help="只跑這些出身（逗號分隔）；給 --seed 時是那一局的出身")
+    bd.add_argument("--seed", type=int, default=None, help="只跑這一局，印帳本（上帝視角，會劇透）")
+    bd.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")
     mg = sub.add_parser("mapgen")
     mg.add_argument("--seed", type=int, default=1)
     mg.add_argument("--svg", default="", help="畫成 SVG（上帝視角的除錯圖，會看到所有地點）")
