@@ -48,12 +48,19 @@ def play(seed: int, bg: str, days: int = 30, policy: str = "work", allow_holdout
     choose = _chooser(policy, seed, bg)
     state: dict = {}
     steps = 0
+    seen = None
+    w.text["_bead_heat"] = snaps = {}       # 每天第一次看到時各顆珠子的熱度（量測用，放在措辭層，不進世界）
     while w.day - start < days and steps < days * 120:
+        if w.day != seen:
+            seen = w.day
+            snaps[w.day] = {k: v[0] for k, v in (w.flags.get("_beads") or {}).get("heat", {}).items()}
         steps += 1
         try:
             P.perform(w, choose(w, state))
         except P.ActionError:
             P.perform(w, "wait")
+    if w.day not in snaps:
+        snaps[w.day] = {k: v[0] for k, v in (w.flags.get("_beads") or {}).get("heat", {}).items()}
     return w, start
 
 
@@ -62,13 +69,33 @@ def measure(w, start: int, days: int) -> dict:
     last = start + days - 1
     known = {b["id"]: beads.known_day(w, b) for b in bs}
     mine = [b for b in bs if b["opened_day"] >= start]
-    per_day = []
+    snaps = w.text.get("_bead_heat") or {}
+
+    def heat(b, d):
+        return (snaps.get(d) or {}).get(beads.bead_key(b), 0)
+
+    per_day, per_day_hot = [], []
     for d in range(start, last + 1):
-        per_day.append(sum(1 for b in bs if beads.open_on(b, d) and known[b["id"]] is not None and known[b["id"]] <= d))
-    streak = best = 0
-    for n in per_day:
-        streak = streak + 1 if n == 0 else 0
-        best = max(best, streak)
+        ks = [b for b in bs if beads.open_on(b, d) and known[b["id"]] is not None and known[b["id"]] <= d]
+        per_day.append(len(ks))
+        per_day_hot.append(sum(1 for b in ks if heat(b, d) >= beads.COLD))
+    best = _longest_zero(per_day)
+    # 每顆的熱度：開了之後最熱多少、熱著（≥ COLD）的天數、還沒了結就冷了、從開到冷幾天、玩家知道那天還熱不熱
+    heat_info = {}
+    for b in mine:
+        d0 = b["opened_day"] + 1
+        d1 = min(last + 1, b["end_day"] if b["end_day"] is not None else last + 1)
+        hs = [(d, heat(b, d)) for d in range(d0, last + 2) if d in snaps]
+        peak = max((h for _, h in hs), default=0)
+        cold_day = next((d for d, h in hs if h < beads.COLD), None)
+        kd = known[b["id"]]
+        heat_info[b["id"]] = {
+            "peak": peak,
+            "hot_days": sum(1 for d, h in hs if d <= d1 and h >= beads.COLD),
+            "cold_open": cold_day is not None and cold_day < d1,     # 還沒了結（或到局末還開著）就冷了
+            "to_cold": (cold_day - b["opened_day"]) if cold_day is not None else None,
+            "known_hot": None if kd is None else heat(b, max(kd, d0)) >= beads.COLD,
+        }
     shared = set()
     for b in mine:
         people = set(b["who"]) - {"player"}
@@ -85,7 +112,18 @@ def measure(w, start: int, days: int) -> dict:
         "avg_known": sum(per_day) / max(1, len(per_day)),
         "longest_blank": best,
         "per_day": per_day,
+        "heat": heat_info,
+        "days_known_hot": sum(1 for n in per_day_hot if n) / max(1, len(per_day_hot)),
+        "longest_blank_hot": _longest_zero(per_day_hot),
     }
+
+
+def _longest_zero(xs) -> int:
+    streak = best = 0
+    for n in xs:
+        streak = streak + 1 if n == 0 else 0
+        best = max(best, streak)
+    return best
 
 
 def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: int = 1, allow_holdout: bool = False) -> dict:
@@ -114,6 +152,8 @@ def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: in
     ends: dict[str, Counter] = defaultdict(Counter)
     beaten = 0
     pairs = Counter()
+    hot: dict[str, dict] = defaultdict(lambda: {"peak": [], "hot_days": [], "cold_open": 0, "to_cold": [],
+                                                "known": 0, "known_hot": 0})
     for g in games:
         for b in g["beads"]:
             k = b["kind"]
@@ -132,6 +172,17 @@ def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: in
             shared[k] += b["id"] in g["shared"]
             ends[k][b["end"] or "還開著"] += 1
             beaten += bool(b.get("beaten"))
+            hi = g["heat"][b["id"]]
+            for key in (k, "all"):
+                h = hot[key]
+                h["peak"].append(hi["peak"])
+                h["hot_days"].append(hi["hot_days"])
+                h["cold_open"] += bool(hi["cold_open"])
+                if hi["to_cold"] is not None:
+                    h["to_cold"].append(hi["to_cold"])
+                if hi["known_hot"] is not None:
+                    h["known"] += 1
+                    h["known_hot"] += hi["known_hot"]
     per_game = [len(g["beads"]) for g in games]
     worst = sorted(games, key=lambda g: (g["days_known"], -g["longest_blank"], g["seed"]))[:5]
     return {
@@ -141,9 +192,16 @@ def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: in
         "shared": shared, "heavy": heavy, "ends": ends, "beaten": beaten, "pairs": pairs,
         "days_known": {"mean": st.mean(g["days_known"] for g in games), "min": min(g["days_known"] for g in games)},
         "avg_known": st.mean(g["avg_known"] for g in games),
+        "hot": {k: dict(v) for k, v in hot.items()},
+        "days_known_hot": {"mean": st.mean(g["days_known_hot"] for g in games),
+                           "min": min(g["days_known_hot"] for g in games)},
+        "longest_blank_hot": {"mean": st.mean(g["longest_blank_hot"] for g in games),
+                              "max": max(g["longest_blank_hot"] for g in games),
+                              "games_3plus": sum(1 for g in games if g["longest_blank_hot"] >= 3)},
         "longest_blank": {"mean": st.mean(g["longest_blank"] for g in games), "max": max(g["longest_blank"] for g in games),
                           "games_3plus": sum(1 for g in games if g["longest_blank"] >= 3)},
         "worst": [{"seed": g["seed"], "bg": g["bg"], "days_known": g["days_known"], "longest_blank": g["longest_blank"],
+                   "days_known_hot": g["days_known_hot"], "longest_blank_hot": g["longest_blank_hot"],
                    "beads": len(g["beads"]), "heard": sum(1 for b in g["beads"] if g["known"][b["id"]] is not None)}
                   for g in worst],
     }
@@ -191,5 +249,20 @@ def report_lines(r: dict) -> list[str]:
             "  最差的幾局："]
     for g in r["worst"]:
         out.append(f"    種子 {g['seed']} {BACKGROUNDS[g['bg']]['name']}：至少一顆的日子 {100 * g['days_known']:.0f}%、"
-                   f"最長空白 {g['longest_blank']} 天、珠子 {g['beads']} 顆、知道 {g['heard']} 顆")
+                   f"最長空白 {g['longest_blank']} 天、珠子 {g['beads']} 顆、知道 {g['heard']} 顆；"
+                   f"只算還熱的 {100 * g['days_known_hot']:.0f}%、最長空白 {g['longest_blank_hot']} 天")
+    out += ["", f"熱度（第 2 支；每個時辰輕的留 {beads.KEEP['light']}%、重的留 {beads.KEEP['heavy']}%，低於 {beads.COLD} 算冷）：",
+            f"{'類':<8}{'最熱中位':>8}{'熱著的天數':>10}{'開到冷(天)':>10}{'沒了結就冷了':>12}{'知道時還熱':>10}"]
+    for k, name in list(beads.KINDS.items()) + [("all", "全部")]:
+        h = r["hot"].get(k)
+        if not h or not h["peak"]:
+            continue
+        c = len(h["peak"])
+        tc = f"{st.median(h['to_cold']):.0f}" if h["to_cold"] else "—"
+        out.append(f"{name:<6}{st.median(h['peak']):>10.0f}{st.mean(h['hot_days']):>12.1f}{tc:>12}"
+                   f"{pct(h['cold_open'], c):>14}{pct(h['known_hot'], h['known']):>12}")
+    dh, bh = r["days_known_hot"], r["longest_blank_hot"]
+    out += ["", "方向感（只算知道、還沒了結、而且還熱的）：",
+            f"  至少一顆的日子：平均 {100 * dh['mean']:.0f}%、最差一局 {100 * dh['min']:.0f}%",
+            f"  最長連續一顆都沒有：平均 {bh['mean']:.1f} 天、最長 {bh['max']} 天；有連續 3 天以上的局 {bh['games_3plus']}/{n}"]
     return out
