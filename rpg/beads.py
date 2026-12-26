@@ -18,6 +18,14 @@
 
 了結（end）都是已有的事實或已有的規則（案子立案滿十天轉 cold），不另外判斷。
 串接（links）：一顆珠子的開頭事實，往回四層的原因（causes）裡有另一顆珠子收的事實，就算「由那顆引出」。
+
+第 2 支：熱度與冷掉（仍只記錄）。
+每顆珠子一個整數熱度，記在 w.flags["_beads"]（世界狀態，進存檔與雜湊；舊存檔沒有就懶建立）。
+跟痕跡層（trails.py）同一種算法：每個時辰過完（sim.period_tick 最後）呼叫 tick()——
+先照份量變淡 v = v * 保留率 // 100（回不去的事冷得慢），再把這個時辰新出的相關事實加上去
+（新開的一顆給 HEAT_OPEN，已經有的每多一條給 HEAT_FACT，最多 HEAT_MAX）；淡到 0 就刪掉，存檔不會越來越大。
+不擲骰、不碰 world.rng、不 learn。熱度低於 COLD 算「冷了」（線索不新了），只是量測的一條線。
+世界規則與玩家視角仍然不讀熱度；之後的支才讓傳聞、打聽讀它。
 """
 
 from __future__ import annotations
@@ -40,6 +48,12 @@ MEDICINE_GAP = 7           # 同一個人上一顆「沒藥錢」了結後，隔
 DEBT_TROUBLE = ("debt_warning", "debt_threat", "debt_beating", "property_seized", "debt_transferred")
 DEBT_CLOSE = {"loan_repaid": "還清", "debt_paid_by": "有人替還", "property_seized": "收走傢伙抵債",
               "debt_forgiven": "免了"}
+# 熱度（第 2 支）：整數 0～HEAT_MAX，每個時辰照保留率變淡；份量重的冷得慢
+HEAT_MAX = 10000
+HEAT_OPEN = 6000           # 新開一顆
+HEAT_FACT = 2500           # 同一顆又多一條相關事實（後續、了結）
+KEEP = {"light": 94, "heavy": 97}   # 每個時辰保留幾成：輕的約五天冷、重的約十天冷（從 HEAT_OPEN 算到 COLD）
+COLD = 1000                # 低於這個算冷了（量測用的線，世界不讀）
 # 回不去的結尾（借「不可逆事件清單」的做法）：珠子的份量看它收的事實裡有沒有這些
 IRREVERSIBLE = ("death", "fled", "arrest", "property_seized", "evicted", "fired", "officer_disciplined")
 
@@ -355,5 +369,49 @@ def lines(w, beads: list[dict] | None = None) -> list[str]:
         link = f" ←#{','.join(map(str, b['from']))}" if b["from"] else ""
         out.append(f"#{b['id']:<3} 第{w.display_day(b['opened_day'])}日 {KINDS[b['kind']]:<6} {who}：{state}"
                    f"{'；你在第' + str(w.display_day(kd)) + '日知道' if kd is not None else '；你不知道'}"
-                   f"{'；份量重' if b['weight'] == 'heavy' else ''}{link}")
+                   f"{'；份量重' if b['weight'] == 'heavy' else ''}；熱度 {heat_of(w, b)}{link}")
     return out
+
+
+# ---------------------------------------------------------------- 熱度（第 2 支）
+def bead_key(b: dict) -> str:
+    return f"{b['kind']}:{b['key']}"
+
+
+def tick(w) -> None:
+    """一個時辰過完：熱度變淡，再把這個時辰新出的相關事實加上去。不擲骰、不改別的狀態。
+
+    第一次碰到（新局或舊存檔）只記下目前事實的編號當起點，不替以前的事加熱。"""
+    st = w.flags.get("_beads")
+    if st is None:
+        w.flags["_beads"] = {"upto": w.fact_seq, "heat": {}}
+        return
+    heat = st["heat"]
+    for k in list(heat):
+        v, heavy = heat[k]
+        v = v * KEEP["heavy" if heavy else "light"] // 100
+        if v <= 0:
+            del heat[k]
+        else:
+            heat[k][0] = v
+    upto = st["upto"]
+    if w.fact_seq <= upto:
+        return
+    for b in scan(w):
+        new = sum(1 for x in b["facts"] if _num(x) > upto)
+        if not new:
+            continue
+        k = bead_key(b)
+        add = HEAT_OPEN + HEAT_FACT * (new - 1) if _num(b["open_fact"]) > upto else HEAT_FACT * new
+        old = heat.get(k, [0, 0])[0]
+        heat[k] = [min(HEAT_MAX, old + add), 1 if b["weight"] == "heavy" else 0]
+    st["upto"] = w.fact_seq
+
+
+def heat_of(w, b: dict) -> int:
+    st = w.flags.get("_beads") or {}
+    return (st.get("heat") or {}).get(bead_key(b), [0, 0])[0]
+
+
+def hot(w, b: dict) -> bool:
+    return heat_of(w, b) >= COLD
