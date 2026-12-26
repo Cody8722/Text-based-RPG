@@ -166,6 +166,7 @@ class BeadHeatTests(unittest.TestCase):
         w = scripted(steps=60)
         st = w.flags["_beads"]
         st["heat"] = {"theft:x": [5000, 0], "feud:y": [5000, 1], "lost:z": [1, 0]}
+        st["seen"] = [beads.bead_key(x) for x in beads.scan(w)]
         st["upto"] = w.fact_seq
         beads.tick(w)
         self.assertEqual(st["heat"]["theft:x"][0], 5000 * beads.KEEP["light"] // 100)
@@ -179,7 +180,23 @@ class BeadHeatTests(unittest.TestCase):
         d["flags"].pop("_beads")
         b = World.from_dict(d, text=a.text_to_dict())
         beads.tick(b)
-        self.assertEqual(b.flags["_beads"], {"upto": b.fact_seq, "heat": {}})
+        self.assertEqual(b.flags["_beads"]["upto"], b.fact_seq)
+        self.assertEqual(b.flags["_beads"]["heat"], {})
+        self.assertEqual(b.flags["_beads"]["seen"], [beads.bead_key(x) for x in beads.scan(b)])
+
+    def test_every_bead_heats_once_it_is_recognised(self):
+        """開頭那條事實早於認出來的那一刻（例如等捕頭立案）也要熱起來；認過的不會因為淡掉又被當新的。"""
+        w = scripted()
+        st = w.flags["_beads"]
+        self.assertEqual(len(st["seen"]), len(set(st["seen"])))
+        keys = [beads.bead_key(b) for b in beads.scan(w)]
+        for k in keys:
+            self.assertIn(k, st["seen"])
+        before = dict(st["heat"])
+        st["upto"] = w.fact_seq
+        beads.tick(w)
+        for k, (v, _) in st["heat"].items():
+            self.assertLessEqual(v, before[k][0])     # 沒有新事實：只會變淡，不會有哪顆又熱起來
 
     def test_survives_save_and_load(self):
         a = scripted(steps=80)

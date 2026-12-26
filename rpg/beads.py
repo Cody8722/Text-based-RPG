@@ -23,7 +23,8 @@
 每顆珠子一個整數熱度，記在 w.flags["_beads"]（世界狀態，進存檔與雜湊；舊存檔沒有就懶建立）。
 跟痕跡層（trails.py）同一種算法：每個時辰過完（sim.period_tick 最後）呼叫 tick()——
 先照份量變淡 v = v * 保留率 // 100（回不去的事冷得慢），再把這個時辰新出的相關事實加上去
-（新開的一顆給 HEAT_OPEN，已經有的每多一條給 HEAT_FACT，最多 HEAT_MAX）；淡到 0 就刪掉，存檔不會越來越大。
+（第一次認出的一顆給 HEAT_OPEN，已經有的每多一條給 HEAT_FACT，最多 HEAT_MAX）；淡到 0 就刪掉。
+認過哪幾顆記在 seen（一顆一個短鍵，比事實本身小得多），淡掉的珠子不會被當成新開的又熱起來。
 不擲骰、不碰 world.rng、不 learn。熱度低於 COLD 算「冷了」（線索不新了），只是量測的一條線。
 世界規則與玩家視角仍然不讀熱度；之後的支才讓傳聞、打聽讀它。
 """
@@ -381,10 +382,10 @@ def bead_key(b: dict) -> str:
 def tick(w) -> None:
     """一個時辰過完：熱度變淡，再把這個時辰新出的相關事實加上去。不擲骰、不改別的狀態。
 
-    第一次碰到（新局或舊存檔）只記下目前事實的編號當起點，不替以前的事加熱。"""
+    第一次碰到（新局或舊存檔）只記下目前事實的編號與已經認得出的珠子當起點，不替以前的事加熱。"""
     st = w.flags.get("_beads")
     if st is None:
-        w.flags["_beads"] = {"upto": w.fact_seq, "heat": {}}
+        w.flags["_beads"] = {"upto": w.fact_seq, "heat": {}, "seen": [bead_key(b) for b in scan(w)]}
         return
     heat = st["heat"]
     for k in list(heat):
@@ -397,12 +398,19 @@ def tick(w) -> None:
     upto = st["upto"]
     if w.fact_seq <= upto:
         return
+    seen = st.setdefault("seen", [])
+    known = set(seen)
     for b in scan(w):
-        new = sum(1 for x in b["facts"] if _num(x) > upto)
-        if not new:
-            continue
         k = bead_key(b)
-        add = HEAT_OPEN + HEAT_FACT * (new - 1) if _num(b["open_fact"]) > upto else HEAT_FACT * new
+        new = sum(1 for x in b["facts"] if _num(x) > upto)
+        if k not in known:
+            # 第一次認出來（有的要等捕頭立了案才認得出，開頭那條事實比這個時辰早）：當新開的一顆
+            seen.append(k)
+            add = HEAT_OPEN + HEAT_FACT * max(0, new - 1)
+        elif new:
+            add = HEAT_FACT * new
+        else:
+            continue
         old = heat.get(k, [0, 0])[0]
         heat[k] = [min(HEAT_MAX, old + add), 1 if b["weight"] == "heavy" else 0]
     st["upto"] = w.fact_seq
