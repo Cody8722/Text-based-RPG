@@ -438,6 +438,7 @@
     role: "其他", accuse: "向捕頭指認", people: "這裡的人", here: "此地", trace: "追查", seek: "打聽某人剛才是不是打這兒經過", move: "前往", self: "自己" };
   const COLLAPSED = new Set(["ask", "tell", "accuse", "money", "promise", "trace", "seek"]);   // rpg/dialogue.py 的 SUBMENU_GROUPS
   const ROLE_COLLAPSE = 3;   // 「其他」群組有這麼多個以上也收起來（rpg/dialogue.py 的 ROLE_COLLAPSE）
+  const FIRST_LAYER_MAX = 10;   // 攤開會讓首層超過這麼多個，「其他」也收起來（rpg/dialogue.py 的 collapsed_groups）
 
   function renderActions(v) {
     const box = $("#actions");
@@ -463,11 +464,15 @@
     for (const a of v.actions) (groups[a.group] = groups[a.group] || []).push(a);
     const present = Object.fromEntries((v.present || []).map((p) => [p.key, p]));
     const keyed = [];   // [按鈕, 動作 id, 是否在收合的群組裡]
+    const roleN = (groups.role || []).length;
+    let shown = 0;
+    for (const g of Object.keys(groups)) shown += COLLAPSED.has(g) ? 1 : groups[g].length;
+    const foldRole = roleN >= ROLE_COLLAPSE || (roleN > 1 && shown > FIRST_LAYER_MAX);
     for (const g of ORDER) {
       const list = groups[g];
       if (!list) continue;
       let wrap, btns = el("div", "btns");
-      const fold = COLLAPSED.has(g) || (g === "role" && list.length >= ROLE_COLLAPSE);
+      const fold = COLLAPSED.has(g) || (g === "role" && foldRole);
       if (fold) {
         wrap = el("details", `group g-${g}`);
         wrap.append(el("summary", null, `${TITLES[g]}（${list.length}）`));
