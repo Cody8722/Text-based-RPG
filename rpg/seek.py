@@ -233,7 +233,8 @@ def tell_hook(w):
         del told[o]
         if hit:
             when = {0: "今兒", 1: "昨兒"}.get(w.day - e["day"], "前兩天")
-            line = T.fill(speech.pick(w, o, TELL), o=w.name(o), s=w.name(e["who"]), when=when)
+            # 說話的人站在你面前：叫不出名字的只說身分（資訊不越權）；他嘴裡說的是找你的那位熟人（你認得）
+            line = T.fill(speech.pick(w, o, TELL), o=T.seen_name(w, o), s=w.name(e["who"]), when=when)
             sim.beat(w, "approach", line)
             w.bump("seek_told")
             return
