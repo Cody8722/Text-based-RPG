@@ -434,7 +434,10 @@ def seek_player(w):
         pct = SEEK_PCT[min(5, effective(w, nid))] + (SEEK_LUCK_BONUS if arc_heat(w, f"luck:{nid}") else 0)
         cands.append((nid, tr, pct, "choice", 50))
     for nid, (fid, what, amount), pct, kind, hi in sorted(cands, key=lambda c: c[0]):
-        hit = w.roll(pct, kind, hi=hi)
+        if kind == "react":
+            hit = w.roll(pct, "react", hi=95)     # 特地出門找你、找著了：開口是人的反應，不到 100
+        else:
+            hit = w.roll(pct, "choice", hi=50)
         log(w, kind="seek", who=[nid], what=what, pct=pct, hit=hit, place=loc, found=kind == "react")
         if not hit:
             continue

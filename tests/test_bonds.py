@@ -374,7 +374,8 @@ class BranchTests(unittest.TestCase):
         self.assertTrue(rolls)
         for e in rolls:
             self.assertIn("hit", e)
-            self.assertLessEqual(e["pct"], 50)
+            # 特地出門找你、找著了才開口（第 3 支前半，seek.py）是人的反應 react，上限 95；其餘照舊不超過 50
+            self.assertLessEqual(e["pct"], 95 if e.get("found") else 50)
 
     def test_a_friend_fleeing_is_seen_only_by_someone_actually_there(self):
         from rpg import behaviors
