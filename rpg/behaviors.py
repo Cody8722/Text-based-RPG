@@ -87,7 +87,11 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
     lis = w.ent(listener)
     for fid, info in t["knows"].items():
         f = w.facts.get(fid)
-        if not f or fid in lis["knows"] or f["type"] in ("need",) and f["roles"].get("who") != teller and trust < 30:
+        if not f or fid in lis["knows"]:
+            continue
+        # 別人的難處：當事人或家人私下託付的，要有交情（好感 30）才肯說；
+        # 自己看出來的（或從看出來的人那裡當閒話聽來的，knows 裡記 open）就是一般閒話，照下面的私事規則走
+        if f["type"] == "need" and f["roles"].get("who") != teller and trust < 30 and not info.get("open"):
             continue
         if f["type"] == "need" and f["roles"].get("who") == teller:
             continue  # 自己的難處不會拿來閒聊，要問才說
@@ -134,6 +138,17 @@ def believed_culprit(w, teller: str, fid: str) -> str | None:
 
 
 def tell(w, teller: str, listener: str, fid: str) -> str:
+    """teller 把 fid 告訴 listener（見 _tell）。teller 這件事是自己看出來、或當閒話聽來的（knows 裡 open），
+    listener 聽到的也是閒話，之後照樣能當閒話往下傳；私下託付的不會因為轉了手就變成閒話。"""
+    shared = _tell(w, teller, listener, fid)
+    if w.ent(teller)["knows"].get(fid, {}).get("open"):
+        got = w.ent(listener)["knows"].get(shared)
+        if got is not None and got.get("src") == teller:
+            got["open"] = True
+    return shared
+
+
+def _tell(w, teller: str, listener: str, fid: str) -> str:
     """teller 把 fid 告訴 listener；嘴不牢又不老實的人可能把主角換成自己討厭的人。回傳實際傳出去的 fid。"""
     f = w.facts[fid]
     t = w.npcs[teller]

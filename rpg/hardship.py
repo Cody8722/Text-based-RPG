@@ -91,8 +91,8 @@ def notice(w):
                 done.append(o)
                 hit = w.roll(pct, "react", hi=NOTICE_HI)
                 _log(w, who=nid, need=need, by=o, pct=pct, hit=hit)
-                if hit:
-                    w.learn(o, fid, "notice")
+                if hit and w.learn(o, fid, "notice"):
+                    w.npcs[o]["knows"][fid]["open"] = True     # 自己看出來的，不是誰託付的：可以當閒話講
     if live or tried:
         w.flags["_notice_tried"] = {k: v for k, v in live.items() if v}   # 只留還很急的難處；了了就丟掉
 

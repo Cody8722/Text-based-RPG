@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 
 from . import beads
 
-POLICIES = ("work", "honest", "wander")
+POLICIES = ("work", "honest", "wander", "social")
 SHARE_DAYS = 7
 
 
@@ -34,7 +34,42 @@ def _chooser(policy: str, seed: int, bg: str):
         return lambda w, state: playcheck.choose_honest(w, P.available_actions(w), rng, state)[0]
     if policy == "wander":
         return lambda w, state: scenestats.choose_wander(w, state, rng)
+    if policy == "social":
+        return lambda w, state: choose_social(w, state, rng)
     raise ValueError(policy)
+
+
+SOCIAL_TALK = 0.45      # 白天手上沒事時，跟眼前的人搭話的機會（每人一天最多聊一回）
+SOCIAL_CHATS = 2        # 搭上話以後閒聊幾句再走
+
+
+def choose_social(w, state: dict, rng) -> str:
+    """常跟人聊天的老實人：照 econ 的 work 過日子（做活、吃飯、睡覺），白天得空就跟眼前的人聊兩句。
+    量「交到朋友以後，熟人有急事會不會來找你」用；不偷不搶，熟人開口照 econ 的做法回應。"""
+    from . import econ
+    from . import player as P
+
+    p = w.player
+    if w.pending or P.jailed(w):
+        return econ.choose(w, "work", state)
+    ids = [a["id"] for a in P.available_actions(w)]
+    talked = state.setdefault("talked", {})
+    if p.get("talking_to"):
+        nid = p["talking_to"]
+        if talked.get(nid) == w.day and state.get("chats", 0) < SOCIAL_CHATS and "chat" in ids:
+            state["chats"] = state.get("chats", 0) + 1
+            return "chat"
+        if talked.get(nid) == w.day:
+            return "end_talk" if "end_talk" in ids else econ.choose(w, "work", state)
+        return econ.choose(w, "work", state)
+    if w.period in (1, 2, 3):
+        people = [i[5:] for i in ids if i.startswith("talk:") and talked.get(i[5:]) != w.day]
+        if people and rng.random() < SOCIAL_TALK:
+            nid = rng.choice(sorted(people))
+            talked[nid] = w.day
+            state["chats"] = 0
+            return "talk:" + nid
+    return econ.choose(w, "work", state)
 
 
 def play(seed: int, bg: str, days: int = 30, policy: str = "work", allow_holdout: bool = False):

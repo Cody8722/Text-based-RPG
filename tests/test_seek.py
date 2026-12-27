@@ -16,7 +16,7 @@ import unittest
 from support import new_world
 from test_bonds import befriend, townsfolk
 
-from rpg import bonds, hardship, seek, sim
+from rpg import behaviors, bonds, hardship, seek, sim
 
 
 def _friend_with(w, seed, ftype, roles_key, **extra):
@@ -195,6 +195,49 @@ class HardshipTests(unittest.TestCase):
         for e in first:
             if e["hit"]:
                 self.assertEqual(w.npcs[e["by"]]["knows"][fid]["src"], "notice")
+                self.assertTrue(w.npcs[e["by"]]["knows"][fid].get("open"), "自己看出來的：記成可以當閒話講")
+
+    def _gossip_pair(self, w, fid, nid, fam):
+        """挑兩個跟難處無關、彼此沒交情（好感 <30）的鎮民：一個講、一個聽。"""
+        out = [i for i in sorted(w.npcs) if i not in (nid, fam) and w.npcs[i]["status"] == "normal"
+               and fid not in w.npcs[i]["knows"]]
+        a, b = out[0], out[1]
+        w.npcs[a]["opinions"][b] = 0
+        w.npcs[b]["opinions"][a] = 0
+        w.npcs[a]["traits"]["gossip"] = 8           # 私事規則：嘴碎的人才會跟沒交情的人講（這條照舊）
+        return a, b
+
+    def test_noticed_hardship_is_gossip_but_a_confided_one_is_not(self):
+        """鄰居自己看出來的難處，不受「好感 30 才說」的限制；當事人或家人私下說的照舊要交情（Cody 2026-12-27 選 A）。"""
+        w = new_world(142, "drifter")
+        nid, fam, fid = self._needy(w, 30)
+        a, b = self._gossip_pair(w, fid, nid, fam)
+        w.learn(a, fid, fam)                          # 家人私下說的
+        self.assertNotIn(fid, dict(behaviors.shareable(w, a, b)))
+        del w.npcs[a]["knows"][fid]
+        w.learn(a, fid, "notice")
+        w.npcs[a]["knows"][fid]["open"] = True        # 自己看出來的
+        self.assertIn(fid, dict(behaviors.shareable(w, a, b)))
+
+    def test_gossip_heard_stays_gossip_and_confidences_stay_confidences(self):
+        """聽到的人能不能再傳，照來源：從看出來的人那裡當閒話聽來的，還是閒話；私下託付的轉了手也不會變成閒話。"""
+        w = new_world(143, "drifter")
+        nid, fam, fid = self._needy(w, 30)
+        a, b = self._gossip_pair(w, fid, nid, fam)
+        w.learn(a, fid, "notice")
+        w.npcs[a]["knows"][fid]["open"] = True
+        got = behaviors.tell(w, a, b, fid)
+        self.assertTrue(w.npcs[b]["knows"][got].get("open"))
+        c = next(i for i in sorted(w.npcs) if i not in (nid, fam, a, b) and w.npcs[i]["status"] == "normal"
+                 and fid not in w.npcs[i]["knows"])
+        w.npcs[c]["opinions"][fam] = 90
+        w.npcs[fam]["opinions"][c] = 90
+        w.learn(c, fid, fam)
+        d = next(i for i in sorted(w.npcs) if i not in (nid, fam, a, b, c) and w.npcs[i]["status"] == "normal"
+                 and fid not in w.npcs[i]["knows"])
+        w.npcs[c]["opinions"][d] = 40
+        got = behaviors.tell(w, c, d, fid)
+        self.assertFalse(w.npcs[d]["knows"][got].get("open"))
 
 
 if __name__ == "__main__":
