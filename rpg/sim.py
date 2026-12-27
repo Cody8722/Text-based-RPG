@@ -277,6 +277,9 @@ def period_tick(w: World):
     informant.period_hook(w)         # 出賣你的人跟被打聽的人碰上了，就說給他聽（不挪人、不擲骰）
     informant.watch_hook(w)          # 受託留意的人：會不會忘、看見了又碰上你，開不開口（線人第三支）
     ambient(w)
+    from . import beads
+
+    beads.tick(w)                    # 珠子熱度：每件麻煩照份量變淡、新出的相關事實加熱（珠串第 2 支，只記錄、不碰亂數）
 
 
 AMBIENT_COOLDOWN = 6   # 天：同一句路人景象隔這麼多天才會再出現
