@@ -114,8 +114,25 @@ def measure(w, start: int, days: int) -> dict:
         "per_day": per_day,
         "heat": heat_info,
         "days_known_hot": sum(1 for n in per_day_hot if n) / max(1, len(per_day_hot)),
+        "seek": _seek_counts(w, start),
         "longest_blank_hot": _longest_zero(per_day_hot),
     }
+
+
+def _seek_counts(w, start: int) -> dict:
+    """熟人來找你（第 3 支前半）：開口幾次（其中幾次是出門找到的）、出門找幾次、問了幾個人、撲空幾次、
+    聽人說「某某在找你」幾次、鄰居看出難處幾次。舊版本沒有這些紀錄就是 0。"""
+    from . import seek
+
+    lg = [e for e in w.flags.get("_seek_log", []) if e["day"] >= start]
+    out = seek.stats(lg)
+    arcs = [e for e in w.flags.get("_arc_log", []) if e.get("kind") == "seek" and e.get("hit") and e.get("day", start) >= start]
+    out["plea"] = len(arcs)
+    out["plea_found"] = sum(1 for e in arcs if e.get("found"))
+    nl = [e for e in w.flags.get("_notice_log", []) if e["day"] >= start]
+    out["notice"] = sum(1 for e in nl if e["hit"])
+    out["notice_roll"] = len(nl)
+    return out
 
 
 def _longest_zero(xs) -> int:
@@ -193,6 +210,8 @@ def report(seeds: int, days: int, policy: str = "work", bgs=None, first_seed: in
         "days_known": {"mean": st.mean(g["days_known"] for g in games), "min": min(g["days_known"] for g in games)},
         "avg_known": st.mean(g["avg_known"] for g in games),
         "hot": {k: dict(v) for k, v in hot.items()},
+        "seek": {k: sum(g["seek"].get(k, 0) for g in games) for k in sorted({k for g in games for k in g["seek"]})},
+        "seek_games": sum(1 for g in games if g["seek"].get("plea")),
         "days_known_hot": {"mean": st.mean(g["days_known_hot"] for g in games),
                            "min": min(g["days_known_hot"] for g in games)},
         "longest_blank_hot": {"mean": st.mean(g["longest_blank_hot"] for g in games),
@@ -261,6 +280,13 @@ def report_lines(r: dict) -> list[str]:
         tc = f"{st.median(h['to_cold']):.0f}" if h["to_cold"] else "—"
         out.append(f"{name:<6}{st.median(h['peak']):>10.0f}{st.mean(h['hot_days']):>12.1f}{tc:>12}"
                    f"{pct(h['cold_open'], c):>14}{pct(h['known_hot'], h['known']):>12}")
+    sk = r["seek"]
+    out += ["", "熟人來找你（每局平均；第 3 支前半起才有出門找、問人、撲空、轉告、鄰居看出來）：",
+            f"  開口 {sk.get('plea', 0) / n:.2f} 次（有開口的局 {r['seek_games']}/{n}），其中出門找到你才開口 {sk.get('plea_found', 0) / n:.2f}",
+            f"  出門找你 {sk.get('go', 0) / n:.2f} 次（擲了 {sk.get('go_roll', 0) / n:.1f} 次）、問了 {sk.get('ask', 0) / n:.2f} 個人"
+            f"（說了下落 {sk.get('ask_said', 0) / n:.2f}，其中假話 {sk.get('ask_lie', 0)}、記岔 {sk.get('ask_wrong', 0)} 次，全部局合計）",
+            f"  撲空 {sk.get('miss', 0) / n:.2f} 次、找到 {sk.get('found', 0) / n:.2f} 次、沒找到就回去 {sk.get('gave_up', 0) / n:.2f} 次",
+            f"  聽人說「某某在找你」{sk.get('tell', 0) / n:.2f} 次；鄰居看出誰家有急難處 {sk.get('notice', 0) / n:.2f} 次（擲了 {sk.get('notice_roll', 0) / n:.1f} 次）"]
     dh, bh = r["days_known_hot"], r["longest_blank_hot"]
     out += ["", "方向感（只算知道、還沒了結、而且還熱的）：",
             f"  至少一顆的日子：平均 {100 * dh['mean']:.0f}%、最差一局 {100 * dh['min']:.0f}%",

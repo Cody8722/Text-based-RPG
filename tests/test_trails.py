@@ -126,7 +126,9 @@ class PlayerTests(unittest.TestCase):
                         self.assertEqual(trails.heading_from(w, who, hist[-2])[1], loc, hist)
             # 找一個他離開後又走了不只一站的地方，叫玩家站在那裡問
             # 用找到的那一次的位置取下一站（同一個地方早先也去過的話，hist.index 會拿到更早那一次）
-            i_here = next((i for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x)), None)
+            # 下一站也不能就是他現在待的地方（走了一圈又回到那裡，就分不出說的是下一站還是現在在哪）
+            i_here = next((i for i, x in enumerate(hist[:-2]) if x not in hist[i + 1:] and not trails.passed_by(w, x)
+                           and hist[i + 1] != n.get("location")), None)
             if i_here is not None and w.free(who):
                 break
         else:

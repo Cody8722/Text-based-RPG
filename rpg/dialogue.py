@@ -1330,6 +1330,7 @@ def h_alms(w, nid, _):
         note_told(w, nid, speech.story_key(f))     # 之後再講到這件事，知道是今天才講過
         how = "嘆了口氣" if nid in f["roles"].values() else "側著頭，壓低聲音"   # 拿自己的事抵一口飯，就不必耳語了
         say(w, nid, f"{w.name(nid)}{how}：「{speech.spoken(w, f, speaker=nid, owner=nid)}。」")
+        speech.note_said(w, nid, f)                # 說了這筆失竊是誰拿的：同一段對話之後不改口（措辭記性）
     else:
         say(w, nid, f"{w.name(nid)}想了半天：「最近……倒是安靜得很。」")
 

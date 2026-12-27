@@ -10,7 +10,8 @@
   人物頁顯示的是玩家感覺到的那一份（rapport 記下的印象），不是 NPC 心裡的數字。
 - 融入（standing）：住了幾天、幫過幾個人、被請到家裡幾回、認識多少熟人、有沒有賴帳或被抓過——
   一天結算一次，分四階（外地人→落腳的外地人→熟面孔→鎮上人）。影響別人怎麼稱呼你、熟人肯為你做到什麼程度、話說得多深。
-- 熟人出事（branches）：交情到「熟人」以上的人遇上難處，會有機率自己來找你（plea）。
+- 熟人出事（branches）：交情到「熟人」以上的人遇上難處，碰上你（同在一個地方）時有機率開口（plea）；
+  急的事會出門沿路問人找你（seek.py），找到了才開口，不會被搬到你身邊。
   事情本身一律在當事人原本所在的地方發生，世界不替玩家挪人：你碰巧在場才看得到、插得上手，不在就事後聽說。
 - 風聲（arcs）：每天清晨看一次鎮上的「壓力」：同一個人短期內接連出事、兩個人的恩怨越積越深、一件祕密知道的人越來越多。
   壓力過了門檻，會長出一條真實的「風聲」事實，由知情的街坊傳開；認識你的人聽到了，會來跟你說。
@@ -318,6 +319,7 @@ def involved_in(pd: dict | None) -> set[str]:
 PUBLIC_PLACES = {"street", "market", "tavern", "inn", "gate", "temple", "dock", "pharmacy"}
 SEEK_PCT = {2: 10, 3: 15, 4: 20, 5: 25}     # 每個時辰，有難處的熟人來找你的機率（%）
 SEEK_LUCK_BONUS = 6                        # 這個人最近接連倒楣（風聲起了）再加
+SEEK_FOUND_PCT = 90                         # 出門找你、找到了站在你面前：開口的機率（react，上限 95；有人臨時改了主意）
 INVITE_PCT = 30                            # 午後、傍晚，夠交情的人在你身邊時，開口請你去家裡吃飯的機率（%）
 INVITE_GAP = 5                             # 同一個人多久才會再請一次（天）
 SIGNAL_OVERHEAR_PCT = 20                   # 在人多的地方聽見旁人議論的機率（%）
@@ -404,7 +406,12 @@ def trouble_of(w, nid: str) -> tuple[str, str, int] | None:
 
 
 def seek_player(w):
-    """熟人遇上難處或剛出了事，自己來找你。一個時辰最多一個人。"""
+    """熟人遇上難處或剛出了事，碰上你（照自己的作息、或出門找你找到了，跟你在同一個地方）才開口。一個時辰最多一個人。
+
+    不挪人（珠串第 3 支前半，Cody 2026-12-26）：原本一擲中就把他的所在地設成你所在的地方，現在拿掉了。
+    急的事他會出門沿路問人找你（seek.py）；找到你、站到你面前了，開口的機率是 SEEK_FOUND_PCT（人的反應 react）。"""
+    from . import seek
+
     if not player_reachable(w):
         return
     st = standing(w.player)
@@ -414,23 +421,31 @@ def seek_player(w):
         n = w.npcs.get(nid)
         if not n or n["status"] != "normal" or n.get("bedridden") or nid in office.patrol(w):
             continue
+        if n.get("location") != loc:
+            continue             # 不在你身邊：不會憑空出現在你面前
         if not can(w, nid, "seek_help"):
             continue
         tr = trouble_of(w, nid)
         if not tr:
             continue
+        if seek.seeking(w, nid):
+            cands.append((nid, tr, SEEK_FOUND_PCT, "react", 95))
+            continue
         pct = SEEK_PCT[min(5, effective(w, nid))] + (SEEK_LUCK_BONUS if arc_heat(w, f"luck:{nid}") else 0)
-        cands.append((nid, tr, pct))
-    for nid, (fid, what, amount), pct in cands:
-        hit = w.roll(pct, "choice", hi=50)
-        log(w, kind="seek", who=[nid], what=what, pct=pct, hit=hit, place=loc)
+        cands.append((nid, tr, pct, "choice", 50))
+    for nid, (fid, what, amount), pct, kind, hi in sorted(cands, key=lambda c: c[0]):
+        if kind == "react":
+            hit = w.roll(pct, "react", hi=95)     # 特地出門找你、找著了：開口是人的反應，不到 100
+        else:
+            hit = w.roll(pct, "choice", hi=50)
+        log(w, kind="seek", who=[nid], what=what, pct=pct, hit=hit, place=loc, found=kind == "react")
         if not hit:
             continue
         st["pleas"][nid] = fid
         seen = st.setdefault("plea_seen", {}).setdefault(nid, [])
         seen.append(fid)
         del seen[:-10]
-        w.npcs[nid]["location"] = loc
+        seek.met(w, nid)
         w.learn("player", fid, nid)
         w.pending = {"kind": "plea", "who": nid, "what": what, "amount": amount, "fact": fid, "place": loc}
         from .content import text as T
@@ -440,7 +455,8 @@ def seek_player(w):
         else:
             opening = TROUBLE_OPEN[what]
         ask = f"能不能先借我{amount}文？" if amount else "也不知道該跟誰說。"
-        sim.beat(w, "approach", f"{w.name(nid)}找到你，猶豫了好一會兒才開口：「{opening}……{ask}」", fid)
+        head = "總算找到你，喘了口氣" if kind == "react" else "看見你，走過來猶豫了好一會兒"
+        sim.beat(w, "approach", f"{w.name(nid)}{head}才開口：「{opening}……{ask}」", fid)
         w.bump("plea")
         return
 
@@ -474,6 +490,10 @@ def period_hook(w):
         return
     tell_signal(w)
     seek_player(w)
+    if not w.pending:
+        from . import seek
+
+        seek.tell_hook(w)        # 被問過下落的人碰上你：擲骰說一聲「某某在找你」
     if not w.pending:
         maybe_invite(w)
 

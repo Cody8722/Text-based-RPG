@@ -419,6 +419,17 @@ def note_claim(w, speaker: str, crime: str | None, thief: str | None):
         convo_claims(w, speaker).setdefault(crime, thief)
 
 
+def note_said(w, speaker: str, f: dict):
+    """單獨說出口的一件事（不經過 _crime_text 串句的地方，例如瞎眼張一口飯換一句話）：
+    是偷竊或指認，就記下這段對話裡這筆失竊說成誰拿的，之後串別的消息時不會又說成另一個人。"""
+    if speaker not in w.npcs:
+        return
+    if f["type"] in ("theft", "caught_stealing", "case_solved"):
+        note_claim(w, speaker, claim_key(w, f), f["roles"].get("thief"))
+    elif f["type"] == "accusation":
+        note_claim(w, speaker, claim_key(w, f), f["roles"].get("accused"))
+
+
 def believed_thief(w, speaker: str, crime: str | None) -> str | None:
     """speaker 認定這筆失竊是誰拿的：自己知道的偷竊（照自己的版本）或破案，否則這段對話裡自己剛說過的。"""
     if not crime:

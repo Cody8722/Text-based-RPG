@@ -76,12 +76,13 @@ class InformantTests(unittest.TestCase):
                     continue
                 ref = a["id"].split(":")[1]
                 n_log = len(w.flags.get("_roll_log", []))
+                before = set(w.facts)                     # 只看這一問新說出口的（之前問過同一人的舊下落不算）
                 P.perform(w, a["id"])
                 if w.player.get("talking_to") != nid:
                     break
                 log = {r["tag"]: r["hit"] for r in w.flags["_roll_log"][n_log:] if r.get("about") == ref}
                 told = [f for f in w.facts.values() if f["type"] == "sighting" and f["roles"]["who"] == ref
-                        and f["roles"]["witness"] == nid]
+                        and f["roles"]["witness"] == nid and f["id"] not in before]
                 if not told:
                     continue
                 f = told[-1]

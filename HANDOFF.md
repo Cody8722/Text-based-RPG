@@ -130,6 +130,14 @@ rpg/
   beadstats.py    珠子帳本的量測（只印數字）：每局幾顆、各類傳到玩家耳裡的比例、誰引出誰、結局分布、方向感基準
                   （玩家每天手上有沒有知道、還沒了結的珠子；最長空白幾天；最差的幾局），以及熱度（多久冷、還沒了結就冷了的比例、只算還熱的方向感）。`python -m rpg.cli beads --seeds 100 --days 30 --policy work|honest|wander`；
                   `--seed N` 印那一局的帳本（上帝視角，會劇透）
+  seek.py         熟人有急事出門沿路問人找你（珠串第 3 支前半，Cody 2026-12-26）：不急的事等照作息碰上才開口（bonds.seek_player，
+                  不再把人搬到玩家身邊）；急的事（URGENT）白天每個時辰擲骰出門（choice），在所在地問身邊醒著的人，
+                  肯不肯說 choice、說假話 risk、記岔 skill，說的是被問的人目擊簿裡最後見到玩家的地方；sim.npc_location 讀 where，
+                  照地圖走過去，你不在就撲空；入夜、難處了了、找太久就回去。被問過的人碰上你擲骰說「某某在找你」（tell_hook）。
+                  flags["_seek"]、flags["_seek_log"]（懶建立）；`python -m rpg.cli beads` 有次數。
+  hardship.py     家裡的難處傳得出來（珠串第 3 支前半）：家人與要好的朋友挑話題時，急的難處份量照急的程度加（behaviors.shareable）；
+                  每天清晨，難處很急的人的同住者、昨天碰上的人各擲一次看不看得出來（react），看出來了才知道（來源 notice）、才會傳。
+                  flags["_notice_tried"]（每件每人一次）、flags["_notice_log"]。
   playcheck.py    腳本化試玩：照動作清單玩很多局，機器檢查可玩標準的擋版項目（`python -m rpg.cli playcheck`）
   herbs.py        賣的藥草從哪來：鎮口上山採（兩個時辰、每把擲骰）、隔夜擲骰會枯、向賣藥鋤的人買工具（存貨跟行商進貨，錢有轉手）；
                   誰都能採，不會草藥的採得少、會採錯（自己分不出來，濟世堂收的時候挑掉）、上山多了會熟練；
