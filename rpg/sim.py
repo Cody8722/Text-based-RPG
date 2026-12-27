@@ -148,6 +148,12 @@ def npc_location(w: World, n: dict, period: int) -> str | None:
         lantern = lost.where(w, n["id"], period) or festival.spot_of(w, n["id"], period)
     if lantern is not None and not (n.get("bedridden") or n["condition"] == "ill" or n["health"] < 40):
         return lantern            # 燈節出門看燈（入夜時擲過骰，這裡只讀）
+    if n["status"] == "normal" and "_seek" in w.flags:
+        from . import seek
+
+        hunt = seek.where(w, n["id"], period)
+        if hunt is not None:
+            return hunt           # 有急事出門找玩家：往打聽到的地方走（seek.tick 擲過骰、問過人，這裡只讀）
     loc = _npc_location(w, n, period)
     if loc == "market" and n["status"] == "normal":
         from . import night
@@ -235,6 +241,9 @@ def period_tick(w: World):
     from . import lost
 
     lost.tick(w)                     # 燈節走散還沒找回的：自己回去、同伴找人、旁人帶回去（各自擲骰）；天亮各自回去
+    from . import seek
+
+    seek.tick(w)                     # 有急事的熟人：擲骰出門找玩家、沿路問人、撲空、回去（不知道玩家在哪，不瞬移）
     place_npcs(w)
     festival.note_crowd(w)           # 燈節：各去處實際有多少人，記進隱藏日誌（只讀）
     from . import lost
@@ -363,6 +372,9 @@ def day_start(w: World):
     loans_daily(w)
     health_daily(w)
     update_needs(w)
+    from . import hardship
+
+    hardship.notice(w)               # 鄰居擲骰看不看得出誰家有急難處（看出來了才知道、才會傳）
     discover_thefts(w)
     from . import accuse, promises
 

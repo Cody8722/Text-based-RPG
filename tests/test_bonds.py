@@ -304,7 +304,8 @@ class BranchTests(unittest.TestCase):
             w.player["money"] = 200
             strangers.append(len(social_days(w, 5, random.Random(seed), talk=False)))
         median = sorted(with_friends)[len(with_friends) // 2]
-        self.assertGreaterEqual(median, 2, with_friends)
+        # 熟人不再被搬到你身邊（珠串第 3 支前半）：要照作息碰上、或有急事出門找到你才開口，次數比以前少（原本中位數至少 2）
+        self.assertGreaterEqual(median, 1, with_friends)
         self.assertGreater(sum(with_friends), 3 * sum(strangers), (with_friends, strangers))
 
     def test_a_friend_in_trouble_asks_and_the_answer_matters(self):
@@ -317,6 +318,7 @@ class BranchTests(unittest.TestCase):
         rid = w.add_fact("theft_report", {"victim": nid}, place="street", data={"amount": 20, "crime": None},
                          importance=3, known_by=[nid])
         w.npcs[nid]["money"] = 10
+        keep_here(w, nid)              # 不挪人：他要在你身邊才會開口（珠串第 3 支前半）
         for _ in range(40):
             bonds.seek_player(w)
             if w.pending:
@@ -343,6 +345,7 @@ class BranchTests(unittest.TestCase):
             nid = townsfolk(w, 1, 62)[0]
             befriend(w, [nid], talks=talks, days=days, op=op)
             w.add_fact("fight", {"attacker": "liu6", "victim": nid}, place="street", importance=3, known_by=[nid])
+            keep_here(w, nid)          # 不挪人：他要在你身邊才會開口
             for _ in range(60):
                 bonds.seek_player(w)
                 if w.pending:

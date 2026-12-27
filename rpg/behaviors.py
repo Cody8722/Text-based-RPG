@@ -114,6 +114,10 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
             continue
         age = w.day - f["day"]
         weight = f["importance"] ** 2 + max(0, 5 - age) * 0.6 + (2 if info["src"] == "witness" else 0)
+        if f["type"] == "need":
+            from . import hardship
+
+            weight += hardship.urgency_weight(w, teller, f)    # 家人、要好的朋友：事情越急越常提
         if f["importance"] <= 1:
             weight *= 0.3
         out.append((fid, weight))
