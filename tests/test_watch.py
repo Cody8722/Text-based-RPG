@@ -130,8 +130,14 @@ class WatchTests(unittest.TestCase):
         if ref not in (w.npcs[nid].get("watch") or {}):
             self.skipTest("這回沒答應")
         w.npcs[nid]["watch"][ref]["checked"] = w.day - 1
-        with force("forget_pct", 99):
+        # 這裡驗的是「忘了以後」怎麼樣，不是骰子：直接讓那一擲落在「忘了」。
+        # （99% 仍有 1% 擲不中，世界的骰子流一換就可能剛好擲到。）
+        real = w.roll_logged
+        w.roll_logged = lambda tag, pct, kind, **kw: True if tag == "watch_forget" else real(tag, pct, kind, **kw)
+        try:
             informant.watch_hook(w)
+        finally:
+            del w.roll_logged
         self.assertNotIn(ref, w.npcs[nid].get("watch") or {})
         self.assertIn(ref, informant.entrusted(w, nid), "他忘了，你不知道")
         w.player["convo"] = {"nid": nid, "asked": {}, "turns": 0}
