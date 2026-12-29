@@ -26,7 +26,14 @@
 （第一次認出的一顆給 HEAT_OPEN，已經有的每多一條給 HEAT_FACT，最多 HEAT_MAX）；淡到 0 就刪掉。
 認過哪幾顆記在 seen（一顆一個短鍵，比事實本身小得多），淡掉的珠子不會被當成新開的又熱起來。
 不擲骰、不碰 world.rng、不 learn。熱度低於 COLD 算「冷了」（線索不新了），只是量測的一條線。
-世界規則與玩家視角仍然不讀熱度；之後的支才讓傳聞、打聽讀它。
+第 3 支後半：世界開始讀熱度，但只讀一處。
+- 傳聞照熱度：鎮民挑話題時（behaviors.shareable），屬於某顆珠子的事照它的熱度加減份量（topic_factor）：
+  越熱越常被提起，冷了就少人講。肯不肯說、私下託付的保密規則都不動；熱度本身仍然只記錄、不擲骰。
+  哪件事屬於哪顆記在 w.flags["_beads"]["of"]（同一個指認被別人轉述成的指認也算同一件）。
+  熱度不從「有人講」加：講多少只看熱度，熱度只看世界裡真的發生的事，不會自己越講越熱。
+- 還在進行的事冷得慢（live）：梁子的怨氣還在、指認的案子捕頭還在查，就算沒有新事實也幾乎不退（KEEP_LIVE）。
+- 梁子的怨氣自己消了、卻沒人看得出來（沒有「淡了」那條事實）：帳本照 bonds 弧線關掉的那天記下了結。
+玩家視角仍然不讀熱度。
 """
 
 from __future__ import annotations
@@ -54,7 +61,15 @@ HEAT_MAX = 10000
 HEAT_OPEN = 6000           # 新開一顆
 HEAT_FACT = 2500           # 同一顆又多一條相關事實（後續、了結）
 KEEP = {"light": 94, "heavy": 97}   # 每個時辰保留幾成：輕的約五天冷、重的約十天冷（從 HEAT_OPEN 算到 COLD）
-COLD = 1000                # 低於這個算冷了（量測用的線，世界不讀）
+# 世界裡還在進行的事（第 3 支後半）：梁子的怨氣還在（bonds 的弧線開著）、指認的案子捕頭還在查或還等著查證，
+# 就算這幾天沒有新的事實，也幾乎不退（一天約退 6%，從 HEAT_OPEN 要一個月才冷）——事情沒停，只是沒有新消息。
+# 停了（怨氣消了、案子轉冷或結了）就照原本輕重的冷法
+KEEP_LIVE = 99
+COLD = 1000                # 低於這個算冷了（量測用的線）
+# 傳聞照熱度（第 3 支後半）：鎮民挑話題時，屬於某顆珠子的事照它的熱度加減份量（behaviors.shareable 讀 topic_factor）。
+# 只動挑哪件事來講，肯不肯說、私事規則都不動。冷到 0 是原本的 TOPIC_MIN 倍，最熱是 TOPIC_MAX 倍（百分比）
+TOPIC_MIN = 50
+TOPIC_MAX = 200
 # 回不去的結尾（借「不可逆事件清單」的做法）：珠子的份量看它收的事實裡有沒有這些
 IRREVERSIBLE = ("death", "fled", "arrest", "property_seized", "evicted", "fired", "officer_disciplined")
 
@@ -251,6 +266,13 @@ def _feuds(w, kids) -> list[dict]:
         if end_fact:
             end_day = w.facts[end_fact]["day"]
             facts.add(end_fact)
+        else:
+            # 怨氣自己消了（bonds 的弧線關了、沒再接回來），只是沒有傳風聲的街坊看得出來，所以沒有「淡了」那條事實：
+            # 世界裡這樁梁子已經停了，帳本照弧線關掉的那天記下了結
+            x, y = sorted((a, b))
+            arc = (w.flags.get("_arcs") or {}).get(f"feud:{x}:{y}")
+            if arc and not arc.get("open") and arc.get("closed_day") is not None and arc["closed_day"] >= f["day"]:
+                end, end_day = "淡了（沒人說起）", arc["closed_day"]
         out.append(_bead("feud", fid, [a, b], fid, f["day"], facts, end, end_day, end_fact,
                          own=("player" in pair)))
     return out
@@ -292,6 +314,8 @@ def _accused(w, kids) -> list[dict]:
             continue
         seen.add((crime, acc))
         facts = {fid}
+        talk = sorted((k for k, g in w.facts.items() if g["type"] == "accusation" and k != fid
+                       and g["data"].get("crime") == crime and g["roles"].get("accused") == acc), key=_num)
         end = end_day = end_fact = None
         for k in sorted(kids.get(crime, ()), key=_num):
             g = w.facts[k]
@@ -318,6 +342,7 @@ def _accused(w, kids) -> list[dict]:
                 end, end_day = "沒下文", max(f["day"], c["opened_day"] + CASE_COLD_DAYS)
         out.append(_bead("accused", fid, [acc, f["roles"].get("accuser")], fid, f["day"], facts, end, end_day,
                          end_fact, own=("player" in (acc, f["roles"].get("accuser")))))
+        out[-1]["talk"] = talk     # 別人轉述成同一個指認（同一筆失竊、同一個人）：講的是同一件事，只拿來算話題份量
     return out
 
 
@@ -389,8 +414,8 @@ def tick(w) -> None:
         return
     heat = st["heat"]
     for k in list(heat):
-        v, heavy = heat[k]
-        v = v * KEEP["heavy" if heavy else "light"] // 100
+        v, heavy = heat[k][0], heat[k][1]
+        v = v * (KEEP["heavy"] if heavy else KEEP_LIVE if live(w, k) else KEEP["light"]) // 100
         if v <= 0:
             del heat[k]
         else:
@@ -400,8 +425,11 @@ def tick(w) -> None:
         return
     seen = st.setdefault("seen", [])
     known = set(seen)
+    of = st.setdefault("of", {})
     for b in scan(w):
         k = bead_key(b)
+        for x in b["facts"] + b.get("talk", []):     # 哪件事屬於哪顆珠子（冷掉、熱度歸零了也留著：冷了就少人講）
+            of[x] = k
         new = sum(1 for x in b["facts"] if _num(x) > upto)
         if k not in known:
             # 第一次認出來（有的要等捕頭立了案才認得出，開頭那條事實比這個時辰早）：當新開的一顆
@@ -414,6 +442,38 @@ def tick(w) -> None:
         old = heat.get(k, [0, 0])[0]
         heat[k] = [min(HEAT_MAX, old + add), 1 if b["weight"] == "heavy" else 0]
     st["upto"] = w.fact_seq
+
+
+def live(w, key: str) -> bool:
+    """這顆珠子在世界裡還在進行嗎（只讀狀態）：梁子的怨氣還在、指認的案子還在查。其他類照原本的冷法。"""
+    kind, _, fid = key.partition(":")
+    f = w.facts.get(fid)
+    if not f:
+        return False
+    if kind == "feud":
+        a, b = sorted((f["roles"].get("a"), f["roles"].get("b")))
+        arc = (w.flags.get("_arcs") or {}).get(f"feud:{a}:{b}")
+        return bool(arc and arc.get("open"))
+    if kind == "accused":
+        crime, acc = f["data"].get("crime"), f["roles"].get("accused")
+        if any(q.get("accused") == acc and q.get("crime") == crime for q in w.flags.get("_inquiries") or ()):
+            return True
+        return any(c.get("crime") == crime and c.get("status") == "open" for c in w.cases.values())
+    return False
+
+
+def topic_factor(w, fid: str) -> int:
+    """挑話題時這件事的份量倍數（百分比）：屬於某顆珠子的事照熱度，越熱越常被提起、冷了就少人講；
+    傳聞（走樣、說重說輕的版本）照它原本那件事。不屬於任何珠子的事 100。只讀狀態、不擲骰。"""
+    st = w.flags.get("_beads") or {}
+    of = st.get("of") or {}
+    k = of.get(fid)
+    if k is None and fid in w.facts and w.facts[fid].get("rumor_of"):
+        k = of.get(w.root_fact(fid)["id"])
+    if k is None:
+        return 100
+    h = (st.get("heat") or {}).get(k, [0, 0])[0]
+    return TOPIC_MIN + (TOPIC_MAX - TOPIC_MIN) * min(h, HEAT_MAX) // HEAT_MAX
 
 
 def heat_of(w, b: dict) -> int:

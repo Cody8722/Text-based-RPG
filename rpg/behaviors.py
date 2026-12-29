@@ -79,7 +79,7 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
     - secret 只對很信任的人說，或嘴碎又不老實的人才會漏
     - private 要有點交情
     """
-    from . import bonds
+    from . import beads, bonds
 
     t = w.npcs[teller]
     trust = w.opinion(teller, listener)
@@ -124,6 +124,7 @@ def shareable(w, teller: str, listener: str, topic: str | None = None, types=Non
             weight += hardship.urgency_weight(w, teller, f)    # 家人、要好的朋友：事情越急越常提
         if f["importance"] <= 1:
             weight *= 0.3
+        weight = weight * beads.topic_factor(w, fid) / 100     # 傳聞照熱度：越熱的事越常被提起，冷了就少人講
         out.append((fid, weight))
     return out
 

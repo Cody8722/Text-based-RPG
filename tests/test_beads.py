@@ -96,7 +96,8 @@ class BeadLedgerTests(unittest.TestCase):
         self.assertEqual(w.state_hash(), h)
 
     def test_nothing_in_the_game_reads_the_ledger(self):
-        """世界規則與玩家視角都不讀帳本與熱度；只有 sim 每個時辰叫一次 beads.tick（寫熱度）。"""
+        """世界規則與玩家視角都不讀帳本與熱度；只有 sim 每個時辰叫一次 beads.tick（寫熱度），
+        和鎮民挑話題時讀 beads.topic_factor（第 3 支後半：傳聞照熱度，只動挑哪件事講的份量）。"""
         allowed = {"beads.py", "beadstats.py", "cli.py"}
         for name in os.listdir(os.path.join(ROOT, "rpg")):
             if not name.endswith(".py") or name in allowed:
@@ -106,6 +107,8 @@ class BeadLedgerTests(unittest.TestCase):
             self.assertNotIn("_beads", src, name)
             if name == "sim.py":
                 src = src.replace("from . import beads\n", "").replace("beads.tick(w)", "")
+            if name == "behaviors.py":
+                src = src.replace("from . import beads, bonds", "from . import bonds").replace("beads.topic_factor(w, fid)", "")
             self.assertNotIn("import beads", src, name)
             self.assertNotIn("beads.", src.replace("beadstats.", ""), name)
 
@@ -135,15 +138,21 @@ class BeadHeatTests(unittest.TestCase):
         cls.w = scripted()
 
     def test_heat_does_not_change_the_world(self):
-        """拿掉熱度（tick 換成什麼都不做），世界走向一模一樣：GOLDEN 只是因為多存了這張表才變。"""
-        orig = beads.tick
+        """拿掉熱度（tick 換成什麼都不做），世界走向只差在鎮民挑話題：話題份量也一併拿掉（topic_factor 一律 100），
+        就一模一樣——熱度本身只記錄、不擲骰，GOLDEN 是因為多存了這張表、再加上照熱度挑話題才變。"""
+        orig, orig_topic = beads.tick, beads.topic_factor
         beads.tick = lambda w: None
+        beads.topic_factor = lambda w, fid: 100
         try:
             bare = scripted()
         finally:
             beads.tick = orig
+        try:
+            full = scripted()
+        finally:
+            beads.topic_factor = orig_topic
         self.assertNotIn("_beads", bare.flags)
-        self.assertEqual(bare.state_hash()[:16], hash_without_heat(self.w))
+        self.assertEqual(bare.state_hash()[:16], hash_without_heat(full))
 
     def test_tick_does_not_roll(self):
         w = scripted(steps=120)
@@ -223,3 +232,74 @@ class BeadHeatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BeadTopicTests(unittest.TestCase):
+    """第 3 支後半：傳聞照熱度、還在進行的事冷得慢。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.w = scripted()
+
+    def test_hot_talked_about_more_cold_less(self):
+        w = self.w.clone()
+        st = w.flags["_beads"]
+        k, fid = next((k, f) for f, k in sorted(st["of"].items()) if k in st["heat"])
+        st["heat"][k][0] = beads.HEAT_MAX
+        self.assertEqual(beads.topic_factor(w, fid), beads.TOPIC_MAX)
+        st["heat"][k][0] = 0
+        self.assertEqual(beads.topic_factor(w, fid), beads.TOPIC_MIN)
+        del st["heat"][k]
+        self.assertEqual(beads.topic_factor(w, fid), beads.TOPIC_MIN, "冷到沒有熱度了：照樣少人講")
+        loose = next(f for f in sorted(w.facts) if f not in st["of"] and not w.facts[f].get("rumor_of"))
+        self.assertEqual(beads.topic_factor(w, loose), 100, "不屬於任何珠子的事不動")
+
+    def test_rumor_follows_its_original(self):
+        w = self.w.clone()
+        st = w.flags["_beads"]
+        fid = next(f for f, k in sorted(st["of"].items()) if k in st["heat"])
+        rid = w.add_fact(w.facts[fid]["type"], dict(w.facts[fid]["roles"]), data=dict(w.facts[fid]["data"]),
+                         truth=False, rumor_of=fid, log=False)
+        self.assertEqual(beads.topic_factor(w, rid), beads.topic_factor(w, fid))
+
+    def test_topic_weight_does_not_touch_willingness(self):
+        """熱度只改挑哪件事的份量：肯講的事一件也沒多、沒少。"""
+        w = self.w.clone()
+        tellers = [i for i in sorted(w.npcs) if w.npcs[i]["status"] == "normal"][:8]
+        listener = "player"
+        from rpg import behaviors
+
+        before = {t: {f for f, _ in behaviors.shareable(w, t, listener)} for t in tellers}
+        orig = beads.topic_factor
+        beads.topic_factor = lambda w_, f: 100
+        try:
+            flat = {t: {f for f, _ in behaviors.shareable(w, t, listener)} for t in tellers}
+        finally:
+            beads.topic_factor = orig
+        self.assertEqual(before, flat)
+
+    def test_live_matters_cool_slower(self):
+        w = self.w.clone()
+        st = w.flags["_beads"]
+        acc = next((k for k in st["seen"] if k.startswith("accused:")), None)
+        if acc is None:
+            self.skipTest("這局沒有指認")
+        fid = acc.split(":", 1)[1]
+        f = w.facts[fid]
+        crime = f["data"]["crime"]
+        for c in w.cases.values():
+            if c.get("crime") == crime:
+                c["status"] = "open"
+        self.assertTrue(beads.live(w, acc))
+        st["heat"][acc] = [6000, 0]
+        rng = w.rng.getstate()
+        beads.tick(w)
+        self.assertEqual(st["heat"][acc][0], 6000 * beads.KEEP_LIVE // 100)
+        for c in w.cases.values():
+            if c.get("crime") == crime:
+                c["status"] = "cold"
+        w.flags["_inquiries"] = []
+        self.assertFalse(beads.live(w, acc))
+        beads.tick(w)
+        self.assertEqual(st["heat"][acc][0], (6000 * beads.KEEP_LIVE // 100) * beads.KEEP["light"] // 100)
+        self.assertEqual(w.rng.getstate(), rng, "熱度不擲骰")
