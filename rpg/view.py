@@ -10,7 +10,7 @@ tests/test_view_hiding.py 會掃整包輸出，確認沒有內部欄位外洩。
 from __future__ import annotations
 
 from . import bonds, player as player_mod
-from . import herbs, mind, promises, rapport, speech, routes, talents, townmap, verdicts
+from . import herbs, mind, promises, rapport, speech, routes, talents, townmap, troubles, verdicts
 from .content import text as T
 from .content.locations import LOCATIONS, NIGHT_PERIODS, PERIODS
 
@@ -84,6 +84,10 @@ def _journal(w, limit: int) -> list[dict]:
     marks = journal_marks(w)
     pos = learned_order(w)
     heard = T.heard_names(w)
+    # 玩家眼中的「哪一件麻煩」（troubles.py，只看玩家聽到的）：一條見聞可能講到不只一件（同一個人做的幾件事合成一條）
+    tgroups = troubles.collect(w)
+    tid = troubles.ids(w, tgroups, pos)
+    of_fact = {f["id"]: tid[k] for k, g in tgroups.items() for f in g["facts"]}
     out = []
     for facts in speech.stories_of(w, "player").values():
         latest = facts[-1]
@@ -112,6 +116,7 @@ def _journal(w, limit: int) -> list[dict]:
             "pin": bool(mk.get("pin")),
             "mark": mk.get("mark"),
             "group": None,
+            "troubles": list(dict.fromkeys(of_fact[f["id"]] for f in reversed(facts) if f["id"] in of_fact)),
             "_order": latest["id"],
             "_sig": event_signature(latest),
         })
@@ -127,6 +132,51 @@ def _journal(w, limit: int) -> list[dict]:
     if len(out) > limit:   # 太舊的放掉，但玩家自己釘選或標記過的一定留著
         out = out[:limit] + [e for e in out[limit:] if e["pin"] or e["mark"]]
     return out
+
+
+def situation(w, entries: list[dict] | None = None) -> dict:
+    """處境頁：玩家手上的麻煩（troubles.py）。只列玩家聽過「起頭」的事（丟了錢、欠了債、有難處、結了梁子、
+    走散、被抓）；有沒有下文只照玩家聽到的。open：還沒聽說下文的（還能追的）；settled：聽說有了下文的，最近幾件。
+    不帶任何人的 id、數值或真假。"""
+    entries = entries if entries is not None else journal(w)
+    by_tid: dict[str, list[dict]] = {}
+    for e in entries:
+        for t in e.get("troubles", ()):
+            by_tid.setdefault(t, []).append(e)
+    pos = learned_order(w)
+    knows = w.player["knows"]
+    out_open, out_done = [], []
+    with T.player_view(w):
+        groups = troubles.collect(w)
+        tid = troubles.ids(w, groups, pos)
+        labels = {}
+        for key, g in groups.items():
+            st = troubles.status(g)
+            t = tid[key]
+            labels[t] = troubles.label(w, key, st is not None)
+            if st is None:
+                continue
+            heard_day = max(knows[f["id"]].get("day", 0) for f in g["facts"])
+            latest = max(g["facts"], key=troubles._order)
+            ents = by_tid.get(t, [])
+            item = {
+                "id": t,
+                "label": labels[t],
+                "state": st or "還沒聽說下文",
+                "own": "player" in key[1:],
+                "day": w.display_day(latest["day"]),          # 聽到的事裡最近的一件是哪天的事
+                "heard": w.display_day(heard_day),            # 最近一次聽到這件事的消息是哪天
+                "count": len(ents),
+                "latest": T.fact_text(w, latest),               # 這件事最近的一條（照玩家的版本說）
+            }
+            (out_done if st else out_open).append(item)
+    out_open.sort(key=lambda x: (not x["own"], -x["heard"], -x["day"]))
+    out_done.sort(key=lambda x: (-x["heard"], -x["day"]))
+    # labels：見聞錄「按事情看」用的標題（包括只聽過吵架打架、沒聽說起頭的那幾對人）
+    return {"open": out_open, "settled": out_done[:SETTLED_SHOWN], "labels": labels}
+
+
+SETTLED_SHOWN = 10
 
 
 def _assign_groups(items: list[tuple]) -> dict[str, str]:
@@ -372,7 +422,8 @@ def build(w, beats: list[dict] | None = None) -> dict:
         "has_map": routes.active(w),
         "actions": [{**a, **({"time": t} if (t := player_mod.shown_time(w, a["id"])) else {})}
                     for a in actions],
-        "journal": journal(w),
+        "journal": (jl := journal(w)),
+        "situation": situation(w, jl),     # 處境頁：手上還能追的事（troubles.py，只看玩家聽到的）
         "people": people(w),
         # 你在鎮上的處境：是你從別人怎麼待你感覺到的（一天變一次，變的時候故事裡會寫一句）
         "standing": bonds.shown_view(w),

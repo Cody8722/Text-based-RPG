@@ -8,7 +8,7 @@
     return e;
   };
   const S = { view: null, busy: false, llm: false, knownJournal: new Set(), firstRender: true, tab: "here",
-    jq: "", jchip: "all", jshow: 30, keys: {},
+    jq: "", jchip: "all", jshow: 30, jtrouble: null, keys: {},
     slots: [], latest: null, newSlot: null, overwrite: false, game: null };
   // 動作的快捷鍵：1–9、0，再來是英文字母——對話選項常常超過九個
   const KEYS = "1234567890abcdefghijklmnopqrstuvwxyz".split("");
@@ -562,12 +562,13 @@
   });
 
   // ---------------- side panel ----------------
+  function showTab(tab) {
+    S.tab = tab;
+    document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
+    document.querySelectorAll(".tab-body").forEach((x) => (x.hidden = x.id !== `tab-${S.tab}`));
+  }
   document.querySelectorAll("#tabs button").forEach((b) => {
-    b.onclick = () => {
-      S.tab = b.dataset.tab;
-      document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
-      document.querySelectorAll(".tab-body").forEach((x) => (x.hidden = x.id !== `tab-${S.tab}`));
-    };
+    b.onclick = () => showTab(b.dataset.tab);
   });
   $("#drawer-btn").onclick = () => $("#side").classList.toggle("open");
   $("#story").addEventListener("click", () => $("#side").classList.remove("open"));
@@ -591,6 +592,9 @@
 
     // 見聞錄
     renderJournal();
+
+    // 處境
+    renderSituation();
 
     // 人物
     const pb = $("#tab-people");
@@ -668,11 +672,37 @@
     }
   }
 
+  // ---------------- 處境 ----------------
+  // 手上還能追的事：只照玩家聽到的歸類，有沒有下文也只照玩家聽到的（伺服器 view.situation）。
+  function renderSituation() {
+    const sb = $("#tab-situation");
+    const st = (S.view && S.view.situation) || { open: [], settled: [] };
+    sb.replaceChildren(el("h3", null, "手上還能追的事"));
+    if (!st.open.length) sb.append(el("p", "empty", "眼下沒聽說哪件事還懸著。"));
+    const item = (t) => {
+      const d = el("div", "sitem" + (t.own ? " own" : ""));
+      const head = el("div", "nm", t.own ? `${t.label}　` : t.label);
+      if (t.own) head.append(el("span", "lv", "你自己的事"));
+      d.append(head);
+      d.append(el("div", "sub", `${t.state}；最近一次聽到是${dayLabel(t.heard)}` + (t.count > 1 ? `，見聞錄裡有 ${t.count} 條` : "")));
+      d.append(el("div", "jtext", t.latest));
+      const b = el("button", "jt", "看這件事的見聞");
+      b.onclick = () => { S.jtrouble = t.id; S.jchip = "trouble"; S.jq = ""; S.jshow = 30; renderJournal(); showTab("journal"); };
+      d.append(b);
+      return d;
+    };
+    for (const t of st.open) sb.append(item(t));
+    if (st.settled.length) {
+      sb.append(el("h3", null, "聽說有了下文的"));
+      for (const t of st.settled) sb.append(item(t));
+    }
+  }
+
   // ---------------- 見聞錄 ----------------
   // 搜尋、篩選、釘選、玩家自己的記號（我信／我不信）。記號只是玩家的看法，存在玩家腦中；畫面上不會顯示真假。
   const MARKS = { believe: "我信", doubt: "我不信" };
   const VERDICTS = { confirmed: "已證實", overturned: "已推翻" };
-  const JCHIPS = [["all", "全部"], ["pin", "釘選"], ["believe", "我信"], ["doubt", "我不信"], ["versions", "不同說法"], ["settled", "有下文"]];
+  const JCHIPS = [["all", "全部"], ["trouble", "按事情"], ["pin", "釘選"], ["believe", "我信"], ["doubt", "我不信"], ["versions", "不同說法"], ["settled", "有下文"]];
   const dayLabel = (d) => (d >= 1 ? `第${d}日` : "你來之前");
 
   function journalMatches(j, q) {
@@ -698,7 +728,7 @@
     for (const [key, label] of JCHIPS) {
       const c = el("button", "jchip" + (S.jchip === key ? " on" : ""), label);
       c.dataset.chip = key;
-      c.onclick = () => { S.jchip = key; S.jshow = 30; renderJournal(); };
+      c.onclick = () => { S.jchip = key; S.jtrouble = null; S.jshow = 30; renderJournal(); };
       chips.append(c);
     }
     const list = el("div", "jlist");
@@ -763,6 +793,34 @@
       else if (S.jchip === "believe" || S.jchip === "doubt") items = items.filter((j) => j.mark === S.jchip);
       else if (S.jchip === "settled") items = items.filter((j) => j.verdict);
       else if (S.jchip === "versions") items = items.filter((j) => (j.versions || 1) > 1);
+      else if (S.jchip === "trouble") {
+        // 按事情看：同一件事的見聞收在一起（只照玩家聽到的歸）；從處境頁點進來的只看那一件
+        const labels = (S.view && S.view.situation && S.view.situation.labels) || {};
+        if (S.jtrouble) items = items.filter((j) => (j.troubles || []).includes(S.jtrouble));
+        if (!items.length) { list.append(el("p", "empty", "沒有符合的見聞。")); return; }
+        const order = [];
+        const by = {};
+        for (const j of items) {
+          const ts = (j.troubles || []).filter((t) => !S.jtrouble || t === S.jtrouble);
+          for (const t of (ts.length ? ts : [""])) {
+            if (!by[t]) { by[t] = []; order.push(t); }
+            by[t].push(j);
+          }
+        }
+        order.sort((a, b) => (a === "") - (b === ""));     // 認不出是哪一件的放最後
+        for (const t of order) {
+          const sec = el("div", "jsec");
+          sec.append(el("h3", null, t ? (labels[t] || "同一件事") : "其他見聞"));
+          appendWithGroups(sec, by[t]);
+          list.append(sec);
+        }
+        if (S.jtrouble) {
+          const all2 = el("button", "jmore", "看全部的事");
+          all2.onclick = () => { S.jtrouble = null; drawList(); };
+          list.append(all2);
+        }
+        return;
+      }
       if (!items.length) {
         list.append(el("p", "empty", all.length ? "沒有符合的見聞。" : "你剛到鎮上，還什麼都不知道。"));
         return;
