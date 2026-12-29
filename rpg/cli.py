@@ -677,7 +677,7 @@ def build_parser() -> argparse.ArgumentParser:
     bd.add_argument("--seeds", type=int, default=40)
     bd.add_argument("--first-seed", type=int, default=1)
     bd.add_argument("--days", type=int, default=30)
-    bd.add_argument("--policy", choices=["work", "honest", "wander"], default="work")
+    bd.add_argument("--policy", choices=["work", "honest", "wander", "social"], default="work")
     bd.add_argument("--bg", default="", help="只跑這些出身（逗號分隔）；給 --seed 時是那一局的出身")
     bd.add_argument("--seed", type=int, default=None, help="只跑這一局，印帳本（上帝視角，會劇透）")
     bd.add_argument("--holdout", action="store_true", help="允許用保留給人工試玩的種子（≥ 900000）；只給人工試玩那一方用，修 bug 時不要加")

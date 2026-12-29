@@ -122,7 +122,12 @@ class InformantTests(unittest.TestCase):
                         continue
                     before = (w.player["money"], w.npcs[nid]["money"])
                     n_log = len(w.flags["_roll_log"])
+                    day = w.day
                     P.perform(w, paid[0]["id"])
+                    if w.day != day:
+                        continue          # 這一問剛好跨過天亮：每天的吃用、進帳也動了錢，比不出塞的那幾文
+                    if w.player.get("talking_to") != nid:
+                        break
                     hit = [r for r in w.flags["_roll_log"][n_log:] if r["tag"] == "inform_willing"][0]["hit"]
                     if hit:
                         self.assertEqual(w.player["money"], before[0] - informant.PAY)

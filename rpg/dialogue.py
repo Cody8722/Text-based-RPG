@@ -344,8 +344,14 @@ ROLE_COLLAPSE = 3     # 「其他」群組（身分、手藝的動作）有這�
 
 
 def collapsed_groups(actions: list[dict]) -> set:
+    """收成子選單的群組。「其他」（身分、手藝）夠多就收；不多，但攤開會讓首層超過 FIRST_LAYER_MAX 也收
+    （例如放貸的人兩個借錢選項，加上聊行話、四個子選單入口，攤開是 11 個）。web/app.js 同一套規則。"""
+    sub = set(SUBMENU_GROUPS)
     role = sum(1 for a in actions if a["group"] == "role")
-    return set(SUBMENU_GROUPS) | ({"role"} if role >= ROLE_COLLAPSE else set())
+    if role >= ROLE_COLLAPSE:
+        return sub | {"role"}
+    shown = sum(1 for a in actions if a["group"] not in sub) + len({a["group"] for a in actions if a["group"] in sub})
+    return sub | ({"role"} if role > 1 and shown > FIRST_LAYER_MAX else set())
 
 
 def first_layer(actions: list[dict]) -> int:
