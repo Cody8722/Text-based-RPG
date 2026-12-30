@@ -169,7 +169,7 @@ def situation(w, entries: list[dict] | None = None) -> dict:
                 "count": len(ents),
                 "latest": T.fact_text(w, latest),               # 這件事最近的一條（照玩家的版本說）
             }
-            (out_done if st else out_open).append(item)
+            (out_open if troubles.is_open(g) else out_done).append(item)
     out_open.sort(key=lambda x: (not x["own"], -x["heard"], -x["day"]))
     out_done.sort(key=lambda x: (-x["heard"], -x["day"]))
     # labels：見聞錄「按事情看」用的標題（包括只聽過吵架打架、沒聽說起頭的那幾對人）

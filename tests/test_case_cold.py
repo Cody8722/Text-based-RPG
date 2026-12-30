@@ -50,7 +50,7 @@ class ShelvedCaseTests(unittest.TestCase):
         sim.shelved(self.w, self.w.cases[self.cid])
         self.assertEqual(self.w.rng.getstate(), state)
 
-    def test_only_once_and_only_for_theft(self):
+    def test_only_once_and_only_for_money_lost(self):
         self.go_cold()
         sim.investigate(self.w)          # 已經冷了的案子不再看
         self.assertEqual(len(cold_facts(self.w)), 1)
@@ -59,6 +59,11 @@ class ShelvedCaseTests(unittest.TestCase):
         self.w.cases[cid]["opened_day"] = self.w.day - 11
         sim.investigate(self.w)
         self.assertEqual(len(cold_facts(self.w)), 1, "a cold fight case is not recorded as a shelved theft")
+        caught = self.w.add_fact("caught_stealing", {"thief": "liu6", "victim": "wang"}, place="market", importance=2)
+        cid = reactions._open_case(self.w, "caught_stealing", caught)
+        self.w.cases[cid]["opened_day"] = self.w.day - 11
+        sim.investigate(self.w)
+        self.assertEqual(len(cold_facts(self.w)), 1, "caught in the act: no money was lost, nothing to shelve")
 
     def test_player_victim_is_not_told(self):
         w = self.w

@@ -10,11 +10,17 @@
 - 傳聞換了主角，就照傳聞說的人歸；說錯的也照玩家聽到的樣子。
 - 了結也只照玩家聽到的：玩家聽說錢找回來了、債還清了、梁子淡了……才算有下文（「聽說」，不保證是真的）；
   沒聽說就是「還沒聽說下文」，不管世界裡其實怎麼了。之後又聽說新的麻煩（又被偷、又欠債），這件就又開著。
-- 同一個人前後兩回丟錢，玩家本來也分不出是一回還是兩回，就歸在同一件裡。
+- 同一個人前後兩回丟錢，歸在同一件（「某某丟錢的事」）裡，但件裡分得出幾回就記幾回：
+  起頭照說出口的地方與日子分（在哪裡丟的、哪天的事；錢數會被說大說小，不拿來分），
+  地方一樣、日子差不到一天的，玩家分不出是不是同一回，就當同一回。
+  了結的話（擱下了、抓到了）沒說是哪一回，玩家分不出，就只算「有一回有了下文」：
+  每一回都聽說了下文，這件事才算有下文；還有一回沒聽說，這件事就還開著（不說是哪一回）。
+  同一個賊的兩句了結（指認對了、賊抓到了）說的是同一回，只算一次。
 """
 
 from __future__ import annotations
 
+from . import speech
 from .content import text as T
 
 # 事實類型 → (哪一類麻煩, 說的是誰的那個角色, 在這件事裡的作用：open 起頭／close 了結／None 後續)
@@ -23,7 +29,7 @@ ROLE = {
     # 丟錢：被偷、報失、有人指認、破案……說的都是「某某丟錢那件事」
     "theft": ("loss", "victim", "open"),
     "theft_report": ("loss", "victim", "open"),
-    "caught_stealing": ("loss", "victim", "close"),
+    "caught_stealing": ("loss", "victim", "whole"),      # 當場撞破：沒丟成，起頭跟了結是同一句（自成一回）
     "accusation": ("loss", "victim", None),
     "false_accusation": ("loss", "victim", None),
     "wild_accusations": ("loss", "victim", None),
@@ -131,16 +137,19 @@ def _order(f: dict) -> tuple:
     return (f["day"], int(f["id"][1:]) if f["id"][1:].isdigit() else 0)
 
 
-def label(w, key: tuple, opened: bool) -> str:
-    kind, *refs = key
-    names = dict(zip("ab", (T.ref_name(w, x) for x in refs)))     # 在 T.player_view 裡：照玩家知道的叫
-    if kind == "feud" and not opened:
-        return T.fill(LABEL_PAIR_NO_FEUD, **names)
-    return T.fill(LABEL[kind], **names)
+# 哪幾類麻煩分得出「第幾回」：起頭的話說了在哪裡、哪天的事（丟錢）。其他類一次只算一回（又聽說新的起頭就再開）
+APART = {"loss"}
+SAME_DAYS = 1           # 地方一樣、說的日子差不到一天：分不出是不是同一回（偷的那天、失主隔天才發現報官）
+CULPRIT_ROLES = ("thief", "accused")      # 了結的話裡點了名的賊：同一個賊的兩句了結說的是同一回
+
+
+def _told_day(w, f: dict) -> int:
+    return speech.event_day(w, f)          # 說出口的時間詞講的是哪天的事（傳聞照原本那件事的日子講）
 
 
 def collect(w) -> dict[tuple, dict]:
-    """玩家知道的事實，照「哪一件麻煩」收在一起。回傳 {key: {"facts": [...], "open": 起頭的最後一條, "close": 了結的最後一條}}。"""
+    """玩家知道的事實，照「哪一件麻煩」收在一起。回傳 {key: {"facts", "open", "close", "rounds", "ending"}}：
+    open／close 是聽到的起頭／了結裡最晚的一條；rounds 是分得出的幾回（[還開著?, ...]），ending 是最後聽到的了結。"""
     heard = T.heard_names(w)
     out: dict[tuple, dict] = {}
     for fid in w.player["knows"]:
@@ -153,19 +162,71 @@ def collect(w) -> dict[tuple, dict]:
         g = out.setdefault(key, {"facts": [], "open": None, "close": None})
         g["facts"].append(f)
         part = role_of(f)[2]
-        if part and (g[part] is None or _order(f) > _order(g[part])):
+        if part in ("open", "close") and (g[part] is None or _order(f) > _order(g[part])):
             g[part] = f
+    for key, g in out.items():
+        _rounds(w, key[0], g)
     return out
 
 
+def _rounds(w, kind: str, g: dict):
+    """照聽到的先後走一遍：每個起頭是一回（分不出的併成同一回），每句了結替最早還開著的一回收尾。"""
+    rounds: list[dict] = []        # {"place", "day", "open"}
+    culprits = set()
+    ending = None
+    for f in sorted(g["facts"], key=lambda f: (_told_day(w, f), _order(f))):
+        part = role_of(f)[2]
+        if part == "open":
+            day = _told_day(w, f)
+            same = [r for r in rounds if kind in APART and r["place"] == f["place"] and abs(r["day"] - day) <= SAME_DAYS] \
+                if kind in APART else rounds[-1:]
+            if same and (kind in APART or same[0]["open"]):
+                continue                     # 同一回的另一種說法（或同一回還沒了結又聽到一次）
+            rounds.append({"place": f["place"], "day": day, "open": True})
+        elif part == "close":
+            who = next((f["roles"].get(r) for r in CULPRIT_ROLES if f["roles"].get(r)), None)
+            if who and who in culprits:
+                continue                     # 同一個賊的另一句了結：同一回
+            pending = [r for r in rounds if r["open"]]
+            if not pending:
+                continue
+            pending[0]["open"] = False
+            ending = f
+            if who:
+                culprits.add(who)
+    g["rounds"] = rounds
+    g["ending"] = ending
+
+
+def is_open(g: dict) -> bool:
+    return any(r["open"] for r in g.get("rounds", ()))
+
+
 def status(g: dict) -> str | None:
-    """照玩家聽到的：起頭之後有沒有聽說了結。沒有起頭（只聽過後續）回 None。"""
-    if g["open"] is None:
+    """照玩家聽到的：起頭之後有沒有聽說了結。沒有起頭（只聽過後續）回 None；還開著回 ""；
+    分得出好幾回、有的聽說了下文有的還沒有，說「其中一回……，還有幾回沒聽說下文」（不說是哪一回）。"""
+    rounds = g.get("rounds", ())
+    if not rounds:
         return None
-    if g["close"] is not None and _order(g["close"]) > _order(g["open"]):
-        c = g["close"]
-        return ENDING.get(f"tension:{c['data'].get('arc')}" if c["type"] == "tension" else c["type"], "聽說有了下文")
-    return ""
+    c = g.get("ending")
+    said = ENDING.get(f"tension:{c['data'].get('arc')}" if c["type"] == "tension" else c["type"], "聽說有了下文") if c else ""
+    left = sum(1 for r in rounds if r["open"])
+    if not left:
+        return said
+    if c is None:
+        return ""
+    return T.fill(PARTIAL, ending=said, n=T.cn_num(left))
+
+
+PARTIAL = "其中一回{ending}，還有{n}回沒聽說下文"
+
+
+def label(w, key: tuple, opened: bool) -> str:
+    kind, *refs = key
+    names = dict(zip("ab", (T.ref_name(w, x) for x in refs)))     # 在 T.player_view 裡：照玩家知道的叫
+    if kind == "feud" and not opened:
+        return T.fill(LABEL_PAIR_NO_FEUD, **names)
+    return T.fill(LABEL[kind], **names)
 
 
 def ids(w, groups: dict, pos: dict) -> dict[tuple, str]:
