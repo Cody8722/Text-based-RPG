@@ -165,7 +165,7 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('who')}"
     if t == "bribe":
         return f"crime:{r.get('prisoner')}"
-    if t == "theft_report":
+    if t in ("theft_report", "case_cold"):      # 報失與「捕頭不查了」：同一個失主的同一件
         return f"loss:{r.get('victim')}:{f['data'].get('crime')}"
     if t in ("debt_warning", "debt_threat", "property_seized", "debt_transferred"):
         return f"debt:{r.get('debtor')}"
@@ -298,6 +298,7 @@ SPOKEN = {
     "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
     "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
     "inquiry_dropped": ["{accuser}跟捕頭指認{accused}偷了{victim}的錢，捕頭查過，查無實據"],
+    "case_cold": ["{victim}丟錢那件案子，{guard}{when}擱下了，不查了", "{guard}{when}說{victim}那筆錢查不出下落，案子就這麼擱著了"],
     "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
     "promise": ["{promiser}答應了{promisee}，{what}"],
     "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],
@@ -330,6 +331,9 @@ def self_told(f: dict, speaker: str | None) -> bool:
     return bool(speaker) and f["roles"].get(SELF_ROLE.get(f["type"], "")) == speaker
 
 
+SHELVED_ATTEMPT = ["{victim}被人摸錢袋那件案子，{guard}{when}擱下了，不查了"]
+
+
 def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", timed: bool = True,
            owner: str | None = None) -> str:
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
@@ -337,6 +341,8 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     pool = SELF_SPOKEN[f["type"]] if self_told(f, speaker) else SPOKEN.get(f["type"])
     if f["type"] == "caught_stealing" and f["roles"].get("catcher"):
         pool = CAUGHT_RUN       # 扒手拔腿就跑、被旁人攔下（street.py）：抓到人的不是失主
+    if f["type"] == "case_cold" and f["data"].get("attempt"):
+        pool = SHELVED_ATTEMPT  # 當場撞破、沒丟成錢那件案子擱下了
     if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]

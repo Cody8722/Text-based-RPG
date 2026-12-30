@@ -41,7 +41,7 @@ DOER_ROLES = ("thief", "attacker", "culprit", "accused")
 # 地點卻不一定一樣（指認常常是在別處說的），所以這幾類只看被偷的是誰。同一個人前後丟過兩回錢，
 # 玩家也會並排看到——只是並排，不代表是同一樁，更不代表哪一個說法是真的。
 LOSS_MATTERS = ("theft", "caught_stealing", "theft_report", "accusation", "case_solved",
-                "accusation_upheld", "false_accusation", "wild_accusations", "denial")
+                "accusation_upheld", "false_accusation", "wild_accusations", "denial", "case_cold")
 
 
 def event_signature(f: dict) -> tuple | None:
@@ -169,7 +169,7 @@ def situation(w, entries: list[dict] | None = None) -> dict:
                 "count": len(ents),
                 "latest": T.fact_text(w, latest),               # 這件事最近的一條（照玩家的版本說）
             }
-            (out_done if st else out_open).append(item)
+            (out_open if troubles.is_open(g) else out_done).append(item)
     out_open.sort(key=lambda x: (not x["own"], -x["heard"], -x["day"]))
     out_done.sort(key=lambda x: (-x["heard"], -x["day"]))
     # labels：見聞錄「按事情看」用的標題（包括只聽過吵架打架、沒聽說起頭的那幾對人）

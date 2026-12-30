@@ -1265,6 +1265,7 @@ def investigate(w: World):
             continue
         if w.day - case["opened_day"] > 10:
             case["status"] = "cold"
+            shelved(w, case)
             continue
         scores = reactions.suspicion(w, case)
         if not scores:
@@ -1278,6 +1279,27 @@ def investigate(w: World):
         if score >= 60 + lazy and w.roll(30 + score / 2 - lazy, "choice"):
             schedule(w, w.rng.choice([1, 2]), "arrest", case=case["id"], suspect=suspect)
             case["status"] = "pending_arrest"
+
+
+# 失竊案查了十天沒下文，捕頭擱下：這個轉折本身是一件事（珠串任務第 4 題 A：線索冷掉變成一條消息）。
+# 知道的人是有來源的：擱下案子的捕頭自己，加上報案的失主（案子是他報的，問一聲就知道不查了；玩家是失主也一樣，
+# 只是不會有人特地跑來告訴你——你沒去問，就要等從別人口中聽說）。之後照一般的閒話傳：誰會說、肯不肯說都照舊擲骰。
+# 只有失竊這幾類；當場撞破、沒丟成錢的（caught_stealing）記成「摸錢袋那件案子」（data attempt），不是丟錢；打架、討債打人的案子轉冷不另記。不擲骰。
+SHELVED_TYPES = ("theft", "theft_report", "caught_stealing")
+
+
+def shelved(w: World, case: dict):
+    crime = w.facts.get(case.get("crime"))
+    victim = case.get("victim")
+    if case.get("type") not in SHELVED_TYPES or not crime or not victim:
+        return None
+    orig = crime["data"].get("crime") if crime["type"] == "theft_report" else crime["id"]   # 跟報失那條算同一件事
+    guard = office.captain(w)
+    knowers = [guard] + ([victim] if victim in w.npcs and w.npcs[victim]["status"] == "normal" else [])
+    return w.add_fact("case_cold", {"guard": guard, "victim": victim}, place="yamen",
+                      data={"crime": orig, "amount": crime["data"].get("amount"),
+                            **({"attempt": True} if crime["type"] == "caught_stealing" else {})}, secrecy="public", importance=2,
+                      causes=[case["crime"]], known_by=knowers)
 
 
 def do_arrest(w: World, case_id: str, suspect: str):

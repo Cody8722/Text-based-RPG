@@ -141,3 +141,83 @@ class BoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TwoLossesTests(unittest.TestCase):
+    """同一個人被偷兩回：件裡分得出幾回就記幾回，每一回都聽說了下文才算有下文；
+    了結的話沒說是哪一回，就不說是哪一回（不因為分成兩回洩漏玩家不知道的事）。"""
+
+    def setUp(self):
+        self.w = w = new_world(5, "peddler")
+        self.label = f"{w.npcs['chenbo']['call']}丟錢的事"
+        self.first = self.loss("market", 12, day_back=6)
+        self.second = self.loss("tavern", 7, day_back=2)
+
+    def loss(self, place, amount, day_back, ftype="theft_report"):
+        w = self.w
+        fid = w.add_fact(ftype, {"victim": "chenbo", **({"thief": "liu6"} if ftype == "theft" else {})}, place=place,
+                         data={"amount": amount}, importance=2)
+        w.facts[fid]["day"] = w.day - day_back
+        w.learn("player", fid, "town")
+        return fid
+
+    def ending(self, ftype, roles, day_back=1, **data):
+        fid = self.w.add_fact(ftype, {"victim": "chenbo", **roles}, place="yamen", data=data, importance=2)
+        self.w.facts[fid]["day"] = self.w.day - day_back
+        self.w.learn("player", fid, "town")
+        return fid
+
+    def part(self):
+        return item(view.situation(self.w), self.label)
+
+    def test_first_shelved_second_still_open(self):
+        self.ending("case_cold", {"guard": "zhao"})
+        p, t = self.part()
+        self.assertEqual(p, "open", "the second loss has no news yet")
+        self.assertEqual(t["state"], "其中一回聽說捕頭擱下不查了，還有一回沒聽說下文")
+        self.ending("case_cold", {"guard": "zhao"})
+        p, t = self.part()
+        self.assertEqual((p, t["state"]), ("settled", "聽說捕頭擱下不查了"))
+
+    def test_first_solved_second_still_open(self):
+        """#160 的同一個毛病：第一回破了，第二回不能跟著不見。"""
+        self.ending("case_solved", {"thief": "liu6"})
+        self.assertEqual(self.part()[0], "open")
+
+    def test_two_words_about_the_same_thief_are_one_ending(self):
+        """指認對了、賊抓到了：說的是同一個賊，同一回的了結只算一次。"""
+        self.ending("accusation_upheld", {"accuser": "wang", "accused": "liu6"})
+        self.ending("case_solved", {"thief": "liu6"})
+        p, t = self.part()
+        self.assertEqual(p, "open")
+        self.assertIn("還有一回沒聽說下文", t["state"])
+
+    def test_the_theft_and_its_report_are_one_round(self):
+        """偷的那天、失主隔天報官：同一個地方、差一天，是同一回，一句了結就收尾。"""
+        w = new_world(5, "peddler")
+        self.w = w
+        self.loss("market", 12, day_back=6, ftype="theft")
+        self.loss("market", 12, day_back=5)
+        self.ending("case_cold", {"guard": "zhao"})
+        self.assertEqual(self.part()[0], "settled")
+
+    def test_rounds_the_player_cannot_tell_apart_are_not_split(self):
+        """同一天、同一個地方丟了兩回（說的錢數不一樣）：玩家分不出是兩回，就當一回——不替玩家多數出一回。"""
+        w = new_world(5, "peddler")
+        self.w = w
+        self.loss("market", 12, day_back=3)
+        self.loss("market", 30, day_back=3)
+        self.ending("case_cold", {"guard": "zhao"})
+        self.assertEqual(self.part()[0], "settled")
+
+    def test_a_shelved_attempt_is_not_an_ending_of_a_loss(self):
+        """當場撞破、沒丟成錢那件擱下了：不是哪一回丟錢的下文。"""
+        self.ending("case_cold", {"guard": "zhao"}, attempt=True)
+        p, t = self.part()
+        self.assertEqual((p, t["state"]), ("open", "還沒聽說下文"))
+
+    def test_partial_state_names_no_round(self):
+        self.ending("case_cold", {"guard": "zhao"})
+        _, t = self.part()
+        for word in ("12", "7", "市", "酒館", "第一", "第二"):
+            self.assertNotIn(word, t["state"])
