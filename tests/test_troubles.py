@@ -210,6 +210,12 @@ class TwoLossesTests(unittest.TestCase):
         self.ending("case_cold", {"guard": "zhao"})
         self.assertEqual(self.part()[0], "settled")
 
+    def test_a_shelved_attempt_is_not_an_ending_of_a_loss(self):
+        """當場撞破、沒丟成錢那件擱下了：不是哪一回丟錢的下文。"""
+        self.ending("case_cold", {"guard": "zhao"}, attempt=True)
+        p, t = self.part()
+        self.assertEqual((p, t["state"]), ("open", "還沒聽說下文"))
+
     def test_partial_state_names_no_round(self):
         self.ending("case_cold", {"guard": "zhao"})
         _, t = self.part()

@@ -1284,8 +1284,8 @@ def investigate(w: World):
 # 失竊案查了十天沒下文，捕頭擱下：這個轉折本身是一件事（珠串任務第 4 題 A：線索冷掉變成一條消息）。
 # 知道的人是有來源的：擱下案子的捕頭自己，加上報案的失主（案子是他報的，問一聲就知道不查了；玩家是失主也一樣，
 # 只是不會有人特地跑來告訴你——你沒去問，就要等從別人口中聽說）。之後照一般的閒話傳：誰會說、肯不肯說都照舊擲骰。
-# 只有真的丟了錢的失竊案；打架、討債打人的案子轉冷不另記。不擲骰。
-SHELVED_TYPES = ("theft", "theft_report")      # 當場撞破的（caught_stealing）沒丟成錢，不是「丟錢那件案子」
+# 只有失竊這幾類；當場撞破、沒丟成錢的（caught_stealing）記成「摸錢袋那件案子」（data attempt），不是丟錢；打架、討債打人的案子轉冷不另記。不擲骰。
+SHELVED_TYPES = ("theft", "theft_report", "caught_stealing")
 
 
 def shelved(w: World, case: dict):
@@ -1297,7 +1297,8 @@ def shelved(w: World, case: dict):
     guard = office.captain(w)
     knowers = [guard] + ([victim] if victim in w.npcs and w.npcs[victim]["status"] == "normal" else [])
     return w.add_fact("case_cold", {"guard": guard, "victim": victim}, place="yamen",
-                      data={"crime": orig, "amount": crime["data"].get("amount")}, secrecy="public", importance=2,
+                      data={"crime": orig, "amount": crime["data"].get("amount"),
+                            **({"attempt": True} if crime["type"] == "caught_stealing" else {})}, secrecy="public", importance=2,
                       causes=[case["crime"]], known_by=knowers)
 
 

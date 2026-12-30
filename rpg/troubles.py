@@ -99,6 +99,8 @@ def role_of(f: dict):
     t, data = f["type"], f["data"]
     if t == "need":
         return ("debt", "who", "open") if data.get("need") == "debt" else ("need", "who", "open")
+    if t == "case_cold" and data.get("attempt"):
+        return ("loss", "victim", None)       # 當場撞破、沒丟成錢那件擱下了：不是哪一回丟錢的下文
     if t == "tension":
         arc = data.get("arc")
         if arc == "feud":

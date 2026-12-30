@@ -536,6 +536,8 @@ def _fact_text(w, f: dict, speaker: str | None = None, listener: str = "player",
         return f"{g('accuser')}為了{g('victim')}丟錢的事，一連在捕頭面前指認了{cn_num(d.get('count', 3))}個人。"
     if t == "inquiry_dropped":
         return f"{g('accuser')}跟捕頭指認{g('accused')}偷了{g('victim')}的錢，捕頭查過，查無實據。"
+    if t == "case_cold" and d.get("attempt"):
+        return f"{g('victim')}被人摸錢袋那件案子，{g('guard')}擱下不查了。"
     if t == "case_cold":
         return f"{g('victim')}丟錢那件案子，{g('guard')}查不出下落，擱下不查了。"
     if t == "denial":

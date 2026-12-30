@@ -331,6 +331,9 @@ def self_told(f: dict, speaker: str | None) -> bool:
     return bool(speaker) and f["roles"].get(SELF_ROLE.get(f["type"], "")) == speaker
 
 
+SHELVED_ATTEMPT = ["{victim}被人摸錢袋那件案子，{guard}{when}擱下了，不查了"]
+
+
 def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", timed: bool = True,
            owner: str | None = None) -> str:
     """一件事的口語說法（不含句號）。owner：用誰的記性挑句子（同一個人不連著用同一個句型）。"""
@@ -338,6 +341,8 @@ def spoken(w, f: dict, speaker: str | None = None, listener: str = "player", tim
     pool = SELF_SPOKEN[f["type"]] if self_told(f, speaker) else SPOKEN.get(f["type"])
     if f["type"] == "caught_stealing" and f["roles"].get("catcher"):
         pool = CAUGHT_RUN       # 扒手拔腿就跑、被旁人攔下（street.py）：抓到人的不是失主
+    if f["type"] == "case_cold" and f["data"].get("attempt"):
+        pool = SHELVED_ATTEMPT  # 當場撞破、沒丟成錢那件案子擱下了
     if not pool or (f["type"] == "fight" and f["data"].get("escaped")):    # 拉扯一陣沒傷著人：照事實句說
         return T.fact_text(w, f, speaker=speaker, listener=listener).rstrip("。")
     d = f["data"]
