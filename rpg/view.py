@@ -41,7 +41,7 @@ DOER_ROLES = ("thief", "attacker", "culprit", "accused")
 # 地點卻不一定一樣（指認常常是在別處說的），所以這幾類只看被偷的是誰。同一個人前後丟過兩回錢，
 # 玩家也會並排看到——只是並排，不代表是同一樁，更不代表哪一個說法是真的。
 LOSS_MATTERS = ("theft", "caught_stealing", "theft_report", "accusation", "case_solved",
-                "accusation_upheld", "false_accusation", "wild_accusations", "denial")
+                "accusation_upheld", "false_accusation", "wild_accusations", "denial", "case_cold")
 
 
 def event_signature(f: dict) -> tuple | None:

@@ -165,7 +165,7 @@ def _story_key(f: dict) -> str:
         return f"crime:{r.get('who')}"
     if t == "bribe":
         return f"crime:{r.get('prisoner')}"
-    if t == "theft_report":
+    if t in ("theft_report", "case_cold"):      # 報失與「捕頭不查了」：同一個失主的同一件
         return f"loss:{r.get('victim')}:{f['data'].get('crime')}"
     if t in ("debt_warning", "debt_threat", "property_seized", "debt_transferred"):
         return f"debt:{r.get('debtor')}"
@@ -298,6 +298,7 @@ SPOKEN = {
     "wild_accusations": ["{accuser}為了{victim}丟錢的事，在捕頭面前一連指認了好幾個人", "{accuser}逢人就說是賊，{victim}丟錢那件事，前前後後咬了好幾個人"],
     "denial": ["{who}到處喊冤，說是{accuser}在捕頭面前冤枉了自己", "{who}說，{accuser}跟捕頭指認的那件事，根本是血口噴人"],
     "inquiry_dropped": ["{accuser}跟捕頭指認{accused}偷了{victim}的錢，捕頭查過，查無實據"],
+    "case_cold": ["{victim}丟錢那件案子，{guard}{when}擱下了，不查了", "{guard}{when}說{victim}那筆錢查不出下落，案子就這麼擱著了"],
     "prying": ["{pryer}一直在打聽{about}的事", "{pryer}到處跟人問{about}，也不知道想做什麼"],
     "promise": ["{promiser}答應了{promisee}，{what}"],
     "promise_kept": ["{promiser}答應{promisee}的事，說到做到", "{promiser}對{promisee}說過的話，真的做到了"],

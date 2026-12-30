@@ -31,6 +31,7 @@ ROLE = {
     "denial": ("loss", "victim", None),
     "case_solved": ("loss", "victim", "close"),
     "accusation_upheld": ("loss", "victim", "close"),
+    "case_cold": ("loss", "victim", "close"),           # 聽說捕頭擱下不查了：這件事有了下文（沒下文的下文）
     # 欠債
     "debt_warning": ("debt", "debtor", "open"),
     "debt_threat": ("debt", "debtor", "open"),
@@ -72,6 +73,7 @@ ENDING = {
     "caught_stealing": "聽說賊當場被逮住了",
     "case_solved": "聽說賊抓到了，錢也找了回來",
     "accusation_upheld": "聽說指認對了，錢追了回來",
+    "case_cold": "聽說捕頭擱下不查了",
     "property_seized": "聽說東西被拿去抵了債",
     "debt_transferred": "聽說債落到了保人頭上",
     "debt_paid_by": "聽說有人出面替還了",
