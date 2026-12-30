@@ -414,11 +414,19 @@ def day_start(w: World):
     bonds.day_start(w)
 
 
+# 放出來了：跟抓人一樣是一件事（珠串任務：「人放出來了」也變成一條可以傳的消息，比照失竊案擱下）。
+# 當下真的知道的人先知道：放出來的人自己、捕頭、衙役，加上這時候在巡檢所親眼看見他走出來的人。
+# 之後照一般閒話傳，誰說、肯不肯說照舊擲骰；不進清晨的街談、不特地告訴玩家。份量跟擱下的案子一樣（2）。
+RELEASE_IMPORTANCE = 2
+
+
 def releases(w: World):
     for nid, n in w.npcs.items():
         if n["status"] == "jailed" and n["jail_until"] <= w.day:
             n["status"] = "normal"
-            fid = w.add_fact("release", {"who": nid}, place="yamen", importance=1, known_by=[nid, office.captain(w), office.deputy(w)])
+            fid = w.add_fact("release", {"who": nid}, place="yamen", importance=RELEASE_IMPORTANCE,
+                             witnesses=witnesses_at(w, "yamen", exclude=(nid,)),
+                             known_by=[nid, office.captain(w), office.deputy(w)])
             emit(w, fid, "yamen")
 
 
